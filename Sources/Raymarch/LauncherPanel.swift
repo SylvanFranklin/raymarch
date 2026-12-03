@@ -254,6 +254,12 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         UserDefaults.standard.set(z, forKey: "zoom")
         build(Self.zoomed(baseConfig, by: zoom))
         if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
+        // Rebuilding swaps the content view, which drops keyboard focus from the search field.
+        makeFirstResponder(field)
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.insertionPointColor = NSColor(config.appearance.foreground)
+            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        }
         showStatus("Zoom \(Int((z * 100).rounded()))%")
     }
 
