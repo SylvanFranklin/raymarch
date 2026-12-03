@@ -615,7 +615,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     // Another window took key (a click elsewhere, a window manager switch): focus is already moving.
-func windowDidResignKey(_ notification: Notification) { dismiss(restoreFocus: false) }
+    func windowDidResignKey(_ notification: Notification) { dismiss(restoreFocus: false) }
 
     // MARK: Input
 
