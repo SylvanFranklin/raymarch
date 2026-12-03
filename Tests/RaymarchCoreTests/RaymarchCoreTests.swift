@@ -188,6 +188,7 @@ import Testing
         #expect(throws: (any Error).self) { try Config.parse("[color_picker]\nformat = \"cmyk\"") }
     }
 }
+
 @Suite struct DictionaryTextTests {
     let happy = "happy hap·py | ˈhapē | adjective (happier | ˈhapēər |) (, happiest | ˈhapēist |) 1 feeling or showing pleasure or contentment: Melissa came in looking happy | [with clause] : we're happy. • [attributive] used in greetings: happy birthday!. 2 (happy about) having a sense of confidence in or satisfaction with: I was never very happy about it. 3 [attributive] fortunate and convenient: he had the happy knack. PHRASES as happy as a clam extremely happy. ORIGIN Middle English: from the noun hap1 + -y1."
 

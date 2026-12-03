@@ -9,6 +9,9 @@ final class HotKey {
     private static var actions: [UInt32: () -> Void] = [:]
     private static var nextID: UInt32 = 1
     private static var handlerInstalled = false
+    /// Hotkeys currently held down. Holding a hotkey makes the system repeat its press events;
+    /// only the first press of each hold runs the action, so the panel doesn't flicker open and shut.
+    private static var held: Set<UInt32> = []
 
     init?(combo: KeyCombo, action: @escaping () -> Void) {
         HotKey.installHandler()
@@ -27,21 +30,33 @@ final class HotKey {
 
     private static func installHandler() {
         guard !handlerInstalled else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var hotKeyID = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
             guard status == noErr else { return status }
-            MainActor.assumeIsolated { HotKey.actions[hotKeyID.id]?() }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            MainActor.assumeIsolated {
+                let id = hotKeyID.id
+                if !pressed { HotKey.held.remove(id); return }
+                guard HotKey.held.insert(id).inserted else { return } // a repeat while held
+                HotKey.actions[id]?()
+            }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, specs.count, &specs, nil, nil)
         handlerInstalled = true
     }
 
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
         let id = self.id
-        MainActor.assumeIsolated { _ = HotKey.actions.removeValue(forKey: id) }
+        MainActor.assumeIsolated {
+            _ = HotKey.actions.removeValue(forKey: id)
+            HotKey.held.remove(id)
+        }
     }
 }
