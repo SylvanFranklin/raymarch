@@ -44,6 +44,8 @@ struct PanelItem {
     var symbol: String? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
+    /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
+    var keepsOpen = false
     let action: () -> Void
 }
 
@@ -53,6 +55,8 @@ struct PanelMode {
     let placeholder: String
     /// Called with the query on open (empty), on every edit and on requery.
     let search: (String) -> [PanelItem]
+    /// What the close keybind does; nil closes the panel. Sub-views use it to go back to the root.
+    var onClose: (() -> Void)? = nil
 }
 
 final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
@@ -290,7 +294,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }
-        else if k.close.contains(combo) { dismiss() }
+        else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
         else { return event }
         return nil
     }
@@ -339,8 +343,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func launchSelected() {
         guard selected < results.count else { return }
         let item = results[selected]
+        if item.keepsOpen { item.action(); return }
         dismiss()
         item.action()
+    }
+
+    /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.
+    func reloadResults() {
+        let keep = selected
+        results = mode.search(field.stringValue)
+        selected = min(keep, max(0, results.count - 1))
+        offset = min(offset, selected)
+        refresh()
+        makeFirstResponder(field)
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
     }
 
     func controlTextDidChange(_ obj: Notification) { requery() }

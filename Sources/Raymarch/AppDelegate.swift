@@ -52,11 +52,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         /// Key under [commands.symbols] in the config.
         let id: String
         let title: String
+        var keepsOpen = false
         let run: () -> Void
     }
 
     private var commands: [Command] {
-        var list = [Command(id: "reload_config", title: "Reload Config") { [unowned self] in reloadNow() }]
+        var list = [Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() }]
         if config.clipboard.enabled {
             list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
                 toggle(clipboardMode, named: "clipboard")
@@ -70,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configModified = nil
         if reloadConfig() { applyConfig() }
         rescan()
+        if panel.isVisible { panel.reloadResults() }
     }
 
     private func applyConfig() {
@@ -95,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 case .command(let c):
                     return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                                     kind: .command, action: c.run)
+                                     kind: .command, keepsOpen: c.keepsOpen, action: c.run)
                 }
             }
         }
@@ -109,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if config.clipboard.paste { pasteIntoFrontApp() }
                 }
             }
+        } onClose: { [unowned self] in
+            panel.present(appsMode)
         }
     }
 
