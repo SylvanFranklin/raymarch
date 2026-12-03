@@ -52,6 +52,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
     private var keyMonitor: Any?
+    /// Trackpad scroll distance not yet turned into whole rows.
+    private var scrollRemainder: CGFloat = 0
 
     init(config: Config) {
         self.config = config
@@ -194,6 +196,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         results = mode.search("")
         selected = 0
         offset = 0
+        scrollRemainder = 0
         if let f = screen?.frame {
             // Same spot as Raycast: centered horizontally, top edge a fixed distance below the screen top.
             let top = f.maxY - config.appearance.topOffset
@@ -240,6 +243,39 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if selected < offset { offset = selected }
         if selected >= offset + rows.count { offset = selected - rows.count + 1 }
         refresh()
+    }
+
+    /// Scrolls the list by whole rows, stopping at the first and last entries.
+    /// The selection stays on screen, so scrolling past it drags it along.
+    override func scrollWheel(with event: NSEvent) {
+        let maxOffset = max(0, results.count - rows.count)
+        guard maxOffset > 0 else { return }
+        let rowsMoved: Int
+        if event.hasPreciseScrollingDeltas {
+            scrollRemainder -= event.scrollingDeltaY
+            let step = config.appearance.rowHeight
+            rowsMoved = Int(scrollRemainder / step)
+            scrollRemainder -= CGFloat(rowsMoved) * step
+        } else {
+            rowsMoved = event.scrollingDeltaY > 0 ? -1 : event.scrollingDeltaY < 0 ? 1 : 0
+        }
+        guard rowsMoved != 0 else { return }
+        let newOffset = min(maxOffset, max(0, offset + rowsMoved))
+        if newOffset == offset { scrollRemainder = 0; return }
+        offset = newOffset
+        selected = min(max(selected, offset), offset + rows.count - 1)
+        refresh()
+    }
+
+    /// Clicking a row runs it.
+    override func mouseDown(with event: NSEvent) {
+        guard let root = contentView else { return super.mouseDown(with: event) }
+        let point = root.convert(event.locationInWindow, from: nil)
+        guard let i = rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) }) else {
+            return super.mouseDown(with: event)
+        }
+        selected = offset + i
+        launchSelected()
     }
 
     private func launchSelected() {
