@@ -133,6 +133,10 @@ struct PanelItem {
     var keepsOpen = false
     /// Give focus back to the previous app on close; false for items that bring another app forward.
     var restoresFocus = true
+    /// Force quits the item's app and returns a message; nil for items that aren't apps.
+    var forceQuit: (() -> String)? = nil
+    /// Whether force quitting applies right now (the app is running).
+    var isRunning: () -> Bool = { false }
     let action: () -> Void
 }
 
@@ -192,6 +196,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private struct MenuEntry {
         let title: String
         let keys: [String]
+        /// Also offered in the footer; false for ones too obvious to hint, like Open.
+        var inFooter = true
         let run: () -> Void
     }
 
@@ -350,7 +356,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
         var used: CGFloat = 0
         let available = actionsLabel.frame.minX - pad * 2 - leftLimit
-        for entry in entries {
+        for entry in entries where entry.inFooter {
             let label = NSTextField(labelWithString: entry.title)
             label.font = actionsLabel.font
             label.textColor = NSColor(a.foreground)
@@ -426,12 +432,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var menuEntries: [MenuEntry] {
         guard selected < results.count else { return [] }
         let item = results[selected]
-        var entries = [MenuEntry(title: "Open", keys: config.keybinds.launch.first?.symbols ?? []) { [unowned self] in
+        var entries = [MenuEntry(title: "Open", keys: config.keybinds.launch.first?.symbols ?? [], inFooter: false) {
+            [unowned self] in
             overlay = .none
             launchSelected()
         }]
         if let target = item.hotkeyTarget {
-            entries.append(MenuEntry(title: "Set Hotkey…", keys: config.keybinds.setHotkey.first?.symbols ?? []) {
+            entries.append(MenuEntry(title: "Set Hotkey", keys: config.keybinds.setHotkey.first?.symbols ?? []) {
                 [unowned self] in startRecording(target, title: item.title)
             })
             if hotkeyFor(target) != nil {
@@ -441,7 +448,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
+        if item.forceQuit != nil, item.isRunning() {
+            entries.append(MenuEntry(title: "Force Quit", keys: config.keybinds.forceQuit.first?.symbols ?? []) {
+                [unowned self] in forceQuitSelected()
+            })
+        }
         return entries
+    }
+
+    /// Force quits the selected app, keeping the panel open to show the result.
+    private func forceQuitSelected() {
+        overlay = .none
+        guard selected < results.count, let quit = results[selected].forceQuit else { return }
+        showStatus(quit())
+        refresh()
     }
 
     // MARK: Hotkeys and messages
@@ -729,6 +749,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
+            else if k.forceQuit.contains(combo) { forceQuitSelected() }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
             return nil
         case .recording(let target, let title):
@@ -747,6 +768,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         else if k.setHotkey.contains(combo) { recordSelected() }
+        else if k.forceQuit.contains(combo), selected < results.count, results[selected].forceQuit != nil {
+            forceQuitSelected()
+        }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }

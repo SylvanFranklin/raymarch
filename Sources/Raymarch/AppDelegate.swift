@@ -139,7 +139,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .app(let entry):
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                                      shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
-                                     hotkeyTarget: .app(entry.name), restoresFocus: false) {
+                                     hotkeyTarget: .app(entry.name), restoresFocus: false,
+                                     forceQuit: { Self.forceQuit(entry) },
+                                     isRunning: { !Self.running(entry).isEmpty }) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
@@ -215,6 +217,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } onClose: { [unowned self] in
             panel.present(appsMode)
         }
+    }
+
+    /// Running instances of an app, matched by bundle location.
+    private static func running(_ app: AppEntry) -> [NSRunningApplication] {
+        let path = URL(fileURLWithPath: app.path).resolvingSymlinksInPath().path
+        return NSWorkspace.shared.runningApplications.filter {
+            $0.bundleURL?.resolvingSymlinksInPath().path == path
+        }
+    }
+
+    private static func forceQuit(_ app: AppEntry) -> String {
+        let instances = running(app)
+        guard !instances.isEmpty else { return "\(app.name) isn't running" }
+        let ok = instances.map { $0.forceTerminate() }.allSatisfy { $0 }
+        return ok ? "Force quit \(app.name)" : "Couldn't force quit \(app.name)"
     }
 
     /// Counts a launch towards usage ranking and saves the stats.
