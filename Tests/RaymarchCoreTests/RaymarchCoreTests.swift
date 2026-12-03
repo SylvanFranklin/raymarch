@@ -311,7 +311,7 @@ import Testing
     @Test func actionKeybindDefaults() {
         let k = Config.standard.keybinds
         #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+b")
-        #expect(Config.standard.appearance.actionsMenu == "left")
+        #expect(Config.standard.appearance.actionsMenu == "right")
     }
 }
 

@@ -163,7 +163,7 @@ public struct Config {
     corner_radius = 12
     show_icons = true
     footer = true        # bar along the bottom: messages and the actions shortcut
-    actions_menu = "left"  # corner the actions menu opens in: left or right
+    actions_menu = "right" # corner the actions and hotkey popups open in: left or right
     placeholder = "search apps"
 
     # Keys inside the launcher. Each action takes a list of combos.

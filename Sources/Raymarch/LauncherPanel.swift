@@ -146,6 +146,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
     private var overlay = Overlay.none
     private var menuSelected = 0
+    /// Second line of the recorder popup: the prompt, or why the last keys were refused.
+    private var recordingHint = "Press a shortcut"
     private let footer = FlippedView()
     private let footerLine = NSView()
     private let status = NSTextField(labelWithString: "")
@@ -283,7 +285,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         root.addSubview(actionsMenuView)
     }
 
-    private var footerHeight: CGFloat { config.appearance.footer ? (config.appearance.rowHeight * 0.9).rounded() : 0 }
+    /// Just tall enough for the key caps, so the list keeps as many rows as possible.
+    private var footerHeight: CGFloat {
+        config.appearance.footer ? max(24, ceil(actionsKeys.intrinsicContentSize.height) + 8) : 0
+    }
 
     private func layoutFooter(height: CGFloat) {
         let a = config.appearance, pad = a.padding, fh = footerHeight
@@ -303,7 +308,17 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layoutMenu(height: CGFloat) {
         let a = config.appearance, pad = a.padding
-        let entries = overlay == .actions ? menuEntries : []
+        // The same popup shows the actions, or the recorder while a hotkey is being set.
+        let entries: [MenuEntry]
+        var recording = false
+        switch overlay {
+        case .actions: entries = menuEntries
+        case .recording(_, let title):
+            recording = true
+            entries = [MenuEntry(title: "Hotkey for \(title)", keys: []) {},
+                       MenuEntry(title: recordingHint, keys: config.keybinds.close.first?.symbols ?? []) {}]
+        case .none: entries = []
+        }
         actionsMenuView.isHidden = entries.isEmpty
         guard !entries.isEmpty else { return }
         menuSelected = min(menuSelected, entries.count - 1)
@@ -316,6 +331,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             guard i < entries.count else { continue }
             row.frame = NSRect(x: pad / 2, y: pad / 2 + CGFloat(i) * rowH, width: width - pad, height: rowH)
             row.label.stringValue = entries[i].title
+            row.label.textColor = NSColor(recording && i == 1 ? a.accent : a.foreground)
             row.shortcut.keys = entries[i].keys
             row.shortcut.isHidden = entries[i].keys.isEmpty
             let keys = row.shortcut.intrinsicContentSize
@@ -324,7 +340,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let lh = ceil(row.label.intrinsicContentSize.height)
             row.label.frame = NSRect(x: pad, y: ((rowH - lh) / 2).rounded(),
                                      width: max(0, row.shortcut.frame.minX - pad * 2), height: lh)
-            row.layer?.backgroundColor = i == menuSelected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+            row.layer?.backgroundColor = !recording && i == menuSelected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
     }
 
@@ -352,6 +368,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Hotkeys and messages
 
+    /// Starts recording a hotkey for the selected item, as the set_hotkey keybind does.
+    func recordHotkeyForSelected() { recordSelected() }
+
     /// Opens the actions menu for the selected item, as the actions keybind does.
     func openActions() {
         guard !results.isEmpty else { return }
@@ -363,7 +382,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func startRecording(_ target: HotkeyTarget, title: String) {
         overlay = .recording(target, title: title)
         onRecording(true)
-        showStatus("Press a shortcut for \(title) · esc cancels", sticky: true, accent: true)
+        recordingHint = "Press a shortcut"
+        showStatus("")
         refresh()
     }
 
@@ -397,7 +417,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let a = config.appearance
         let pad = a.padding
         let fieldHeight = ceil(field.intrinsicContentSize.height)
-        let headerHeight = max(a.rowHeight, fieldHeight) + pad * 2
+        let headerHeight = max(a.rowHeight, fieldHeight) + pad
         var height = headerHeight
 
         field.frame = NSRect(x: pad * 1.5, y: (headerHeight - fieldHeight) / 2,
@@ -470,8 +490,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// How many rows fit below the search field within the configured height.
     private var rowCapacity: Int {
         let a = config.appearance
-        let header = max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding * 2
-        return max(1, Int((a.height - header - a.padding - footerHeight) / a.rowHeight))
+        let header = max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding
+        return max(1, Int((a.height - header - footerHeight) / a.rowHeight))
     }
 
     /// Icon edge length in points, shared with the app delegate's preloading.
@@ -578,8 +598,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             return nil
         case .recording(let target, let title):
             if k.close.contains(combo) { finishRecording("Cancelled") }
-            else if combo.modifiers.isEmpty && !combo.isFunctionKey { showStatus("Add a modifier (⌃ ⌥ ⇧ ⌘) for \(title) · esc cancels", sticky: true, accent: true) }
-            else if combo.configString == nil { showStatus("That key can't be used · esc cancels", sticky: true, accent: true) }
+            else if combo.modifiers.isEmpty && !combo.isFunctionKey { recordingHint = "Add a modifier: ⌃ ⌥ ⇧ ⌘"; _ = title; refresh() }
+            else if combo.configString == nil { recordingHint = "That key can't be used"; refresh() }
             else { finishRecording(onSetHotkey(target, combo)) }
             return nil
         case .none:
