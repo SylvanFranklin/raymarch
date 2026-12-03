@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
         usage.prune()
         panel = LauncherPanel(config: config)
+        LoginItem.sync(enabled: config.launchAtLogin)
         clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
         registerHotKey()
@@ -89,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyConfig() {
         panel.apply(config: config)
+        LoginItem.sync(enabled: config.launchAtLogin)
         clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
         registerHotKey()

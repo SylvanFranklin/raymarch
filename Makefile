@@ -3,7 +3,7 @@ FW := $(shell xcode-select -p)/Library/Developer/Frameworks
 TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpath -Xlinker $(FW) \
 	-Xlinker -rpath -Xlinker $(FW)/../usr/lib
 
-.PHONY: build run test check
+.PHONY: build run test check app install watch uninstall
 build:
 	swift build -c release
 run:
@@ -12,3 +12,12 @@ test:
 	swift test $(TESTFLAGS)
 check:
 	swift run raymarch --check
+app:        # build .build/Raymarch.app
+	scripts/bundle.sh
+install:    # build, replace ~/Applications/Raymarch.app and restart it
+	scripts/install.sh
+watch:      # reinstall on every source change
+	scripts/watch.sh
+uninstall:
+	-pkill -f "$(HOME)/Applications/Raymarch.app/Contents/MacOS/raymarch"
+	rm -rf "$(HOME)/Applications/Raymarch.app"

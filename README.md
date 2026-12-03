@@ -10,7 +10,15 @@ search locations and keybinds — lives in one TOML file.
 make run     # start the launcher (default hotkey: alt+space; clipboard history: alt+v)
 make check   # validate the config and print where it lives
 make test    # run the unit tests
+make install # build Raymarch.app, install it to ~/Applications and (re)start it
+make watch   # reinstall automatically whenever the sources change
 ```
+
+`make install` is the update path: run it again after any change (or leave `make watch` running) and the
+installed app is rebuilt, swapped in place and restarted. It is signed with your first code-signing identity
+(override with `SIGN_IDENTITY`), which keeps Accessibility permission across updates; without one it is signed ad
+hoc and macOS asks again after each install. With `launch_at_login = true` (the default) the installed app
+registers itself as a login item.
 
 The config is read from `$XDG_CONFIG_HOME/raymarch/config.toml` (default `~/.config/raymarch/config.toml`)
 and is created with documented defaults on first run. Edits are picked up the next time the panel opens.
@@ -30,7 +38,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [x] Black, monospace default theme matching the Herdr ghostty-black look
 - [x] Raycast's window size and position, rounded corners
 - [x] Icons pre-rendered at row size and cached in memory and on disk
-- [ ] Package as a proper `.app` bundle and launch at login
+- [x] Package as a proper `.app` bundle and launch at login (`make install`, `make watch`)
 - [ ] Watch the config file and reload live
 - [ ] Show config errors in the UI instead of only the log
 - [x] Rank results by launch frequency / recency (`search.rank_by_usage`)

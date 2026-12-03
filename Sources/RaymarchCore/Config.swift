@@ -78,6 +78,8 @@ public struct Config {
     }
 
     public var hotkey: KeyCombo
+    /// Register the installed app as a login item; ignored when not running from an .app bundle.
+    public var launchAtLogin: Bool
     public var search: Search
     public var appearance: Appearance
     public var keybinds: Keybinds
@@ -92,6 +94,9 @@ public struct Config {
 
     # Global shortcut that shows/hides the launcher.
     hotkey = "alt+space"
+
+    # Start Raymarch when you log in. Applies to the installed app (make install), not make run.
+    launch_at_login = true
 
     [search]
     # Directories scanned for .app bundles. "~" expands to your home directory.
@@ -204,6 +209,7 @@ public struct Config {
         func num(_ k: String) throws -> Double { try get("appearance", k, \.double) }
 
         hotkey = try KeyCombo(parsing: try get(nil, "hotkey", \.string))
+        launchAtLogin = try get(nil, "launch_at_login", \.bool)
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
