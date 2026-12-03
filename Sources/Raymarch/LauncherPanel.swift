@@ -135,13 +135,15 @@ struct PanelItem {
     var keepsOpen = false
     /// Give focus back to the previous app on close; false for items that bring another app forward.
     var restoresFocus = true
-    /// Force quits the item's app and returns a message; nil for items that aren't apps.
-    /// Quits (or with force, force quits) the item's app and returns a message; nil for items that aren't apps.
-    var quit: ((_ force: Bool) -> String)? = nil
-    /// Whether force quitting applies right now (the app is running).
+    /// Quits, force quits or restarts the item's app and returns a message; nil for items that aren't apps.
+    var quit: ((AppControl) -> String)? = nil
+    /// Whether quitting applies right now (the app is running).
     var isRunning: () -> Bool = { false }
     let action: () -> Void
 }
+
+/// What to do to a running app.
+enum AppControl { case quit, forceQuit, restart }
 
 /// What the panel is currently searching, e.g. apps or clipboard history.
 struct PanelMode {
@@ -313,7 +315,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         actionsMenuView.layer?.borderColor = NSColor(a.border).cgColor
         actionsMenuView.layer?.borderWidth = max(1, a.borderWidth)
         actionsMenuView.layer?.cornerRadius = min(10, a.cornerRadius)
-        menuRows = (0..<6).map { _ in
+        menuRows = (0..<7).map { _ in
             let row = ResultRow()
             row.wantsLayer = true
             row.layer?.cornerRadius = min(6, a.cornerRadius)
@@ -458,21 +460,32 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         if item.quit != nil, item.isRunning() {
             entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? []) {
-                [unowned self] in quitSelected(force: false)
+                [unowned self] in control(.quit)
             })
             entries.append(MenuEntry(title: "Force Quit", keys: config.keybinds.forceQuit.first?.symbols ?? []) {
-                [unowned self] in quitSelected(force: true)
+                [unowned self] in control(.forceQuit)
+            })
+            entries.append(MenuEntry(title: "Restart", keys: config.keybinds.restart.first?.symbols ?? []) {
+                [unowned self] in control(.restart)
             })
         }
         return entries
     }
 
-    /// Quits the selected app, keeping the panel open to show the result.
-    private func quitSelected(force: Bool) {
+    /// Quits or restarts the selected app, keeping the panel open to show the result.
+    private func control(_ how: AppControl) {
         overlay = .none
         guard selected < results.count, let quit = results[selected].quit else { return }
-        showStatus(quit(force))
+        showStatus(quit(how))
         refresh()
+    }
+
+    private func appControl(for combo: KeyCombo) -> AppControl? {
+        let k = config.keybinds
+        if k.forceQuit.contains(combo) { return .forceQuit }
+        if k.quit.contains(combo) { return .quit }
+        if k.restart.contains(combo) { return .restart }
+        return nil
     }
 
     // MARK: Hotkeys and messages
@@ -781,8 +794,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
-            else if k.forceQuit.contains(combo) { quitSelected(force: true) }
-            else if k.quit.contains(combo) { quitSelected(force: false) }
+            else if let how = appControl(for: combo) { control(how) }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
             return nil
         case .recording(let target, let title):
@@ -801,11 +813,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         else if k.setHotkey.contains(combo) { recordSelected() }
-        else if k.forceQuit.contains(combo), selected < results.count, results[selected].quit != nil {
-            quitSelected(force: true)
-        }
-        else if k.quit.contains(combo), selected < results.count, results[selected].quit != nil {
-            quitSelected(force: false)
+        else if let how = appControl(for: combo), selected < results.count, results[selected].quit != nil {
+            control(how)
         }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }

@@ -72,6 +72,8 @@ public struct Config {
         public var quit: [KeyCombo]
         /// Force quit the selected app if it is running.
         public var forceQuit: [KeyCombo]
+        /// Quit the selected app and open it again once it has exited.
+        public var restart: [KeyCombo]
     }
 
     public struct Dictionary {
@@ -180,6 +182,7 @@ public struct Config {
     set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
     quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit the selected app if it is running
+    restart = ["cmd+r"]      # quit the selected app and reopen it
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -321,7 +324,8 @@ public struct Config {
             actions: try combos("actions"),
             setHotkey: try combos("set_hotkey"),
             quit: try combos("quit"),
-            forceQuit: try combos("force_quit")
+            forceQuit: try combos("force_quit"),
+            restart: try combos("restart")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).mapValues(KeyCombo.init(parsing:))

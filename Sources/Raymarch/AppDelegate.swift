@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                                      shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
                                      hotkeyTarget: .app(entry.name), restoresFocus: false,
-                                     quit: { Self.quit(entry, force: $0) },
+                                     quit: { Self.control(entry, $0) },
                                      isRunning: { !Self.running(entry).isEmpty }) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
@@ -227,13 +227,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Asks the app to quit (it may still prompt to save), or with force kills it.
-    private static func quit(_ app: AppEntry, force: Bool) -> String {
+    /// Asks the app to quit (it may still prompt to save), kills it, or quits and reopens it.
+    private static func control(_ app: AppEntry, _ how: AppControl) -> String {
         let instances = running(app)
         guard !instances.isEmpty else { return "\(app.name) isn't running" }
+        let force = how == .forceQuit
         let ok = instances.map { force ? $0.forceTerminate() : $0.terminate() }.allSatisfy { $0 }
-        if force { return ok ? "Force quit \(app.name)" : "Couldn't force quit \(app.name)" }
-        return ok ? "Quitting \(app.name)" : "Couldn't quit \(app.name)"
+        switch how {
+        case .forceQuit: return ok ? "Force quit \(app.name)" : "Couldn't force quit \(app.name)"
+        case .quit: return ok ? "Quitting \(app.name)" : "Couldn't quit \(app.name)"
+        case .restart:
+            guard ok else { return "Couldn't quit \(app.name)" }
+            reopen(app, after: instances, activate: instances.contains { $0.isActive })
+            return "Restarting \(app.name)"
+        }
+    }
+
+    /// Opens the app again once every old instance has exited; gives up after 15 s (say, a save prompt left open).
+    private static func reopen(_ app: AppEntry, after old: [NSRunningApplication], activate: Bool) {
+        Task { @MainActor in
+            for _ in 0..<150 where old.contains(where: { !$0.isTerminated }) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard old.allSatisfy(\.isTerminated) else { return }
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = activate
+            _ = try? await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: config)
+        }
     }
 
     /// Counts a launch towards usage ranking and saves the stats.
