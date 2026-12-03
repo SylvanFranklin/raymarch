@@ -24,14 +24,30 @@ private final class ResultRow: FlippedView {
     let label = NSTextField(labelWithString: "")
 }
 
+/// One result row: what it shows and what choosing it does.
+struct PanelItem {
+    let title: String
+    /// A file whose Finder icon is shown; nil for no icon.
+    let iconPath: String?
+    let action: () -> Void
+}
+
+/// What the panel is currently searching, e.g. apps or clipboard history.
+struct PanelMode {
+    let name: String
+    let placeholder: String
+    /// Called with the query on open (empty), on every edit and on requery.
+    let search: (String) -> [PanelItem]
+}
+
 final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
-    var search: (String) -> [AppEntry] = { _ in [] }
-    var onLaunch: (AppEntry) -> Void = { _ in }
+    private(set) var mode = PanelMode(name: "", placeholder: "", search: { _ in [] })
 
     private var config: Config
+    private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     private let field = NSTextField()
     private var rows: [ResultRow] = []
-    private var results: [AppEntry] = []
+    private var results: [PanelItem] = []
     private var selected = 0
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
@@ -61,7 +77,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func apply(config: Config) {
         self.config = config
         let a = config.appearance
-        let font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
+        font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
             : NSFont(name: a.font, size: a.fontSize) ?? NSFont.systemFont(ofSize: a.fontSize)
 
         let root = FlippedView()
@@ -80,8 +96,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.textColor = NSColor(a.foreground)
         field.cell?.usesSingleLineMode = true
         field.cell?.lineBreakMode = .byTruncatingTail
-        field.placeholderAttributedString = NSAttributedString(
-            string: a.placeholder, attributes: [.foregroundColor: NSColor(a.dimmed), .font: font])
+        setPlaceholder()
         root.addSubview(field)
 
         rows = (0..<config.search.maxResults).map { _ in
@@ -92,7 +107,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.textColor = NSColor(a.foreground)
             row.label.lineBreakMode = .byTruncatingTail
             row.icon.imageScaling = .scaleProportionallyUpOrDown
-            row.icon.isHidden = !a.showIcons
             row.addSubview(row.icon)
             row.addSubview(row.label)
             root.addSubview(row)
@@ -120,7 +134,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                                width: a.width - pad * 2, height: a.rowHeight)
             let iconSize = a.rowHeight * 0.75
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
-            let labelX = a.showIcons ? pad + iconSize : pad / 2
+            let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
             let labelH = ceil(row.label.intrinsicContentSize.height)
             row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
                                      width: row.frame.width - labelX - pad / 2, height: labelH)
@@ -138,9 +152,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let a = config.appearance
         for (i, row) in rows.enumerated() where i < visibleCount {
             let index = offset + i
-            let entry = results[index]
-            row.label.stringValue = entry.name
-            if a.showIcons { row.icon.image = icon(for: entry.path) }
+            let item = results[index]
+            row.label.stringValue = item.title
+            let path = a.showIcons ? item.iconPath : nil
+            row.icon.isHidden = path == nil
+            row.icon.image = path.map(icon(for:))
             row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
         layoutContents()
@@ -155,12 +171,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         return img
     }
 
+    private func setPlaceholder() {
+        let text = mode.placeholder.isEmpty ? config.appearance.placeholder : mode.placeholder
+        field.placeholderAttributedString = NSAttributedString(
+            string: text, attributes: [.foregroundColor: NSColor(config.appearance.dimmed), .font: font])
+    }
+
     // MARK: Showing
 
-    func present() {
+    func present(_ mode: PanelMode) {
+        self.mode = mode
+        setPlaceholder()
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         field.stringValue = ""
-        results = search("")
+        results = mode.search("")
         selected = 0
         offset = 0
         if let vf = screen?.visibleFrame {
@@ -212,16 +236,16 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func launchSelected() {
         guard selected < results.count else { return }
-        let entry = results[selected]
+        let item = results[selected]
         dismiss()
-        onLaunch(entry)
+        item.action()
     }
 
     func controlTextDidChange(_ obj: Notification) { requery() }
 
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
     func requery() {
-        results = search(field.stringValue)
+        results = mode.search(field.stringValue)
         selected = 0
         offset = 0
         refresh()

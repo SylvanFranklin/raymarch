@@ -7,7 +7,7 @@ search locations and keybinds — lives in one TOML file.
 ## Usage
 
 ```sh
-make run     # start the launcher (default hotkey: alt+space)
+make run     # start the launcher (default hotkey: alt+space; clipboard history: alt+v)
 make check   # validate the config and print where it lives
 make test    # run the unit tests
 ```
@@ -35,7 +35,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 
 ### Commands
 - [ ] Color picker
-- [ ] Clipboard history
+- [x] Clipboard history (own hotkey, fuzzy search, paste on select, skips password-manager copies)
 - [ ] Spotify control
 - [ ] Dictionary definitions and synonym lookup
 - [ ] Bind any command to a hotkey from the GUI and write it back to the config

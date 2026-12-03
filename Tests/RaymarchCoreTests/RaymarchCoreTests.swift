@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import RaymarchCore
 
@@ -70,5 +71,45 @@ import Testing
         #expect(AppIndex.search("actmon", in: apps, limit: 1).first?.name == "Activity Monitor")
         #expect(AppIndex.search("zzz", in: apps, limit: 5).isEmpty)
         #expect(AppIndex.search("", in: apps, limit: 5).isEmpty)
+    }
+}
+
+@Suite struct ClipboardTests {
+    @Test func addDedupesAndTrims() {
+        var h = ClipboardHistory(limit: 3)
+        let first = h.add("a"), repeated = h.add("a"), blank = h.add("  \n ")
+        #expect(first && !repeated && !blank)
+        h.add("b"); h.add("c"); h.add("a")
+        #expect(h.entries.map(\.text) == ["a", "c", "b"])
+        h.add("d")
+        #expect(h.entries.map(\.text) == ["d", "a", "c"])
+        h.limit = 1
+        #expect(h.entries.map(\.text) == ["d"])
+    }
+
+    @Test func searchAndPreview() {
+        var h = ClipboardHistory(limit: 10)
+        for s in ["git push origin main", "hello\n\n  world", "npm install"] { h.add(s) }
+        #expect(h.search("", limit: 2).map(\.text) == ["npm install", "hello\n\n  world"])
+        #expect(h.search("push", limit: 5).first?.text == "git push origin main")
+        #expect(h.search("hello world", limit: 5).first?.preview == "hello world")
+        #expect(h.search("zzz", limit: 5).isEmpty)
+    }
+
+    @Test func roundTrips() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var h = ClipboardHistory(limit: 5)
+        h.add("one"); h.add("two")
+        try h.save(to: url)
+        #expect(try ClipboardHistory.load(from: url, limit: 5).entries.map(\.text) == ["two", "one"])
+        #expect(try ClipboardHistory.load(from: url, limit: 1).entries.map(\.text) == ["two"])
+    }
+
+    @Test func configSection() throws {
+        let c = try Config.parse("[clipboard]\nhotkey = \"cmd+shift+v\"\npaste = false")
+        #expect(c.clipboard.hotkey.modifiers == [.command, .shift])
+        #expect(!c.clipboard.paste)
+        #expect(c.clipboard.enabled && c.clipboard.maxItems == 200)
     }
 }

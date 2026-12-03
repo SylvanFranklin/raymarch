@@ -128,7 +128,7 @@ public struct Config {
     # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
     # When false, or without permission, the entry is only copied.
     paste = true
-    placeholder = "Search clipboard…"
+    placeholder = "search clipboard"
 
     """
 

@@ -7,23 +7,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var configURL: URL?
     private var configModified: Date?
     private var hotKey: HotKey?
+    private var clipboardHotKey: HotKey?
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = []
+    private let clipboard = ClipboardMonitor()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         reloadConfig()
         panel = LauncherPanel(config: config)
-        panel.search = { [unowned self] q in
-            if q.trimmingCharacters(in: .whitespaces).isEmpty { return config.search.expanded ? apps : [] }
-            return AppIndex.search(q, in: apps, limit: .max)
-        }
-        panel.onLaunch = { entry in
-            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
-                                               configuration: NSWorkspace.OpenConfiguration())
-        }
+        clipboard.apply(config.clipboard)
         registerHotKey()
         rescan()
-        if CommandLine.arguments.contains("--show") { panel.present() }
+        if CommandLine.arguments.contains("--show") { panel.present(startMode) }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             snapshot(to: CommandLine.arguments[i + 1])
         }
@@ -33,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func snapshot(to path: String) {
         Task { @MainActor in
             while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
-            panel.present()
+            panel.present(startMode)
             try? await Task.sleep(for: .milliseconds(300))
             if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)
@@ -43,14 +38,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func toggle() {
-        if panel.isVisible { panel.dismiss(); return }
+    // MARK: Modes
+
+    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
+    private var startMode: PanelMode {
+        CommandLine.arguments.contains("--clipboard") ? clipboardMode : appsMode
+    }
+
+    private var appsMode: PanelMode {
+        PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
+            let found = q.trimmingCharacters(in: .whitespaces).isEmpty
+                ? (config.search.expanded ? apps : [])
+                : AppIndex.search(q, in: apps, limit: .max)
+            return found.map { entry in
+                PanelItem(title: entry.name, iconPath: entry.path) {
+                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
+                                                       configuration: NSWorkspace.OpenConfiguration())
+                }
+            }
+        }
+    }
+
+    private var clipboardMode: PanelMode {
+        PanelMode(name: "clipboard", placeholder: config.clipboard.placeholder) { [unowned self] q in
+            clipboard.history.search(q, limit: .max).map { entry in
+                PanelItem(title: entry.preview, iconPath: nil) { [unowned self] in
+                    clipboard.copy(entry)
+                    if config.clipboard.paste { pasteIntoFrontApp() }
+                }
+            }
+        }
+    }
+
+    /// Sends cmd+v to whichever app had focus; the panel never activates Raymarch, so that app is still frontmost.
+    private func pasteIntoFrontApp() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        guard AXIsProcessTrustedWithOptions(options) else {
+            NSLog("raymarch: grant Accessibility permission to paste; the entry was only copied")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            let src = CGEventSource(stateID: .combinedSessionState)
+            for down in [true, false] {
+                let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) // 'v'
+                e?.flags = .maskCommand
+                e?.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String) {
+        if panel.isVisible && panel.mode.name == name { panel.dismiss(); return }
         if reloadConfig() {
             panel.apply(config: config)
+            clipboard.apply(config.clipboard)
             registerHotKey()
         }
-        rescan()
-        panel.present()
+        if name == "apps" { rescan() }
+        panel.present(mode())
     }
 
     /// Reloads the config if the file changed; returns whether it did.
@@ -72,8 +117,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerHotKey() {
         hotKey = nil
-        hotKey = HotKey(combo: config.hotkey) { [weak self] in self?.toggle() }
+        clipboardHotKey = nil
+        hotKey = HotKey(combo: config.hotkey) { [weak self] in
+            guard let self else { return }
+            toggle(appsMode, named: "apps")
+        }
         if hotKey == nil { NSLog("raymarch: could not register hotkey \(config.hotkey)") }
+        guard config.clipboard.enabled else { return }
+        clipboardHotKey = HotKey(combo: config.clipboard.hotkey) { [weak self] in
+            guard let self else { return }
+            toggle(clipboardMode, named: "clipboard")
+        }
+        if clipboardHotKey == nil { NSLog("raymarch: could not register hotkey \(config.clipboard.hotkey)") }
     }
 
     private func rescan() {
@@ -83,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await MainActor.run {
                 guard found != self.apps else { return }
                 self.apps = found
-                self.panel.requery()
+                if self.panel.mode.name == "apps" { self.panel.requery() }
             }
         }
     }
