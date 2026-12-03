@@ -58,9 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func snapshot(to path: String) {
         Task { @MainActor in
             while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
-            panel.present(startMode)
-            if CommandLine.arguments.contains("--actions") { panel.openActions() }
-            if CommandLine.arguments.contains("--record") { panel.recordHotkeyForSelected() }
+            panel.preview(startMode, actions: CommandLine.arguments.contains("--actions"),
+                          record: CommandLine.arguments.contains("--record"))
             try? await Task.sleep(for: .milliseconds(300))
             if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)

@@ -40,16 +40,28 @@ private final class KeycapsView: NSView {
     private var attrs: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: textColor] }
     private var capHeight: CGFloat { ceil(font.ascender - font.descender) + 4 }
     private func capWidth(_ k: String) -> CGFloat {
-        if let image = symbol(for: k) { return max(minWidth, ceil(image.size.width) + inset * 2) }
+        if let image = symbol(for: k) { return max(minWidth, ceil(fitted(image).width) + inset * 2) }
         return max(minWidth, ceil((k as NSString).size(withAttributes: attrs).width) + inset * 2)
     }
 
-    /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond.
+    /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond, and shift uses
+    /// the larger shift arrow, since the font's ⇧ glyph is small and hard to read.
     private func symbol(for key: String) -> NSImage? {
-        guard key.lowercased() == "hyper" else { return nil }
-        return NSImage(systemSymbolName: "diamond.fill", accessibilityDescription: "Hyper")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: font.pointSize * 0.85, weight: .regular)
+        let name: String, scale: CGFloat, weight: NSFont.Weight
+        switch key.lowercased() {
+        case "hyper": (name, scale, weight) = ("diamond.fill", 0.85, .regular)
+        case "⇧": (name, scale, weight) = ("shift", 1.0, .semibold)
+        default: return nil
+        }
+        return NSImage(systemSymbolName: name, accessibilityDescription: key)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: font.pointSize * scale, weight: weight)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
+    }
+
+    /// The symbol's size, shrunk if needed to leave a 3pt margin inside its cap.
+    private func fitted(_ image: NSImage) -> NSSize {
+        let room = capHeight - 6, s = image.size
+        return s.height > room ? NSSize(width: s.width * room / s.height, height: room) : s
     }
 
     override var intrinsicContentSize: NSSize {
@@ -69,7 +81,7 @@ private final class KeycapsView: NSView {
             path.lineWidth = 1
             path.stroke()
             if let image = symbol(for: k) {
-                let s = image.size
+                let s = fitted(image)
                 image.draw(in: NSRect(x: (cap.midX - s.width / 2).rounded(), y: (cap.midY - s.height / 2).rounded(),
                                       width: s.width, height: s.height))
                 x += w + gap
@@ -385,6 +397,26 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     // MARK: Hotkeys and messages
+
+    /// Lays the panel out off screen without taking keyboard focus, for --snapshot: rendering it
+    /// must never steal what the user is typing elsewhere.
+    func preview(_ mode: PanelMode, actions: Bool = false, record: Bool = false) {
+        self.mode = mode
+        setPlaceholder()
+        field.stringValue = ""
+        results = mode.search("")
+        selected = 0
+        offset = 0
+        overlay = .none
+        setFrame(NSRect(x: -20000, y: -20000, width: config.appearance.width, height: 1), display: false)
+        if actions && !results.isEmpty { overlay = .actions }
+        if record, let item = results.first, let target = item.hotkeyTarget {
+            overlay = .recording(target, title: item.title)
+            recordingHint = "Press a shortcut"
+        }
+        refresh()
+        orderFrontRegardless()
+    }
 
     /// Starts recording a hotkey for the selected item, as the set_hotkey keybind does.
     func recordHotkeyForSelected() { recordSelected() }
@@ -764,3 +796,4 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 }
+
