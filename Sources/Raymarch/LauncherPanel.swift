@@ -33,6 +33,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var rows: [ResultRow] = []
     private var results: [AppEntry] = []
     private var selected = 0
+    /// Index of the first result shown; the visible rows are a window onto `results`.
+    private var offset = 0
     private var keyMonitor: Any?
     private var iconCache: [String: NSImage] = [:]
 
@@ -67,6 +69,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         root.layer?.backgroundColor = NSColor(a.background).cgColor
         root.layer?.cornerRadius = a.cornerRadius
         root.layer?.masksToBounds = true
+        root.layer?.borderWidth = a.borderWidth
+        root.layer?.borderColor = NSColor(a.border).cgColor
 
         field.removeFromSuperview()
         field.isBordered = false
@@ -108,9 +112,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.frame = NSRect(x: pad * 1.5, y: (headerHeight - fieldHeight) / 2,
                              width: a.width - pad * 3, height: fieldHeight)
 
+        let shown = visibleCount
         for (i, row) in rows.enumerated() {
-            row.isHidden = i >= results.count
-            guard i < results.count else { continue }
+            row.isHidden = i >= shown
+            guard i < shown else { continue }
             row.frame = NSRect(x: pad, y: headerHeight + Double(i) * a.rowHeight,
                                width: a.width - pad * 2, height: a.rowHeight)
             let iconSize = a.rowHeight * 0.75
@@ -120,7 +125,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
                                      width: row.frame.width - labelX - pad / 2, height: labelH)
         }
-        if !results.isEmpty { height += Double(results.count) * a.rowHeight + pad }
+        // An expanded launcher keeps its full height so it doesn't jump while typing.
+        let listRows = config.search.expanded ? rows.count : shown
+        if listRows > 0 { height += Double(listRows) * a.rowHeight + pad }
 
         // Keep the top edge fixed while the panel grows and shrinks.
         let top = frame.maxY
@@ -129,14 +136,17 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refresh() {
         let a = config.appearance
-        for (i, row) in rows.enumerated() where i < results.count {
-            let entry = results[i]
+        for (i, row) in rows.enumerated() where i < visibleCount {
+            let index = offset + i
+            let entry = results[index]
             row.label.stringValue = entry.name
             if a.showIcons { row.icon.image = icon(for: entry.path) }
-            row.layer?.backgroundColor = i == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+            row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
         layoutContents()
     }
+
+    private var visibleCount: Int { min(rows.count, max(0, results.count - offset)) }
 
     private func icon(for path: String) -> NSImage {
         if let cached = iconCache[path] { return cached }
@@ -150,8 +160,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func present() {
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         field.stringValue = ""
-        results = []
+        results = search("")
         selected = 0
+        offset = 0
         if let vf = screen?.visibleFrame {
             let top = vf.maxY - vf.height * 0.22
             setFrame(NSRect(x: vf.midX - config.appearance.width / 2, y: top - 1,
@@ -160,6 +171,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
                 guard let self else { return e }
@@ -193,6 +205,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func move(_ delta: Int) {
         guard !results.isEmpty else { return }
         selected = (selected + delta + results.count) % results.count
+        if selected < offset { offset = selected }
+        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
         refresh()
     }
 
@@ -203,9 +217,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         onLaunch(entry)
     }
 
-    func controlTextDidChange(_ obj: Notification) {
+    func controlTextDidChange(_ obj: Notification) { requery() }
+
+    /// Re-runs the search for the current text, e.g. after typing or a rescan.
+    func requery() {
         results = search(field.stringValue)
         selected = 0
+        offset = 0
         refresh()
     }
 }

@@ -3,6 +3,11 @@ import RaymarchCore
 
 let args = CommandLine.arguments.dropFirst()
 
+if args.contains("--help") {
+    print("usage: raymarch [--check | --show | --snapshot FILE]\n  --check     validate the config and exit\n  --show      open the launcher immediately\n  --snapshot  render the launcher to a PNG and exit")
+    exit(0)
+}
+
 if args.contains("--check") {
     do {
         let url = try ConfigLocation.ensureExists()

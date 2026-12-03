@@ -26,6 +26,8 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [x] Fuzzy search and launch of apps
 - [x] Configurable appearance (size, font, colors, corner radius, icons, placeholder)
 - [x] Configurable in-panel keybinds (next, previous, launch, close)
+- [x] Expanded mode that lists apps before typing, with a scrolling list
+- [x] Black, monospace default theme matching the Herdr ghostty-black look
 - [ ] Package as a proper `.app` bundle and launch at login
 - [ ] Watch the config file and reload live
 - [ ] Show config errors in the UI instead of only the log

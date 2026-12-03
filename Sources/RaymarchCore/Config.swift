@@ -28,6 +28,8 @@ public struct Config {
         public var paths: [String]
         public var maxDepth: Int
         public var maxResults: Int
+        /// Show the app list before anything is typed.
+        public var expanded: Bool
     }
 
     public struct Appearance {
@@ -40,6 +42,8 @@ public struct Config {
         public var foreground: RGBA
         public var dimmed: RGBA
         public var selection: RGBA
+        public var border: RGBA
+        public var borderWidth: Double
         public var cornerRadius: Double
         public var showIcons: Bool
         public var placeholder: String
@@ -52,10 +56,20 @@ public struct Config {
         public var close: [KeyCombo]
     }
 
+    public struct Clipboard {
+        public var enabled: Bool
+        public var hotkey: KeyCombo
+        public var maxItems: Int
+        public var persist: Bool
+        public var paste: Bool
+        public var placeholder: String
+    }
+
     public var hotkey: KeyCombo
     public var search: Search
     public var appearance: Appearance
     public var keybinds: Keybinds
+    public var clipboard: Clipboard
 
     /// The default config; it is also written out verbatim on first run, so it doubles as documentation.
     public static let defaultTOML = """
@@ -74,21 +88,27 @@ public struct Config {
     ]
     # How many directory levels below each path to descend.
     max_depth = 2
-    max_results = 8
+    # Rows visible at once; the list scrolls past this.
+    max_results = 10
+    # true = list every app as soon as the launcher opens; false = only after typing.
+    expanded = true
 
+    # Colors are #RRGGBB or #RRGGBBAA.
     [appearance]
     width = 640
-    row_height = 40
-    padding = 10
-    font = ""            # empty = system font
-    font_size = 18
-    background = "#1e1e2ef2"
-    foreground = "#cdd6f4"
-    dimmed = "#7f849c"
-    selection = "#45475a"
-    corner_radius = 14
+    row_height = 34
+    padding = 8
+    font = "Menlo"       # empty = system font
+    font_size = 16
+    background = "#000000"
+    foreground = "#d3c6aa"
+    dimmed = "#859289"
+    selection = "#4d4c43"
+    border = "#343f44"
+    border_width = 1
+    corner_radius = 0
     show_icons = true
-    placeholder = "Search apps…"
+    placeholder = "search apps"
 
     # Keys inside the launcher. Each action takes a list of combos.
     [keybinds]
@@ -96,6 +116,19 @@ public struct Config {
     previous = ["up", "ctrl+p", "shift+tab"]
     launch = ["return"]
     close = ["escape"]
+
+    # Clipboard history: copied text is remembered and browsed from its own hotkey.
+    # Copies marked as concealed (e.g. by password managers) are never recorded.
+    [clipboard]
+    enabled = true
+    hotkey = "alt+v"
+    max_items = 200
+    # Keep history across restarts, in $XDG_DATA_HOME/raymarch/clipboard.json (~/.local/share by default).
+    persist = true
+    # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
+    # When false, or without permission, the entry is only copied.
+    paste = true
+    placeholder = "Search clipboard…"
 
     """
 
@@ -137,7 +170,8 @@ public struct Config {
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
-            maxResults: max(1, try get("search", "max_results", \.int))
+            maxResults: max(1, try get("search", "max_results", \.int)),
+            expanded: try get("search", "expanded", \.bool)
         )
         appearance = Appearance(
             width: try num("width"),
@@ -149,6 +183,8 @@ public struct Config {
             foreground: try color("foreground"),
             dimmed: try color("dimmed"),
             selection: try color("selection"),
+            border: try color("border"),
+            borderWidth: try num("border_width"),
             cornerRadius: try num("corner_radius"),
             showIcons: try get("appearance", "show_icons", \.bool),
             placeholder: try get("appearance", "placeholder", \.string)
@@ -158,6 +194,14 @@ public struct Config {
             previous: try combos("previous"),
             launch: try combos("launch"),
             close: try combos("close")
+        )
+        clipboard = Clipboard(
+            enabled: try get("clipboard", "enabled", \.bool),
+            hotkey: try KeyCombo(parsing: try get("clipboard", "hotkey", \.string)),
+            maxItems: max(1, try get("clipboard", "max_items", \.int)),
+            persist: try get("clipboard", "persist", \.bool),
+            paste: try get("clipboard", "paste", \.bool),
+            placeholder: try get("clipboard", "placeholder", \.string)
         )
     }
 }

@@ -35,7 +35,9 @@ import Testing
     @Test func defaultsParse() throws {
         let c = Config.standard
         #expect(try c.hotkey == KeyCombo(parsing: "option+space"))
-        #expect(c.search.maxResults == 8)
+        #expect(c.search.maxResults == 10)
+        #expect(c.search.expanded)
+        #expect(c.appearance.font == "Menlo")
     }
 
     @Test func userValuesOverrideDefaults() throws {
@@ -48,7 +50,7 @@ import Testing
         #expect(c.hotkey.modifiers == [.command, .shift])
         #expect(c.appearance.width == 800)
         #expect(c.appearance.background.a == 1)
-        #expect(c.appearance.fontSize == 18) // untouched default
+        #expect(c.appearance.fontSize == 16) // untouched default
     }
 
     @Test func badValuesThrow() {
