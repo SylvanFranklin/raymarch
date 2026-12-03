@@ -28,6 +28,8 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [x] Configurable in-panel keybinds (next, previous, launch, close)
 - [x] Expanded mode that lists apps before typing, with a scrolling list
 - [x] Black, monospace default theme matching the Herdr ghostty-black look
+- [x] Raycast's window size and position, rounded corners
+- [x] Icons pre-rendered at row size and cached in memory and on disk
 - [ ] Package as a proper `.app` bundle and launch at login
 - [ ] Watch the config file and reload live
 - [ ] Show config errors in the UI instead of only the log

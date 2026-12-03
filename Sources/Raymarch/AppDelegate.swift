@@ -137,6 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = AppIndex.scan(paths: search.paths, maxDepth: search.maxDepth)
             await MainActor.run {
                 guard found != self.apps else { return }
+                let points = LauncherPanel.iconPoints(self.config)
+                let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+                let paths = found.map(\.path)
+                Task.detached(priority: .utility) { IconCache.shared.preload(paths, points: points, scale: scale) }
                 self.apps = found
                 if self.panel.mode.name == "apps" { self.panel.requery() }
             }

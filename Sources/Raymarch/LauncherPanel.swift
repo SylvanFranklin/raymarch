@@ -52,7 +52,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
     private var keyMonitor: Any?
-    private var iconCache: [String: NSImage] = [:]
 
     init(config: Config) {
         self.config = config
@@ -99,7 +98,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         setPlaceholder()
         root.addSubview(field)
 
-        rows = (0..<config.search.maxResults).map { _ in
+        rows = (0..<rowCapacity).map { _ in
             let row = ResultRow()
             row.wantsLayer = true
             row.layer?.cornerRadius = min(8, a.cornerRadius)
@@ -132,7 +131,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             guard i < shown else { continue }
             row.frame = NSRect(x: pad, y: headerHeight + Double(i) * a.rowHeight,
                                width: a.width - pad * 2, height: a.rowHeight)
-            let iconSize = a.rowHeight * 0.75
+            let iconSize = Self.iconPoints(config)
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
             let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
             let labelH = ceil(row.label.intrinsicContentSize.height)
@@ -140,12 +139,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                                      width: row.frame.width - labelX - pad / 2, height: labelH)
         }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
-        let listRows = config.search.expanded ? rows.count : shown
-        if listRows > 0 { height += Double(listRows) * a.rowHeight + pad }
+        if config.search.expanded { height = a.height }
+        else if shown > 0 { height += Double(shown) * a.rowHeight + pad }
 
         // Keep the top edge fixed while the panel grows and shrinks.
         let top = frame.maxY
         setFrame(NSRect(x: frame.minX, y: top - height, width: a.width, height: height), display: true)
+        invalidateShadow()
     }
 
     private func refresh() {
@@ -164,11 +164,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private var visibleCount: Int { min(rows.count, max(0, results.count - offset)) }
 
+    /// How many rows fit below the search field within the configured height.
+    private var rowCapacity: Int {
+        let a = config.appearance
+        let header = max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding * 2
+        return max(1, Int((a.height - header - a.padding) / a.rowHeight))
+    }
+
+    /// Icon edge length in points, shared with the app delegate's preloading.
+    static func iconPoints(_ config: Config) -> CGFloat { config.appearance.rowHeight * 0.75 }
+
     private func icon(for path: String) -> NSImage {
-        if let cached = iconCache[path] { return cached }
-        let img = NSWorkspace.shared.icon(forFile: path)
-        iconCache[path] = img
-        return img
+        IconCache.shared.icon(for: path, points: Self.iconPoints(config), scale: backingScaleFactor)
     }
 
     private func setPlaceholder() {
@@ -187,9 +194,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         results = mode.search("")
         selected = 0
         offset = 0
-        if let vf = screen?.visibleFrame {
-            let top = vf.maxY - vf.height * 0.22
-            setFrame(NSRect(x: vf.midX - config.appearance.width / 2, y: top - 1,
+        if let f = screen?.frame {
+            // Same spot as Raycast: centered horizontally, top edge a fixed distance below the screen top.
+            let top = f.maxY - config.appearance.topOffset
+            setFrame(NSRect(x: (f.midX - config.appearance.width / 2).rounded(), y: top - 1,
                             width: config.appearance.width, height: 1), display: false)
         }
         refresh()

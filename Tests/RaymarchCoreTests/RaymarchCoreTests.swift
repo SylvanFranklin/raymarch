@@ -36,7 +36,7 @@ import Testing
     @Test func defaultsParse() throws {
         let c = Config.standard
         #expect(try c.hotkey == KeyCombo(parsing: "option+space"))
-        #expect(c.search.maxResults == 10)
+        #expect(c.appearance.width == 750 && c.appearance.height == 474)
         #expect(c.search.expanded)
         #expect(c.appearance.font == "Menlo")
     }

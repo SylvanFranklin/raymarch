@@ -27,13 +27,15 @@ public struct Config {
     public struct Search {
         public var paths: [String]
         public var maxDepth: Int
-        public var maxResults: Int
         /// Show the app list before anything is typed.
         public var expanded: Bool
     }
 
     public struct Appearance {
         public var width: Double
+        /// Full height when expanded; the most it grows to otherwise.
+        public var height: Double
+        public var topOffset: Double
         public var rowHeight: Double
         public var padding: Double
         public var font: String
@@ -88,14 +90,16 @@ public struct Config {
     ]
     # How many directory levels below each path to descend.
     max_depth = 2
-    # Rows visible at once; the list scrolls past this.
-    max_results = 10
     # true = list every app as soon as the launcher opens; false = only after typing.
     expanded = true
 
     # Colors are #RRGGBB or #RRGGBBAA.
     [appearance]
-    width = 640
+    # Size and place match Raycast's default window: 750x474, centered,
+    # its top edge top_offset points below the top of the screen.
+    width = 750
+    height = 474
+    top_offset = 137
     row_height = 34
     padding = 8
     font = "Menlo"       # empty = system font
@@ -106,7 +110,7 @@ public struct Config {
     selection = "#4d4c43"
     border = "#343f44"
     border_width = 1
-    corner_radius = 0
+    corner_radius = 12
     show_icons = true
     placeholder = "search apps"
 
@@ -170,11 +174,12 @@ public struct Config {
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
-            maxResults: max(1, try get("search", "max_results", \.int)),
             expanded: try get("search", "expanded", \.bool)
         )
         appearance = Appearance(
             width: try num("width"),
+            height: try num("height"),
+            topOffset: try num("top_offset"),
             rowHeight: try num("row_height"),
             padding: try num("padding"),
             font: try get("appearance", "font", \.string),
