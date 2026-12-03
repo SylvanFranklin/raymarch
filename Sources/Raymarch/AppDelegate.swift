@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                                      shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
                                      hotkeyTarget: .app(entry.name), restoresFocus: false,
-                                     forceQuit: { Self.forceQuit(entry) },
+                                     quit: { Self.quit(entry, force: $0) },
                                      isRunning: { !Self.running(entry).isEmpty }) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
@@ -227,11 +227,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private static func forceQuit(_ app: AppEntry) -> String {
+    /// Asks the app to quit (it may still prompt to save), or with force kills it.
+    private static func quit(_ app: AppEntry, force: Bool) -> String {
         let instances = running(app)
         guard !instances.isEmpty else { return "\(app.name) isn't running" }
-        let ok = instances.map { $0.forceTerminate() }.allSatisfy { $0 }
-        return ok ? "Force quit \(app.name)" : "Couldn't force quit \(app.name)"
+        let ok = instances.map { force ? $0.forceTerminate() : $0.terminate() }.allSatisfy { $0 }
+        if force { return ok ? "Force quit \(app.name)" : "Couldn't force quit \(app.name)" }
+        return ok ? "Quitting \(app.name)" : "Couldn't quit \(app.name)"
     }
 
     /// Counts a launch towards usage ranking and saves the stats.

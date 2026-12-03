@@ -26,6 +26,8 @@ private final class ResultRow: FlippedView {
     let kind = NSTextField(labelWithString: "")
     /// A shortcut that opens the item elsewhere, left of the kind.
     let shortcut = KeycapsView()
+    /// A small dot after the title for apps that are running.
+    let runningDot = NSView()
 }
 
 /// Keys drawn as small outlined caps, e.g. [⌥] [A].
@@ -134,7 +136,8 @@ struct PanelItem {
     /// Give focus back to the previous app on close; false for items that bring another app forward.
     var restoresFocus = true
     /// Force quits the item's app and returns a message; nil for items that aren't apps.
-    var forceQuit: (() -> String)? = nil
+    /// Quits (or with force, force quits) the item's app and returns a message; nil for items that aren't apps.
+    var quit: ((_ force: Bool) -> String)? = nil
     /// Whether force quitting applies right now (the app is running).
     var isRunning: () -> Bool = { false }
     let action: () -> Void
@@ -265,6 +268,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.addSubview(row.label)
             row.addSubview(row.kind)
             row.addSubview(row.shortcut)
+            row.runningDot.wantsLayer = true
+            row.runningDot.layer?.backgroundColor = NSColor(a.accent).cgColor
+            row.runningDot.layer?.cornerRadius = 3
+            row.runningDot.toolTip = "Running"
+            row.addSubview(row.runningDot)
             root.addSubview(row)
             return row
         }
@@ -305,7 +313,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         actionsMenuView.layer?.borderColor = NSColor(a.border).cgColor
         actionsMenuView.layer?.borderWidth = max(1, a.borderWidth)
         actionsMenuView.layer?.cornerRadius = min(10, a.cornerRadius)
-        menuRows = (0..<4).map { _ in
+        menuRows = (0..<6).map { _ in
             let row = ResultRow()
             row.wantsLayer = true
             row.layer?.cornerRadius = min(6, a.cornerRadius)
@@ -448,19 +456,22 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
-        if item.forceQuit != nil, item.isRunning() {
+        if item.quit != nil, item.isRunning() {
+            entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? []) {
+                [unowned self] in quitSelected(force: false)
+            })
             entries.append(MenuEntry(title: "Force Quit", keys: config.keybinds.forceQuit.first?.symbols ?? []) {
-                [unowned self] in forceQuitSelected()
+                [unowned self] in quitSelected(force: true)
             })
         }
         return entries
     }
 
-    /// Force quits the selected app, keeping the panel open to show the result.
-    private func forceQuitSelected() {
+    /// Quits the selected app, keeping the panel open to show the result.
+    private func quitSelected(force: Bool) {
         overlay = .none
-        guard selected < results.count, let quit = results[selected].forceQuit else { return }
-        showStatus(quit())
+        guard selected < results.count, let quit = results[selected].quit else { return }
+        showStatus(quit(force))
         refresh()
     }
 
@@ -566,8 +577,12 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let labelRight = row.shortcut.isHidden
                 ? (row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad)
                 : row.shortcut.frame.minX - pad
-            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
-                                     width: max(0, labelRight - labelX), height: labelH)
+            let dot: CGFloat = row.runningDot.isHidden ? 0 : 6
+            let labelW = max(0, labelRight - labelX - (dot > 0 ? dot + pad : 0))
+            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2, width: labelW, height: labelH)
+            let textW = min(labelW, ceil(row.label.intrinsicContentSize.width))
+            row.runningDot.frame = NSRect(x: labelX + textW + pad * 0.75, y: ((a.rowHeight - dot) / 2).rounded(),
+                                          width: dot, height: dot)
         }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
         if config.search.expanded { height = a.height }
@@ -587,6 +602,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let index = offset + i
             let item = results[index]
             row.label.stringValue = item.title
+            row.runningDot.isHidden = !(item.quit != nil && item.isRunning())
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
             row.shortcut.keys = item.shortcut ?? []
@@ -677,6 +693,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let front = NSWorkspace.shared.frontmostApplication
             previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
             onVisibilityChange(true)
+            watchApps(true)
         }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
@@ -692,6 +709,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Told when the panel opens (true) and closes (false).
     var onVisibilityChange: (Bool) -> Void = { _ in }
 
+    /// Redraws while open when apps launch or quit, keeping running dots and Quit actions current.
+    private var appObservers: [NSObjectProtocol] = []
+
+    private func watchApps(_ on: Bool) {
+        let center = NSWorkspace.shared.notificationCenter
+        appObservers.forEach(center.removeObserver)
+        appObservers = []
+        guard on else { return }
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            appObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.isVisible == true { self?.refresh() } }
+            })
+        }
+    }
+
     /// True while a hotkey is being recorded, when every key press belongs to the recorder.
     var isRecordingHotkey: Bool { if case .recording = overlay { return true }; return false }
 
@@ -702,7 +734,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// (or dictation) continues there; pass false when focus is deliberately moving elsewhere.
     func dismiss(restoreFocus: Bool = true) {
         let wasVisible = isVisible
-        if isVisible { onVisibilityChange(false) }
+        if isVisible { onVisibilityChange(false); watchApps(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -749,7 +781,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
-            else if k.forceQuit.contains(combo) { forceQuitSelected() }
+            else if k.forceQuit.contains(combo) { quitSelected(force: true) }
+            else if k.quit.contains(combo) { quitSelected(force: false) }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
             return nil
         case .recording(let target, let title):
@@ -768,8 +801,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         else if k.setHotkey.contains(combo) { recordSelected() }
-        else if k.forceQuit.contains(combo), selected < results.count, results[selected].forceQuit != nil {
-            forceQuitSelected()
+        else if k.forceQuit.contains(combo), selected < results.count, results[selected].quit != nil {
+            quitSelected(force: true)
+        }
+        else if k.quit.contains(combo), selected < results.count, results[selected].quit != nil {
+            quitSelected(force: false)
         }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }

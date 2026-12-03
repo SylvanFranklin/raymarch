@@ -68,6 +68,8 @@ public struct Config {
         public var actions: [KeyCombo]
         /// Skip the menu and record a hotkey for the selected item.
         public var setHotkey: [KeyCombo]
+        /// Quit the selected app if it is running.
+        public var quit: [KeyCombo]
         /// Force quit the selected app if it is running.
         public var forceQuit: [KeyCombo]
     }
@@ -176,6 +178,7 @@ public struct Config {
     close = ["escape"]
     actions = ["cmd+k"]      # menu of actions for the selected item
     set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
+    quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit the selected app if it is running
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
@@ -317,6 +320,7 @@ public struct Config {
             close: try combos("close"),
             actions: try combos("actions"),
             setHotkey: try combos("set_hotkey"),
+            quit: try combos("quit"),
             forceQuit: try combos("force_quit")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
