@@ -46,7 +46,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 ### Commands
 - [x] Color picker (system magnifier, copies hex/rgb/hsl, color history with swatches, optional hotkey)
 - [x] Reload config command
-- [x] Command symbols (`[commands.symbols]`, SF Symbol name or text; "?" when unset)
+- [x] Command symbols (`[commands.symbols]`, SF Symbols by default, drawn in `appearance.accent`)
 - [x] Clipboard history (own hotkey, fuzzy search, paste on select, skips password-manager copies)
 - [ ] Spotify control
 - [x] Dictionary definitions and synonym lookup (macOS dictionaries, configurable dictionary and thesaurus)

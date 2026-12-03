@@ -115,10 +115,10 @@ import Testing
 }
 
 @Suite struct CommandTests {
-    @Test func symbolsDefaultEmptyAndParse() throws {
-        #expect(Config.standard.commandSymbols.isEmpty)
-        let c = try Config.parse("[commands.symbols]\nreload_config = \"arrow.clockwise\"")
-        #expect(c.commandSymbols == ["reload_config": "arrow.clockwise"])
+    @Test func symbolsDefaultAndParse() throws {
+        #expect(Config.standard.commandSymbols["reload_config"] == "arrow.clockwise")
+        let c = try Config.parse("[commands.symbols]\nreload_config = \"↻\"")
+        #expect(c.commandSymbols["reload_config"] == "↻" && c.commandSymbols["pick_color"] == "eyedropper")
         #expect(throws: (any Error).self) { try Config.parse("[commands.symbols]\nreload_config = 1") }
     }
 
@@ -225,5 +225,15 @@ import Testing
         let c = try Config.parse("[apps.shortcuts]\nHelium = \"⌥ W\"\n\"DaVinci Resolve\" = \"hyper V\"")
         #expect(c.appShortcuts == ["helium": "⌥ W", "davinci resolve": "hyper V"])
         #expect(throws: (any Error).self) { try Config.parse("[apps.shortcuts]\nHelium = 1") }
+    }
+}
+
+@Suite struct AccentTests {
+    @Test func accentAndDefaultSymbols() throws {
+        let c = Config.standard
+        #expect(c.commandSymbols["pick_color"] == "eyedropper" && c.commandSymbols["define_word"] == "book")
+        let user = try Config.parse("[appearance]\naccent = \"#ff0000\"\n[commands.symbols]\npick_color = \"🎨\"")
+        #expect(user.appearance.accent.r == 1 && user.commandSymbols["pick_color"] == "🎨")
+        #expect(user.commandSymbols["define_word"] == "book")
     }
 }

@@ -246,7 +246,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func symbolImage(_ symbol: String) -> NSImage {
         if let cached = symbolCache[symbol] { return cached }
         let size = Self.iconPoints(config)
-        let color = NSColor(config.appearance.foreground)
+        let color = NSColor(config.appearance.accent)
         let image: NSImage
         if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)

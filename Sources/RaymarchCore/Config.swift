@@ -45,6 +45,8 @@ public struct Config {
         public var background: RGBA
         public var foreground: RGBA
         public var dimmed: RGBA
+        /// Color of UI accents; for now the command symbols.
+        public var accent: RGBA
         public var selection: RGBA
         public var border: RGBA
         public var borderWidth: Double
@@ -140,6 +142,7 @@ public struct Config {
     background = "#000000"
     foreground = "#d3c6aa"
     dimmed = "#859289"
+    accent = "#a7c080"   # UI accents, currently the command symbols
     selection = "#4d4c43"
     border = "#343f44"
     border_width = 1
@@ -185,14 +188,14 @@ public struct Config {
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
-    # Commands without a symbol show "?". Command ids: clipboard_history, reload_config,
-    # pick_color, color_history, define_word.
+    # Symbols are drawn in appearance.accent. Commands without a symbol show "?".
+    # Browse names in the SF Symbols app.
     [commands.symbols]
-    # clipboard_history = "doc.on.clipboard"
-    # reload_config = "arrow.clockwise"
-    # pick_color = "eyedropper"
-    # color_history = "paintpalette"
-    # define_word = "book"
+    clipboard_history = "clipboard"
+    reload_config = "arrow.clockwise"
+    pick_color = "eyedropper"
+    color_history = "paintpalette"
+    define_word = "book"
 
     # Shortcuts that open apps outside Raymarch (AeroSpace, skhd, Karabiner…), shown next to the app
     # so you learn them. Keys are app names as listed in the launcher; values are any text.
@@ -254,6 +257,7 @@ public struct Config {
             background: try color("background"),
             foreground: try color("foreground"),
             dimmed: try color("dimmed"),
+            accent: try color("accent"),
             selection: try color("selection"),
             border: try color("border"),
             borderWidth: try num("border_width"),
