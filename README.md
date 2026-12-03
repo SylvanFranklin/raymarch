@@ -49,7 +49,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [x] Command symbols (`[commands.symbols]`, SF Symbol name or text; "?" when unset)
 - [x] Clipboard history (own hotkey, fuzzy search, paste on select, skips password-manager copies)
 - [ ] Spotify control
-- [ ] Dictionary definitions and synonym lookup
+- [x] Dictionary definitions and synonym lookup (macOS dictionaries, configurable dictionary and thesaurus)
 - [ ] Bind any command to a hotkey from the GUI and write it back to the config
 
 ### Later

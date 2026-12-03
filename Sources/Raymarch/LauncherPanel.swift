@@ -34,6 +34,9 @@ struct ItemKind: Hashable {
     static let application = ItemKind(label: "Application")
     static let command = ItemKind(label: "Command")
     static let color = ItemKind(label: "Color")
+    static let definition = ItemKind(label: "Definition")
+    static let synonyms = ItemKind(label: "Synonyms")
+    static let origin = ItemKind(label: "Origin")
 }
 
 /// One result row: what it shows and what choosing it does.

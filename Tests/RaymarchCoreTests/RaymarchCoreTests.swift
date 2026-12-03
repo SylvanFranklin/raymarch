@@ -188,3 +188,32 @@ import Testing
         #expect(throws: (any Error).self) { try Config.parse("[color_picker]\nformat = \"cmyk\"") }
     }
 }
+@Suite struct DictionaryTextTests {
+    let happy = "happy hap·py | ˈhapē | adjective (happier | ˈhapēər |) (, happiest | ˈhapēist |) 1 feeling or showing pleasure or contentment: Melissa came in looking happy | [with clause] : we're happy. • [attributive] used in greetings: happy birthday!. 2 (happy about) having a sense of confidence in or satisfaction with: I was never very happy about it. 3 [attributive] fortunate and convenient: he had the happy knack. PHRASES as happy as a clam extremely happy. ORIGIN Middle English: from the noun hap1 + -y1."
+
+    @Test func definitions() {
+        let d = DictionaryText.definitions(happy)
+        #expect(d.map(\.text) == [
+            "feeling or showing pleasure or contentment",
+            "used in greetings",
+            "(happy about) having a sense of confidence in or satisfaction with",
+            "fortunate and convenient",
+        ])
+        #expect(d.allSatisfy { $0.partOfSpeech == "adjective" })
+        #expect(DictionaryText.origin(happy) == "Middle English: from the noun hap1 + -y1")
+    }
+
+    @Test func unnumberedAndMultiplePartsOfSpeech() {
+        let s = DictionaryText.definitions("serendipity ser·en·dip·i·ty | ˌserənˈdipədē | noun the occurrence of events by chance: a fortunate stroke. ORIGIN 1754: coined by Horace Walpole.")
+        #expect(s == [Sense(partOfSpeech: "noun", text: "the occurrence of events by chance")])
+        let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun 1 an act of running: a cross-country run.")
+        #expect(run.map(\.partOfSpeech) == ["verb", "verb", "noun"])
+    }
+
+    @Test func synonyms() {
+        let t = "happy adjective 1 Melissa came in looking happy. contented, content, cheerful; informal chirpy. ANTONYMS sad. 2 we will be happy to advise you. willing, glad, ready. ANTONYMS unwilling. "
+        #expect(DictionaryText.synonyms(t).map(\.text) == ["contented, content, cheerful; informal chirpy", "willing, glad, ready"])
+        let one = DictionaryText.synonyms("serendipity noun innovation may be the result of pure serendipity. chance, happy chance, fluke. ")
+        #expect(one == [Sense(partOfSpeech: "noun", text: "chance, happy chance, fluke")])
+    }
+}

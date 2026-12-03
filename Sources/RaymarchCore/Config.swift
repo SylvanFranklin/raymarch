@@ -60,6 +60,16 @@ public struct Config {
         public var close: [KeyCombo]
     }
 
+    public struct Dictionary {
+        /// nil when no global shortcut is set.
+        public var hotkey: KeyCombo?
+        /// Name (or part of it) of the dictionary for definitions; empty = the system default.
+        public var definitions: String
+        /// Name (or part of it) of the dictionary for synonyms; empty = the first thesaurus installed.
+        public var thesaurus: String
+        public var placeholder: String
+    }
+
     public struct ColorPicker {
         /// nil when no global shortcut is set.
         public var hotkey: KeyCombo?
@@ -85,6 +95,7 @@ public struct Config {
     public var keybinds: Keybinds
     public var clipboard: Clipboard
     public var colorPicker: ColorPicker
+    public var dictionary: Dictionary
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
 
@@ -162,15 +173,24 @@ public struct Config {
     max_items = 50
     placeholder = "search colors"
 
+    # Dictionary: "Define Word" looks up what you type in the macOS dictionaries.
+    # Names are as shown in Dictionary.app's settings; part of a name is enough.
+    [dictionary]
+    hotkey = ""          # e.g. "alt+d"; empty = only from the launcher
+    definitions = ""     # empty = the system default dictionary
+    thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
+    placeholder = "define a word"
+
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
     # Commands without a symbol show "?". Command ids: clipboard_history, reload_config,
-    # pick_color, color_history.
+    # pick_color, color_history, define_word.
     [commands.symbols]
     # clipboard_history = "doc.on.clipboard"
     # reload_config = "arrow.clockwise"
     # pick_color = "eyedropper"
     # color_history = "paintpalette"
+    # define_word = "book"
 
     """
 
@@ -258,6 +278,13 @@ public struct Config {
             format: format,
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
+        )
+        let dictionaryHotkey = try get("dictionary", "hotkey", \.string)
+        dictionary = Dictionary(
+            hotkey: dictionaryHotkey.isEmpty ? nil : try KeyCombo(parsing: dictionaryHotkey),
+            definitions: try get("dictionary", "definitions", \.string),
+            thesaurus: try get("dictionary", "thesaurus", \.string),
+            placeholder: try get("dictionary", "placeholder", \.string)
         )
         commandSymbols = try get("commands", "symbols") { v -> [String: String]? in
             guard let t = v.table else { return nil }

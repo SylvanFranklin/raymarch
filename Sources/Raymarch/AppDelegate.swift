@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
     private var colorHotKey: HotKey?
+    private var dictionaryHotKey: HotKey?
+    private let dictionary = Dictionary()
     private var usage = UsageStats()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,6 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
+            },
+            Command(id: "define_word", title: "Define Word") { [unowned self] in
+                toggle(dictionaryMode, named: "dictionary")
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
         ]
@@ -140,6 +145,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let all = [pick] + colors
             return q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.title)
+        } onClose: { [unowned self] in
+            panel.present(appsMode)
+        }
+    }
+
+    /// Type a word: definitions from the system dictionary, then synonyms from a thesaurus.
+    /// Choosing a row copies its text.
+    private var dictionaryMode: PanelMode {
+        PanelMode(name: "dictionary", placeholder: config.dictionary.placeholder) { [unowned self] q in
+            let word = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !word.isEmpty else { return [] }
+            let entry = dictionary.lookup(word, settings: config.dictionary)
+            let open = PanelItem(title: "Open “\(word)” in Dictionary", iconPath: nil,
+                                 symbol: config.commandSymbols["define_word"] ?? "book", kind: .command) {
+                let encoded = word.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? word
+                if let url = URL(string: "dict://" + encoded) { NSWorkspace.shared.open(url) }
+            }
+            func copy(_ text: String) -> () -> Void {
+                { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+            }
+            let senses = entry.senses.map { s in
+                PanelItem(title: s.partOfSpeech.map { "\($0) · \(s.text)" } ?? s.text, iconPath: nil,
+                          kind: .definition, action: copy(s.text))
+            }
+            let synonyms = entry.synonyms.map { s in
+                PanelItem(title: s.partOfSpeech.map { "\($0) · \(s.text)" } ?? s.text, iconPath: nil,
+                          kind: .synonyms, action: copy(s.text))
+            }
+            let origin = entry.origin.map { [PanelItem(title: $0, iconPath: nil, kind: .origin, action: copy($0))] } ?? []
+            return senses + synonyms + origin + [open]
         } onClose: { [unowned self] in
             panel.present(appsMode)
         }
@@ -222,6 +257,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 colorPicker.pick()
             }
             if colorHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
+        }
+        dictionaryHotKey = nil
+        if let combo = config.dictionary.hotkey {
+            dictionaryHotKey = HotKey(combo: combo) { [weak self] in
+                guard let self else { return }
+                toggle(dictionaryMode, named: "dictionary")
+            }
+            if dictionaryHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
         }
         guard config.clipboard.enabled else { return }
         clipboardHotKey = HotKey(combo: config.clipboard.hotkey) { [weak self] in
