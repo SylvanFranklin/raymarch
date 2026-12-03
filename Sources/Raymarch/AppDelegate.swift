@@ -89,13 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return found.map { hit in
                 switch hit {
                 case .app(let entry):
-                    return PanelItem(title: entry.name, iconPath: entry.path) {
+                    return PanelItem(title: entry.name, iconPath: entry.path, kind: .application) {
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
                     }
                 case .command(let c):
                     return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                                     action: c.run)
+                                     kind: .command, action: c.run)
                 }
             }
         }

@@ -22,6 +22,17 @@ private extension Modifiers {
 private final class ResultRow: FlippedView {
     let icon = NSImageView()
     let label = NSTextField(labelWithString: "")
+    /// Right-aligned kind, e.g. "Application" or "Command".
+    let kind = NSTextField(labelWithString: "")
+}
+
+/// What sort of thing a result is, shown on the right of its row.
+/// Each new source of results (files, snippets, extensions…) adds a constant here.
+struct ItemKind: Hashable {
+    let label: String
+
+    static let application = ItemKind(label: "Application")
+    static let command = ItemKind(label: "Command")
 }
 
 /// One result row: what it shows and what choosing it does.
@@ -31,6 +42,8 @@ struct PanelItem {
     let iconPath: String?
     /// Shown when there is no icon path: an SF Symbol name or short text.
     var symbol: String? = nil
+    /// Shown on the right; nil shows nothing.
+    var kind: ItemKind? = nil
     let action: () -> Void
 }
 
@@ -111,9 +124,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.font = font
             row.label.textColor = NSColor(a.foreground)
             row.label.lineBreakMode = .byTruncatingTail
+            row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
+            row.kind.textColor = NSColor(a.dimmed)
+            row.kind.alignment = .right
             row.icon.imageScaling = .scaleProportionallyUpOrDown
             row.addSubview(row.icon)
             row.addSubview(row.label)
+            row.addSubview(row.kind)
             root.addSubview(row)
             return row
         }
@@ -140,9 +157,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let iconSize = Self.iconPoints(config)
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
             let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
+            let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
+            let kindW = ceil(kindSize.width)
+            row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
+                                    width: kindW, height: ceil(kindSize.height))
             let labelH = ceil(row.label.intrinsicContentSize.height)
+            let labelRight = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad
             row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
-                                     width: row.frame.width - labelX - pad / 2, height: labelH)
+                                     width: max(0, labelRight - labelX), height: labelH)
         }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
         if config.search.expanded { height = a.height }
@@ -160,6 +182,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let index = offset + i
             let item = results[index]
             row.label.stringValue = item.title
+            row.kind.stringValue = item.kind?.label ?? ""
+            row.kind.isHidden = item.kind == nil
             if !a.showIcons {
                 row.icon.image = nil
             } else if let path = item.iconPath {
