@@ -64,6 +64,7 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
         if modifiers.contains(.option) { caps.append("⌥") }
         if modifiers.contains(.shift) { caps.append("⇧") }
         if modifiers.contains(.command) { caps.append("⌘") }
+        if caps.count == 4 { caps = ["Hyper"] }
         let name = Self.names[keyCode] ?? "?"
         return caps + [Self.keySymbols[name] ?? name.uppercased()]
     }

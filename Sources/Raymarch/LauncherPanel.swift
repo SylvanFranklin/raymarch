@@ -40,7 +40,16 @@ private final class KeycapsView: NSView {
     private var attrs: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: textColor] }
     private var capHeight: CGFloat { ceil(font.ascender - font.descender) + 4 }
     private func capWidth(_ k: String) -> CGFloat {
-        max(minWidth, ceil((k as NSString).size(withAttributes: attrs).width) + inset * 2)
+        if let image = symbol(for: k) { return max(minWidth, ceil(image.size.width) + inset * 2) }
+        return max(minWidth, ceil((k as NSString).size(withAttributes: attrs).width) + inset * 2)
+    }
+
+    /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond.
+    private func symbol(for key: String) -> NSImage? {
+        guard key.lowercased() == "hyper" else { return nil }
+        return NSImage(systemSymbolName: "diamond.fill", accessibilityDescription: "Hyper")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: font.pointSize * 0.85, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
     }
 
     override var intrinsicContentSize: NSSize {
@@ -59,6 +68,13 @@ private final class KeycapsView: NSView {
             borderColor.setStroke()
             path.lineWidth = 1
             path.stroke()
+            if let image = symbol(for: k) {
+                let s = image.size
+                image.draw(in: NSRect(x: (cap.midX - s.width / 2).rounded(), y: (cap.midY - s.height / 2).rounded(),
+                                      width: s.width, height: s.height))
+                x += w + gap
+                continue
+            }
             let size = (k as NSString).size(withAttributes: attrs)
             (k as NSString).draw(at: NSPoint(x: cap.midX - size.width / 2, y: cap.midY - size.height / 2),
                                  withAttributes: attrs)
@@ -748,4 +764,5 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 }
+
 

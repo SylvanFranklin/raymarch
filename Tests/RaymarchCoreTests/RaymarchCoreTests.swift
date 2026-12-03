@@ -325,3 +325,9 @@ import Testing
         #expect(ShortcutImport.combo(forKeys: ["Fn", "A"]) == nil)
     }
 }
+
+@Suite struct HyperCapTests {
+    @Test func allFourModifiersShowAsHyper() throws {
+        #expect(try KeyCombo(parsing: "ctrl+alt+shift+cmd+f").symbols == ["Hyper", "F"])
+    }
+}
