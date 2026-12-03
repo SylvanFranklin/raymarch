@@ -166,6 +166,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }()
     private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     private let field = NSTextField()
+    /// Drawn behind the empty field instead of its own placeholder, which AppKit lays out with the
+    /// default font's line metrics and so clips the top of larger fonts.
+    private let placeholder = NSTextField(labelWithString: "")
     private var rows: [ResultRow] = []
     private var results: [PanelItem] = []
     private var selected = 0
@@ -282,10 +285,17 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = font
+        let searchFont = NSFont(descriptor: font.fontDescriptor, size: (a.fontSize * 1.15).rounded()) ?? font
+        field.font = searchFont
+        placeholder.removeFromSuperview()
+        placeholder.font = searchFont
+        placeholder.textColor = NSColor(a.dimmed)
+        placeholder.lineBreakMode = .byTruncatingTail
+        root.addSubview(placeholder)
         field.textColor = NSColor(a.foreground)
         field.cell?.usesSingleLineMode = true
-        field.cell?.lineBreakMode = .byTruncatingTail
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
         setPlaceholder()
         root.addSubview(field)
 
@@ -367,8 +377,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Space above and below the search field; the footer uses the same around its contents.
     private var headerInset: CGFloat {
-        let a = config.appearance, fieldHeight = ceil(field.intrinsicContentSize.height)
-        return ((max(a.rowHeight, fieldHeight) + a.padding - fieldHeight) / 2).rounded()
+        ((headerHeight - ceil(field.intrinsicContentSize.height)) / 2).rounded()
+    }
+
+    /// The search field's band: at least a row tall, with a padding's worth of room above and below.
+    private var headerHeight: CGFloat {
+        let a = config.appearance
+        return max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding * 2
     }
 
     private var footerHeight: CGFloat {
@@ -591,11 +606,12 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let a = config.appearance
         let pad = a.padding
         let fieldHeight = ceil(field.intrinsicContentSize.height)
-        let headerHeight = max(a.rowHeight, fieldHeight) + pad
+        let headerHeight = self.headerHeight
         var height = headerHeight
 
-        field.frame = NSRect(x: pad * 1.5, y: ((headerHeight - fieldHeight) / 2).rounded(),
-                             width: a.width - pad * 3, height: fieldHeight)
+        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: a.width - pad * 3, height: fieldHeight)
+        placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
+        placeholder.isHidden = !field.stringValue.isEmpty
 
         let shown = visibleCount
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
@@ -670,8 +686,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// How many rows fit below the search field within the configured height.
     private var rowCapacity: Int {
         let a = config.appearance
-        let header = max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding
-        return max(1, Int((a.height - header - footerHeight) / a.rowHeight))
+        return max(1, Int((a.height - headerHeight - footerHeight) / a.rowHeight))
     }
 
     /// Icon edge length in points, shared with the app delegate's preloading.
@@ -708,8 +723,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func setPlaceholder() {
         let text = mode.placeholder.isEmpty ? config.appearance.placeholder : mode.placeholder
-        field.placeholderAttributedString = NSAttributedString(
-            string: text, attributes: [.foregroundColor: NSColor(config.appearance.dimmed), .font: font])
+        placeholder.stringValue = text
     }
 
     // MARK: Showing
