@@ -74,6 +74,10 @@ public struct Config {
         public var forceQuit: [KeyCombo]
         /// Quit the selected app and open it again once it has exited.
         public var restart: [KeyCombo]
+        /// Make the text and rows bigger (fewer rows fit) or smaller (more fit), or go back to the configured size.
+        public var zoomIn: [KeyCombo]
+        public var zoomOut: [KeyCombo]
+        public var zoomReset: [KeyCombo]
     }
 
     public struct Dictionary {
@@ -183,6 +187,9 @@ public struct Config {
     quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit the selected app if it is running
     restart = ["cmd+r"]      # quit the selected app and reopen it
+    zoom_in = ["cmd+=", "cmd+shift+="]  # bigger text and rows; fewer rows fit
+    zoom_out = ["cmd+-"]                # smaller text and rows; more rows fit
+    zoom_reset = ["cmd+0"]              # back to the sizes under [appearance]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -325,7 +332,10 @@ public struct Config {
             setHotkey: try combos("set_hotkey"),
             quit: try combos("quit"),
             forceQuit: try combos("force_quit"),
-            restart: try combos("restart")
+            restart: try combos("restart"),
+            zoomIn: try combos("zoom_in"),
+            zoomOut: try combos("zoom_out"),
+            zoomReset: try combos("zoom_reset")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).mapValues(KeyCombo.init(parsing:))

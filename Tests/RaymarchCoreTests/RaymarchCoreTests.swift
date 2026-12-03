@@ -313,6 +313,8 @@ import Testing
         #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+b")
         #expect(k.forceQuit.first?.configString == "cmd+f" && k.quit.first?.configString == "cmd+q")
         #expect(k.restart.first?.configString == "cmd+r")
+        #expect(k.zoomIn.map(\.configString) == ["cmd+=", "shift+cmd+="])
+        #expect(k.zoomOut.first?.configString == "cmd+-" && k.zoomReset.first?.configString == "cmd+0")
         #expect(Config.standard.appearance.actionsMenu == "right")
     }
 }

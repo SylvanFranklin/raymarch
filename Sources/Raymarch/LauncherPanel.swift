@@ -156,7 +156,14 @@ struct PanelMode {
 final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private(set) var mode = PanelMode(name: "", placeholder: "", search: { _ in [] })
 
+    /// The config as written; `config` is this with the zoom applied to sizes.
+    private var baseConfig: Config
     private var config: Config
+    /// Scale for text, rows and padding, changed with the zoom keybinds and remembered between launches.
+    private var zoom: Double = {
+        let z = UserDefaults.standard.double(forKey: "zoom")
+        return z > 0 ? z : 1
+    }()
     private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     private let field = NSTextField()
     private var rows: [ResultRow] = []
@@ -206,6 +213,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     init(config: Config) {
         self.config = config
+        self.baseConfig = config
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isFloatingPanel = true
@@ -225,6 +233,31 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     // MARK: Building
 
     func apply(config: Config) {
+        baseConfig = config
+        build(Self.zoomed(config, by: zoom))
+    }
+
+    /// Sizes scaled by the zoom; the window keeps its configured width and height, so more or fewer rows fit.
+    private static func zoomed(_ config: Config, by zoom: Double) -> Config {
+        var c = config
+        c.appearance.fontSize = (c.appearance.fontSize * zoom).rounded()
+        c.appearance.rowHeight = (c.appearance.rowHeight * zoom).rounded()
+        c.appearance.padding = (c.appearance.padding * zoom).rounded()
+        return c
+    }
+
+    /// Changes the zoom by steps of 10% (0 resets it), rebuilding the panel in place.
+    private func setZoom(_ step: Int) {
+        let z = step == 0 ? 1 : min(2.5, max(0.5, ((zoom + Double(step) * 0.1) * 10).rounded() / 10))
+        guard z != zoom else { return }
+        zoom = z
+        UserDefaults.standard.set(z, forKey: "zoom")
+        build(Self.zoomed(baseConfig, by: zoom))
+        if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
+        showStatus("Zoom \(Int((z * 100).rounded()))%")
+    }
+
+    private func build(_ config: Config) {
         self.config = config
         symbolCache = [:]
         let a = config.appearance
@@ -555,7 +588,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let headerHeight = max(a.rowHeight, fieldHeight) + pad
         var height = headerHeight
 
-        field.frame = NSRect(x: pad * 1.5, y: (headerHeight - fieldHeight) / 2,
+        field.frame = NSRect(x: pad * 1.5, y: ((headerHeight - fieldHeight) / 2).rounded(),
                              width: a.width - pad * 3, height: fieldHeight)
 
         let shown = visibleCount
@@ -807,6 +840,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if let how = appControl(for: combo), selected < results.count, results[selected].quit != nil {
             control(how)
         }
+        else if k.zoomIn.contains(combo) { setZoom(1) }
+        else if k.zoomOut.contains(combo) { setZoom(-1) }
+        else if k.zoomReset.contains(combo) { setZoom(0) }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }
