@@ -16,6 +16,12 @@ if args.contains("--check") {
         print("hotkey: \(c.hotkey)")
         let apps = AppIndex.scan(paths: c.search.paths, maxDepth: c.search.maxDepth)
         print("apps indexed: \(apps.count)")
+        let shortcuts = ShortcutImport.resolve(ShortcutImport.load(paths: c.shortcutImports), manual: c.appShortcuts,
+                                               apps: apps) { Bundle(path: $0)?.bundleIdentifier }
+        print("app shortcuts: \(shortcuts.count)")
+        for app in apps where shortcuts[app.path] != nil {
+            print("  \(app.name): \(shortcuts[app.path]!.joined(separator: " "))")
+        }
         exit(0)
     } catch {
         FileHandle.standardError.write("config error: \(error)\n".data(using: .utf8)!)

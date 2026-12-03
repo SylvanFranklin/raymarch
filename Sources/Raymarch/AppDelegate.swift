@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clipboardHotKey: HotKey?
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = []
+    /// Reminder shortcuts per app path, imported from window manager configs plus [apps.shortcuts].
+    private var appShortcuts: [String: [String]] = [:]
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
     private var colorHotKey: HotKey?
@@ -117,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch hit {
                 case .app(let entry):
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
-                                     shortcut: config.appShortcuts[entry.name.lowercased()]) {
+                                     shortcut: appShortcuts[entry.path]) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
@@ -278,9 +280,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rescan() {
         let search = config.search
+        let imports = config.shortcutImports, manual = config.appShortcuts
         Task.detached(priority: .userInitiated) {
             let found = AppIndex.scan(paths: search.paths, maxDepth: search.maxDepth)
+            let shortcuts = ShortcutImport.resolve(ShortcutImport.load(paths: imports), manual: manual, apps: found) {
+                Bundle(path: $0)?.bundleIdentifier
+            }
             await MainActor.run {
+                if shortcuts != self.appShortcuts {
+                    self.appShortcuts = shortcuts
+                    if found == self.apps, self.panel.mode.name == "apps" { self.panel.requery() }
+                }
                 guard found != self.apps else { return }
                 let points = LauncherPanel.iconPoints(self.config)
                 let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2

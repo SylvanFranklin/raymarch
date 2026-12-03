@@ -102,6 +102,8 @@ public struct Config {
     public var commandSymbols: [String: String]
     /// Shortcuts that open apps elsewhere (e.g. AeroSpace), shown beside them; keyed by lowercased app name.
     public var appShortcuts: [String: String]
+    /// Window manager configs whose app shortcuts are imported for display.
+    public var shortcutImports: [String]
 
     /// The default config; it is also written out verbatim on first run, so it doubles as documentation.
     public static let defaultTOML = """
@@ -197,8 +199,18 @@ public struct Config {
     color_history = "paintpalette"
     define_word = "book"
 
-    # Shortcuts that open apps outside Raymarch (AeroSpace, skhd, Karabiner…), shown next to the app
-    # so you learn them. Keys are app names as listed in the launcher; values are any text.
+    # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
+    # They are reminders only: Raymarch never registers them.
+    [apps]
+    # Window manager configs to import app shortcuts from (AeroSpace, skhd); missing files are skipped.
+    import = [
+      "~/.config/aerospace/aerospace.toml",
+      "~/.aerospace.toml",
+      "~/.config/skhd/skhdrc",
+      "~/.skhdrc",
+    ]
+
+    # Extra or overriding shortcuts by app name, as listed in the launcher. Separate keys with spaces.
     [apps.shortcuts]
     # Safari = "⌥ W"
 
@@ -305,6 +317,7 @@ public struct Config {
             }
         }
         commandSymbols = try stringTable("commands", "symbols")
+        shortcutImports = try strings("apps", "import")
         appShortcuts = Swift.Dictionary(try stringTable("apps", "shortcuts").map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { a, _ in a })
     }

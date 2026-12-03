@@ -228,6 +228,48 @@ import Testing
     }
 }
 
+@Suite struct ShortcutImportTests {
+    @Test func aerospaceBindings() {
+        let toml = """
+        [mode.main.binding]
+        alt-1 = 'workspace ONE'
+        alt-a = 'exec-and-forget /bin/bash -lc "$HOME/scripts/home.sh --repair GHOSTTY dev.herdr.app"'
+        alt-shift-slash = 'exec-and-forget open -a "Google Chrome"'
+        cmd-alt-ctrl-shift-f = ['exec-and-forget open -b com.figma.Desktop', 'mode main']
+        [mode.service.binding]
+        s = 'exec-and-forget open -a Safari'
+        [[on-window-detected]]
+        if.app-id = 'com.apple.mail'
+        """
+        #expect(ShortcutImport.aerospace(toml) == [
+            ImportedShortcut(target: .bundleID("dev.herdr.app"), keys: ["⌥", "A"]),
+            ImportedShortcut(target: .name("Google Chrome"), keys: ["⌥", "⇧", "/"]),
+            ImportedShortcut(target: .bundleID("com.figma.Desktop"), keys: ["Hyper", "F"]),
+        ])
+    }
+
+    @Test func skhdBindings() {
+        let rc = "# comment\nalt - t : open -a Terminal\ncmd + shift - return : open -b com.mitchellh.ghostty\nalt - h : yabai -m window --focus west"
+        #expect(ShortcutImport.skhd(rc) == [
+            ImportedShortcut(target: .name("Terminal"), keys: ["⌥", "T"]),
+            ImportedShortcut(target: .bundleID("com.mitchellh.ghostty"), keys: ["⇧", "⌘", "↩"]),
+        ])
+    }
+
+    @Test func resolvePrefersManualThenNameThenBundle() {
+        let apps = [AppEntry(name: "Herdr", path: "/A/Herdr.app"), AppEntry(name: "Safari", path: "/A/Safari.app"),
+                    AppEntry(name: "Mail", path: "/A/Mail.app")]
+        let imported = [ImportedShortcut(target: .bundleID("dev.herdr.app"), keys: ["⌥", "A"]),
+                        ImportedShortcut(target: .name("safari"), keys: ["⌥", "S"]),
+                        ImportedShortcut(target: .bundleID("com.apple.mail"), keys: ["⌥", "M"])]
+        let ids = ["/A/Herdr.app": "dev.herdr.app", "/A/Mail.app": "com.apple.mail"]
+        let r = ShortcutImport.resolve(imported, manual: ["mail": "hyper ⌃⌥ M"], apps: apps) { ids[$0] }
+        #expect(r["/A/Herdr.app"] == ["⌥", "A"])
+        #expect(r["/A/Safari.app"] == ["⌥", "S"])
+        #expect(r["/A/Mail.app"] == ["Hyper", "⌃", "⌥", "M"])
+    }
+}
+
 @Suite struct AccentTests {
     @Test func accentAndDefaultSymbols() throws {
         let c = Config.standard

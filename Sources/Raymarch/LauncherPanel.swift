@@ -25,7 +25,46 @@ private final class ResultRow: FlippedView {
     /// Right-aligned kind, e.g. "Application" or "Command".
     let kind = NSTextField(labelWithString: "")
     /// A shortcut that opens the item elsewhere, left of the kind.
-    let shortcut = NSTextField(labelWithString: "")
+    let shortcut = KeycapsView()
+}
+
+/// Keys drawn as small outlined caps, e.g. [⌥] [A].
+private final class KeycapsView: NSView {
+    var keys: [String] = [] { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var font = NSFont.systemFont(ofSize: 11) { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var textColor = NSColor.labelColor
+    var borderColor = NSColor.separatorColor
+
+    private let gap: CGFloat = 4, inset: CGFloat = 5, minWidth: CGFloat = 18
+
+    private var attrs: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: textColor] }
+    private var capHeight: CGFloat { ceil(font.ascender - font.descender) + 4 }
+    private func capWidth(_ k: String) -> CGFloat {
+        max(minWidth, ceil((k as NSString).size(withAttributes: attrs).width) + inset * 2)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        guard !keys.isEmpty else { return .zero }
+        let w = keys.map(capWidth).reduce(0, +) + gap * CGFloat(keys.count - 1)
+        return NSSize(width: w, height: capHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        var x: CGFloat = 0
+        let h = capHeight, y = (bounds.height - h) / 2
+        for k in keys {
+            let w = capWidth(k)
+            let cap = NSRect(x: x, y: y, width: w, height: h).insetBy(dx: 0.5, dy: 0.5)
+            let path = NSBezierPath(roundedRect: cap, xRadius: 4, yRadius: 4)
+            borderColor.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            let size = (k as NSString).size(withAttributes: attrs)
+            (k as NSString).draw(at: NSPoint(x: cap.midX - size.width / 2, y: cap.midY - size.height / 2),
+                                 withAttributes: attrs)
+            x += w + gap
+        }
+    }
 }
 
 /// What sort of thing a result is, shown on the right of its row.
@@ -52,8 +91,8 @@ struct PanelItem {
     var image: NSImage? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
-    /// Shown just left of the kind, e.g. an AeroSpace binding for an app.
-    var shortcut: String? = nil
+    /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
+    var shortcut: [String]? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
     var keepsOpen = false
     let action: () -> Void
@@ -141,9 +180,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
             row.kind.textColor = NSColor(a.dimmed)
             row.kind.alignment = .right
-            row.shortcut.font = row.kind.font
+            row.shortcut.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
             row.shortcut.textColor = NSColor(a.foreground)
-            row.shortcut.alignment = .right
+            row.shortcut.borderColor = NSColor(a.dimmed)
             row.icon.imageScaling = .scaleProportionallyUpOrDown
             row.addSubview(row.icon)
             row.addSubview(row.label)
@@ -209,8 +248,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.stringValue = item.title
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
-            row.shortcut.stringValue = item.shortcut ?? ""
-            row.shortcut.isHidden = item.shortcut == nil
+            row.shortcut.keys = item.shortcut ?? []
+            row.shortcut.isHidden = item.shortcut?.isEmpty ?? true
             if !a.showIcons {
                 row.icon.image = nil
             } else if let path = item.iconPath {
