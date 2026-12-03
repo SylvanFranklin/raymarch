@@ -72,6 +72,8 @@ public struct Config {
     public var appearance: Appearance
     public var keybinds: Keybinds
     public var clipboard: Clipboard
+    /// Symbols for built-in commands, keyed by command id; commands without one show "?".
+    public var commandSymbols: [String: String]
 
     /// The default config; it is also written out verbatim on first run, so it doubles as documentation.
     public static let defaultTOML = """
@@ -133,6 +135,13 @@ public struct Config {
     # When false, or without permission, the entry is only copied.
     paste = true
     placeholder = "search clipboard"
+
+    # Built-in commands are listed in the launcher next to apps. Give each a symbol:
+    # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
+    # Commands without a symbol show "?". Command ids: clipboard_history, reload_config.
+    [commands.symbols]
+    # clipboard_history = "doc.on.clipboard"
+    # reload_config = "arrow.clockwise"
 
     """
 
@@ -208,6 +217,11 @@ public struct Config {
             paste: try get("clipboard", "paste", \.bool),
             placeholder: try get("clipboard", "placeholder", \.string)
         )
+        commandSymbols = try get("commands", "symbols") { v -> [String: String]? in
+            guard let t = v.table else { return nil }
+            let strs = t.compactMapValues(\.string)
+            return strs.count == t.count ? strs : nil
+        }
     }
 }
 

@@ -34,17 +34,24 @@ public enum AppIndex {
     }
 
     public static func search(_ query: String, in entries: [AppEntry], limit: Int) -> [AppEntry] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
-        return entries
-            .compactMap { e in Fuzzy.score(q, e.name).map { (e, $0) } }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.name.count < $1.0.name.count }
-            .prefix(limit)
-            .map(\.0)
+        Fuzzy.rank(query, entries, limit: limit, name: \.name)
     }
 }
 
 public enum Fuzzy {
+    /// Items matching the query, best first; ties go to the shorter name. An empty query matches nothing.
+    public static func rank<T>(_ query: String, _ items: [T], limit: Int, name: (T) -> String) -> [T] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        var hits: [(item: T, score: Int, length: Int)] = []
+        for item in items {
+            let n = name(item)
+            if let s = score(q, n) { hits.append((item, s, n.count)) }
+        }
+        hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.length < $1.length }
+        return hits.prefix(limit).map(\.item)
+    }
+
     /// Higher is better; nil means no match. Prefix > word start > substring > subsequence.
     public static func score(_ query: String, _ candidate: String) -> Int? {
         let q = query.lowercased(), c = candidate.lowercased()

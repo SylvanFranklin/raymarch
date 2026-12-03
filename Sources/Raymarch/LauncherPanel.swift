@@ -27,8 +27,10 @@ private final class ResultRow: FlippedView {
 /// One result row: what it shows and what choosing it does.
 struct PanelItem {
     let title: String
-    /// A file whose Finder icon is shown; nil for no icon.
+    /// A file whose Finder icon is shown.
     let iconPath: String?
+    /// Shown when there is no icon path: an SF Symbol name or short text.
+    var symbol: String? = nil
     let action: () -> Void
 }
 
@@ -54,6 +56,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var keyMonitor: Any?
     /// Trackpad scroll distance not yet turned into whole rows.
     private var scrollRemainder: CGFloat = 0
+    private var symbolCache: [String: NSImage] = [:]
 
     init(config: Config) {
         self.config = config
@@ -77,6 +80,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     func apply(config: Config) {
         self.config = config
+        symbolCache = [:]
         let a = config.appearance
         font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
             : NSFont(name: a.font, size: a.fontSize) ?? NSFont.systemFont(ofSize: a.fontSize)
@@ -156,9 +160,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let index = offset + i
             let item = results[index]
             row.label.stringValue = item.title
-            let path = a.showIcons ? item.iconPath : nil
-            row.icon.isHidden = path == nil
-            row.icon.image = path.map(icon(for:))
+            if !a.showIcons {
+                row.icon.image = nil
+            } else if let path = item.iconPath {
+                row.icon.image = icon(for: path)
+            } else {
+                row.icon.image = item.symbol.map(symbolImage(_:))
+            }
+            row.icon.isHidden = row.icon.image == nil
             row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
         layoutContents()
@@ -178,6 +187,31 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func icon(for path: String) -> NSImage {
         IconCache.shared.icon(for: path, points: Self.iconPoints(config), scale: backingScaleFactor)
+    }
+
+    /// An SF Symbol if the text names one, otherwise the text itself drawn centered.
+    private func symbolImage(_ symbol: String) -> NSImage {
+        if let cached = symbolCache[symbol] { return cached }
+        let size = Self.iconPoints(config)
+        let color = NSColor(config.appearance.foreground)
+        let image: NSImage
+        if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
+            image = sf
+        } else {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont(descriptor: font.fontDescriptor, size: size * 0.75) ?? font, .foregroundColor: color,
+            ]
+            let text = NSAttributedString(string: symbol, attributes: attrs)
+            image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+                let t = text.size()
+                text.draw(at: NSPoint(x: rect.midX - t.width / 2, y: rect.midY - t.height / 2))
+                return true
+            }
+        }
+        symbolCache[symbol] = image
+        return image
     }
 
     private func setPlaceholder() {

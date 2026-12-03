@@ -45,15 +45,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CommandLine.arguments.contains("--clipboard") ? clipboardMode : appsMode
     }
 
+    // MARK: Commands
+
+    /// A built-in action listed in the launcher alongside apps.
+    private struct Command {
+        /// Key under [commands.symbols] in the config.
+        let id: String
+        let title: String
+        let run: () -> Void
+    }
+
+    private var commands: [Command] {
+        var list = [Command(id: "reload_config", title: "Reload Config") { [unowned self] in reloadNow() }]
+        if config.clipboard.enabled {
+            list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
+                toggle(clipboardMode, named: "clipboard")
+            }, at: 0)
+        }
+        return list
+    }
+
+    /// Re-reads the config even if the file looks unchanged, and applies it.
+    private func reloadNow() {
+        configModified = nil
+        if reloadConfig() { applyConfig() }
+        rescan()
+    }
+
+    private func applyConfig() {
+        panel.apply(config: config)
+        clipboard.apply(config.clipboard)
+        registerHotKey()
+    }
+
     private var appsMode: PanelMode {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
+            enum Hit { case app(AppEntry), command(Command) }
+            func name(_ h: Hit) -> String { switch h { case .app(let a): a.name; case .command(let c): c.title } }
+            let all = commands.map(Hit.command) + apps.map(Hit.app)
             let found = q.trimmingCharacters(in: .whitespaces).isEmpty
-                ? (config.search.expanded ? apps : [])
-                : AppIndex.search(q, in: apps, limit: .max)
-            return found.map { entry in
-                PanelItem(title: entry.name, iconPath: entry.path) {
-                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
-                                                       configuration: NSWorkspace.OpenConfiguration())
+                ? (config.search.expanded ? all : [])
+                : Fuzzy.rank(q, all, limit: .max, name: name)
+            return found.map { hit in
+                switch hit {
+                case .app(let entry):
+                    return PanelItem(title: entry.name, iconPath: entry.path) {
+                        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
+                                                           configuration: NSWorkspace.OpenConfiguration())
+                    }
+                case .command(let c):
+                    return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
+                                     action: c.run)
                 }
             }
         }
@@ -89,11 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String) {
         if panel.isVisible && panel.mode.name == name { panel.dismiss(); return }
-        if reloadConfig() {
-            panel.apply(config: config)
-            clipboard.apply(config.clipboard)
-            registerHotKey()
-        }
+        if reloadConfig() { applyConfig() }
         if name == "apps" { rescan() }
         panel.present(mode())
     }

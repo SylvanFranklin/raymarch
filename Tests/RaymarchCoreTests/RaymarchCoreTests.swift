@@ -113,3 +113,18 @@ import Testing
         #expect(c.clipboard.enabled && c.clipboard.maxItems == 200)
     }
 }
+
+@Suite struct CommandTests {
+    @Test func symbolsDefaultEmptyAndParse() throws {
+        #expect(Config.standard.commandSymbols.isEmpty)
+        let c = try Config.parse("[commands.symbols]\nreload_config = \"arrow.clockwise\"")
+        #expect(c.commandSymbols == ["reload_config": "arrow.clockwise"])
+        #expect(throws: (any Error).self) { try Config.parse("[commands.symbols]\nreload_config = 1") }
+    }
+
+    @Test func rankMixesKinds() {
+        let names = ["Reload Config", "Reminders", "Clipboard History"]
+        #expect(Fuzzy.rank("rel", names, limit: 5) { $0 } == ["Reload Config"])
+        #expect(Fuzzy.rank("", names, limit: 5) { $0 }.isEmpty)
+    }
+}

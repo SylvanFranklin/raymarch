@@ -37,6 +37,8 @@ and is created with documented defaults on first run. Edits are picked up the ne
 
 ### Commands
 - [ ] Color picker
+- [x] Reload config command
+- [x] Command symbols (`[commands.symbols]`, SF Symbol name or text; "?" when unset)
 - [x] Clipboard history (own hotkey, fuzzy search, paste on select, skips password-manager copies)
 - [ ] Spotify control
 - [ ] Dictionary definitions and synonym lookup
