@@ -220,7 +220,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.lineBreakMode = .byTruncatingTail
             row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
             row.kind.textColor = NSColor(a.dimmed)
-            row.kind.alignment = .right
+            row.kind.alignment = .left
             row.shortcut.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
             row.shortcut.textColor = NSColor(a.foreground)
             row.shortcut.borderColor = NSColor(a.dimmed)
@@ -426,6 +426,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                              width: a.width - pad * 3, height: fieldHeight)
 
         let shown = visibleCount
+        // One column for the kind labels, as wide as the widest one showing, so key caps line up.
+        let kindColumn = rows.prefix(shown).filter { !$0.kind.isHidden }
+            .map { ceil($0.kind.intrinsicContentSize.width) }.max() ?? 0
         for (i, row) in rows.enumerated() {
             row.isHidden = i >= shown
             guard i < shown else { continue }
@@ -435,7 +438,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
             let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
             let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
-            let kindW = ceil(kindSize.width)
+            let kindW = row.kind.isHidden ? 0 : kindColumn
             row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
                                     width: kindW, height: ceil(kindSize.height))
             let rightEdge = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad * 2
@@ -745,3 +748,4 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 }
+
