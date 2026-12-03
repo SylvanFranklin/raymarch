@@ -19,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dictionaryHotKey: HotKey?
     private let dictionary = Dictionary()
     private var usage = UsageStats()
+    /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
+    private var itemHotKeys: [HotKey] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         reloadConfig()
@@ -26,7 +28,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
         usage.prune()
         panel = LauncherPanel(config: config)
-        reminders.onHit = { [weak self] in self?.panel.dismiss() }
+        panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
+        panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
+        panel.hotkeyFor = { [unowned self] in hotkey(for: $0) }
+        panel.onRecording = { [unowned self] recording in
+            // Pause every global hotkey while recording so the keys reach the recorder.
+            if recording { unregisterHotKeys() } else { registerHotKey() }
+        }
+        reminders.onHit = { [weak self] in
+            guard let self, !panel.isRecordingHotkey else { return }
+            panel.dismiss()
+        }
         panel.onVisibilityChange = { [weak self] visible in
             guard let self else { return }
             if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop() }
@@ -47,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
             panel.present(startMode)
+            if CommandLine.arguments.contains("--actions") { panel.openActions() }
             try? await Task.sleep(for: .milliseconds(300))
             if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)
@@ -125,14 +138,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch hit {
                 case .app(let entry):
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
-                                     shortcut: appShortcuts[entry.path]) {
+                                     shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
+                                     hotkeyTarget: .app(entry.name)) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
                     }
                 case .command(let c):
                     return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                                     kind: .command, keepsOpen: c.keepsOpen) { used(); c.run() }
+                                     kind: .command, shortcut: hotkey(for: .command(c.id))?.symbols,
+                                     hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { used(); c.run() }
                 }
             }
         }
@@ -250,7 +265,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: Item hotkeys
+
+    /// The hotkey set for an app (matched by name, ignoring case) or a command.
+    private func hotkey(for target: HotkeyTarget) -> KeyCombo? {
+        switch target {
+        case .app(let name): config.appHotkeys.first { $0.key.lowercased() == name.lowercased() }?.value
+        case .command(let id): config.commandHotkeys[id]
+        }
+    }
+
+    /// Writes a hotkey for an item into the config file (nil removes it), then reloads.
+    /// Any other item using the same keys loses them. Returns a message for the footer.
+    private func setHotkey(_ combo: KeyCombo?, for target: HotkeyTarget) -> String {
+        let label: String
+        switch target {
+        case .app(let name): label = name
+        case .command(let id): label = commands.first { $0.id == id }?.title ?? id
+        }
+        if let combo {
+            let reserved = [config.hotkey, config.clipboard.hotkey] + [config.colorPicker.hotkey, config.dictionary.hotkey].compactMap { $0 }
+            if reserved.contains(combo) { return "\(combo.symbols.joined()) is already a Raymarch shortcut" }
+        }
+        guard let url = configURL, var text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Couldn't read the config"
+        }
+        func write(_ table: String, _ key: String, _ value: String?) {
+            text = ConfigWriter.set(text, table: table, key: key, value: value)
+        }
+        if let combo {
+            for (name, c) in config.appHotkeys where c == combo && target != .app(name) { write("hotkeys.apps", name, nil) }
+            for (id, c) in config.commandHotkeys where c == combo && target != .command(id) { write("hotkeys.commands", id, nil) }
+        }
+        switch target {
+        case .app(let name):
+            // Reuse the key as already written, so "safari" and "Safari" don't both end up in the file.
+            let key = config.appHotkeys.keys.first { $0.lowercased() == name.lowercased() } ?? name
+            write("hotkeys.apps", key, combo?.configString)
+        case .command(let id):
+            write("hotkeys.commands", id, combo?.configString)
+        }
+        do {
+            _ = try Config.parse(text)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return "Couldn't save: \(error)"
+        }
+        reloadNow()
+        return combo.map { "\(label): \($0.symbols.joined(separator: " "))" } ?? "Removed hotkey for \(label)"
+    }
+
+    private func unregisterHotKeys() {
+        hotKey = nil
+        clipboardHotKey = nil
+        colorHotKey = nil
+        dictionaryHotKey = nil
+        itemHotKeys = []
+    }
+
+    private func registerItemHotKeys() {
+        itemHotKeys = []
+        for (name, combo) in config.appHotkeys {
+            let hk = HotKey(combo: combo) { [weak self] in
+                guard let self else { return }
+                if panel.isVisible { panel.dismiss() }
+                if let app = apps.first(where: { $0.name.lowercased() == name.lowercased() }) {
+                    recordLaunch("app:" + app.path)
+                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path),
+                                                       configuration: NSWorkspace.OpenConfiguration())
+                } else {
+                    NSLog("raymarch: no app named \(name) for hotkey \(combo)")
+                }
+            }
+            if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(name)") }
+        }
+        for (id, combo) in config.commandHotkeys {
+            let hk = HotKey(combo: combo) { [weak self] in
+                guard let self, let command = commands.first(where: { $0.id == id }) else { return }
+                if panel.isVisible && !command.keepsOpen { panel.dismiss() }
+                recordLaunch("command:" + id)
+                command.run()
+            }
+            if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(id)") }
+        }
+    }
+
     private func registerHotKey() {
+        registerItemHotKeys()
         hotKey = nil
         clipboardHotKey = nil
         hotKey = HotKey(combo: config.hotkey) { [weak self] in

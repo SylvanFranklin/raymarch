@@ -52,6 +52,10 @@ public struct Config {
         public var borderWidth: Double
         public var cornerRadius: Double
         public var showIcons: Bool
+        /// The bar along the bottom showing the actions shortcut and messages.
+        public var footer: Bool
+        /// Which bottom corner the actions menu opens in: "left" or "right".
+        public var actionsMenu: String
         public var placeholder: String
     }
 
@@ -60,6 +64,10 @@ public struct Config {
         public var previous: [KeyCombo]
         public var launch: [KeyCombo]
         public var close: [KeyCombo]
+        /// Open the actions menu for the selected item.
+        public var actions: [KeyCombo]
+        /// Skip the menu and record a hotkey for the selected item.
+        public var setHotkey: [KeyCombo]
     }
 
     public struct Dictionary {
@@ -100,6 +108,10 @@ public struct Config {
     public var dictionary: Dictionary
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
+    /// Global hotkeys set for apps, keyed by app name as written.
+    public var appHotkeys: [String: KeyCombo]
+    /// Global hotkeys set for commands, keyed by command id.
+    public var commandHotkeys: [String: KeyCombo]
     /// Shortcuts that open apps elsewhere (e.g. AeroSpace), shown beside them; keyed by lowercased app name.
     public var appShortcuts: [String: String]
     /// Window manager configs whose app shortcuts are imported for display.
@@ -150,6 +162,8 @@ public struct Config {
     border_width = 1
     corner_radius = 12
     show_icons = true
+    footer = true        # bar along the bottom: messages and the actions shortcut
+    actions_menu = "left"  # corner the actions menu opens in: left or right
     placeholder = "search apps"
 
     # Keys inside the launcher. Each action takes a list of combos.
@@ -158,6 +172,14 @@ public struct Config {
     previous = ["up", "ctrl+p", "shift+tab"]
     launch = ["return"]
     close = ["escape"]
+    actions = ["cmd+k"]      # menu of actions for the selected item
+    set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
+
+    # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
+    # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
+    [hotkeys.apps]
+
+    [hotkeys.commands]
 
     # Clipboard history: copied text is remembered and browsed from its own hotkey.
     # Copies marked as concealed (e.g. by password managers) are never recorded.
@@ -275,14 +297,27 @@ public struct Config {
             borderWidth: try num("border_width"),
             cornerRadius: try num("corner_radius"),
             showIcons: try get("appearance", "show_icons", \.bool),
+            footer: try get("appearance", "footer", \.bool),
+            actionsMenu: try { () throws -> String in
+                let side = try get("appearance", "actions_menu", \.string)
+                guard side == "left" || side == "right" else {
+                    throw ConfigError("appearance.actions_menu must be left or right, not '\(side)'")
+                }
+                return side
+            }(),
             placeholder: try get("appearance", "placeholder", \.string)
         )
         keybinds = Keybinds(
             next: try combos("next"),
             previous: try combos("previous"),
             launch: try combos("launch"),
-            close: try combos("close")
+            close: try combos("close"),
+            actions: try combos("actions"),
+            setHotkey: try combos("set_hotkey")
         )
+        func hotkeys(_ key: String) throws -> [String: KeyCombo] {
+            try stringTable("hotkeys", key).mapValues(KeyCombo.init(parsing:))
+        }
         clipboard = Clipboard(
             enabled: try get("clipboard", "enabled", \.bool),
             hotkey: try KeyCombo(parsing: try get("clipboard", "hotkey", \.string)),
@@ -317,6 +352,8 @@ public struct Config {
             }
         }
         commandSymbols = try stringTable("commands", "symbols")
+        appHotkeys = try hotkeys("apps")
+        commandHotkeys = try hotkeys("commands")
         shortcutImports = try strings("apps", "import")
         appShortcuts = Swift.Dictionary(try stringTable("apps", "shortcuts").map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { a, _ in a })

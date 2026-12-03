@@ -46,6 +46,44 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
     public static func == (a: KeyCombo, b: KeyCombo) -> Bool { a.keyCode == b.keyCode && a.modifiers == b.modifiers }
     public func hash(into h: inout Hasher) { h.combine(keyCode); h.combine(modifiers) }
 
+    /// The combo as written in the config, e.g. "ctrl+alt+k"; nil for keys the config can't name.
+    public var configString: String? {
+        guard let key = Self.names[keyCode] else { return nil }
+        var parts: [String] = []
+        if modifiers.contains(.control) { parts.append("ctrl") }
+        if modifiers.contains(.option) { parts.append("alt") }
+        if modifiers.contains(.shift) { parts.append("shift") }
+        if modifiers.contains(.command) { parts.append("cmd") }
+        return (parts + [key]).joined(separator: "+")
+    }
+
+    /// One symbol per key cap, in macOS order: ["⌃", "⌥", "⇧", "⌘", "K"].
+    public var symbols: [String] {
+        var caps: [String] = []
+        if modifiers.contains(.control) { caps.append("⌃") }
+        if modifiers.contains(.option) { caps.append("⌥") }
+        if modifiers.contains(.shift) { caps.append("⇧") }
+        if modifiers.contains(.command) { caps.append("⌘") }
+        let name = Self.names[keyCode] ?? "?"
+        return caps + [Self.keySymbols[name] ?? name.uppercased()]
+    }
+
+    /// Function keys work as hotkeys without a modifier; other keys need one.
+    public var isFunctionKey: Bool { (Self.names[keyCode] ?? "").range(of: #"^f\d+$"#, options: .regularExpression) != nil }
+
+    /// Canonical config name for each key code.
+    static let names: [UInt16: String] = {
+        var m: [UInt16: String] = [:]
+        for (name, code) in keyCodes.sorted(by: { $0.key < $1.key }) where m[code] == nil { m[code] = name }
+        for name in ["return", "escape", "delete"] { m[keyCodes[name]!] = name }
+        return m
+    }()
+
+    static let keySymbols: [String: String] = [
+        "return": "↩", "escape": "⎋", "delete": "⌫", "forwarddelete": "⌦", "tab": "⇥", "space": "Space",
+        "left": "←", "right": "→", "up": "↑", "down": "↓", "home": "↖", "end": "↘", "pageup": "⇞", "pagedown": "⇟",
+    ]
+
     /// macOS virtual key codes (ANSI layout).
     public static let keyCodes: [String: UInt16] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,

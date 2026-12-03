@@ -80,6 +80,12 @@ struct ItemKind: Hashable {
     static let origin = ItemKind(label: "Origin")
 }
 
+/// Something a global hotkey can be bound to; written to [hotkeys.apps] or [hotkeys.commands].
+enum HotkeyTarget: Hashable {
+    case app(String)
+    case command(String)
+}
+
 /// One result row: what it shows and what choosing it does.
 struct PanelItem {
     let title: String
@@ -93,6 +99,8 @@ struct PanelItem {
     var kind: ItemKind? = nil
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
     var shortcut: [String]? = nil
+    /// What a hotkey set from the actions menu would open; nil means the item can't have one.
+    var hotkeyTarget: HotkeyTarget? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
     var keepsOpen = false
     let action: () -> Void
@@ -123,6 +131,35 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Trackpad scroll distance not yet turned into whole rows.
     private var scrollRemainder: CGFloat = 0
     private var symbolCache: [String: NSImage] = [:]
+
+    /// Hotkey plumbing, provided by the app delegate. Setting and removing return a message for the footer.
+    var onSetHotkey: (HotkeyTarget, KeyCombo) -> String = { _, _ in "" }
+    var onRemoveHotkey: (HotkeyTarget) -> String = { _ in "" }
+    var hotkeyFor: (HotkeyTarget) -> KeyCombo? = { _ in nil }
+    /// Called with true when recording starts, so global hotkeys can be paused, and false when it ends.
+    var onRecording: (Bool) -> Void = { _ in }
+
+    private enum Overlay: Equatable {
+        case none
+        case actions
+        case recording(HotkeyTarget, title: String)
+    }
+    private var overlay = Overlay.none
+    private var menuSelected = 0
+    private let footer = FlippedView()
+    private let footerLine = NSView()
+    private let status = NSTextField(labelWithString: "")
+    private let actionsLabel = NSTextField(labelWithString: "Actions")
+    private let actionsKeys = KeycapsView()
+    private let actionsMenuView = FlippedView()
+    private var menuRows: [ResultRow] = []
+    private var statusClear: DispatchWorkItem?
+
+    private struct MenuEntry {
+        let title: String
+        let keys: [String]
+        let run: () -> Void
+    }
 
     init(config: Config) {
         self.config = config
@@ -191,8 +228,169 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             root.addSubview(row)
             return row
         }
+        buildFooter(in: root, font: font)
+        buildMenu(in: root, font: font)
         contentView = root
         refresh()
+    }
+
+    private func smallFont(_ scale: CGFloat) -> NSFont {
+        NSFont(descriptor: font.fontDescriptor, size: config.appearance.fontSize * scale) ?? font
+    }
+
+    private func buildFooter(in root: NSView, font: NSFont) {
+        let a = config.appearance
+        footer.subviews.forEach { $0.removeFromSuperview() }
+        footerLine.wantsLayer = true
+        footerLine.layer?.backgroundColor = NSColor(a.border).cgColor
+        status.font = smallFont(0.8)
+        status.textColor = NSColor(a.dimmed)
+        status.lineBreakMode = .byTruncatingTail
+        actionsLabel.font = smallFont(0.8)
+        actionsLabel.textColor = NSColor(a.foreground)
+        actionsKeys.font = smallFont(0.7)
+        actionsKeys.textColor = NSColor(a.foreground)
+        actionsKeys.borderColor = NSColor(a.dimmed)
+        actionsKeys.keys = config.keybinds.actions.first?.symbols ?? []
+        for v in [footerLine, status, actionsLabel, actionsKeys] { footer.addSubview(v) }
+        footer.isHidden = !a.footer
+        root.addSubview(footer)
+    }
+
+    private func buildMenu(in root: NSView, font: NSFont) {
+        let a = config.appearance
+        actionsMenuView.subviews.forEach { $0.removeFromSuperview() }
+        actionsMenuView.wantsLayer = true
+        actionsMenuView.layer?.backgroundColor = NSColor(a.background).cgColor
+        actionsMenuView.layer?.borderColor = NSColor(a.border).cgColor
+        actionsMenuView.layer?.borderWidth = max(1, a.borderWidth)
+        actionsMenuView.layer?.cornerRadius = min(10, a.cornerRadius)
+        menuRows = (0..<4).map { _ in
+            let row = ResultRow()
+            row.wantsLayer = true
+            row.layer?.cornerRadius = min(6, a.cornerRadius)
+            row.label.font = smallFont(0.9)
+            row.label.textColor = NSColor(a.foreground)
+            row.shortcut.font = smallFont(0.7)
+            row.shortcut.textColor = NSColor(a.foreground)
+            row.shortcut.borderColor = NSColor(a.dimmed)
+            row.addSubview(row.label)
+            row.addSubview(row.shortcut)
+            actionsMenuView.addSubview(row)
+            return row
+        }
+        actionsMenuView.isHidden = true
+        root.addSubview(actionsMenuView)
+    }
+
+    private var footerHeight: CGFloat { config.appearance.footer ? (config.appearance.rowHeight * 0.9).rounded() : 0 }
+
+    private func layoutFooter(height: CGFloat) {
+        let a = config.appearance, pad = a.padding, fh = footerHeight
+        guard a.footer else { return }
+        footer.frame = NSRect(x: 0, y: height - fh, width: a.width, height: fh)
+        footerLine.frame = NSRect(x: 0, y: 0, width: a.width, height: 1)
+        let keys = actionsKeys.intrinsicContentSize
+        actionsKeys.frame = NSRect(x: a.width - pad * 1.5 - ceil(keys.width), y: ((fh - keys.height) / 2).rounded(),
+                                   width: ceil(keys.width), height: ceil(keys.height))
+        let label = actionsLabel.intrinsicContentSize
+        actionsLabel.frame = NSRect(x: actionsKeys.frame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
+                                    width: ceil(label.width), height: ceil(label.height))
+        let sh = ceil(status.intrinsicContentSize.height)
+        status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
+                              width: max(0, actionsLabel.frame.minX - pad * 2.5), height: sh)
+    }
+
+    private func layoutMenu(height: CGFloat) {
+        let a = config.appearance, pad = a.padding
+        let entries = overlay == .actions ? menuEntries : []
+        actionsMenuView.isHidden = entries.isEmpty
+        guard !entries.isEmpty else { return }
+        menuSelected = min(menuSelected, entries.count - 1)
+        let rowH = a.rowHeight, width = min(320, a.width - pad * 2)
+        let menuH = CGFloat(entries.count) * rowH + pad
+        let x = a.actionsMenu == "right" ? a.width - pad - width : pad
+        actionsMenuView.frame = NSRect(x: x, y: height - footerHeight - pad / 2 - menuH, width: width, height: menuH)
+        for (i, row) in menuRows.enumerated() {
+            row.isHidden = i >= entries.count
+            guard i < entries.count else { continue }
+            row.frame = NSRect(x: pad / 2, y: pad / 2 + CGFloat(i) * rowH, width: width - pad, height: rowH)
+            row.label.stringValue = entries[i].title
+            row.shortcut.keys = entries[i].keys
+            row.shortcut.isHidden = entries[i].keys.isEmpty
+            let keys = row.shortcut.intrinsicContentSize
+            row.shortcut.frame = NSRect(x: row.frame.width - pad - ceil(keys.width), y: ((rowH - keys.height) / 2).rounded(),
+                                        width: ceil(keys.width), height: ceil(keys.height))
+            let lh = ceil(row.label.intrinsicContentSize.height)
+            row.label.frame = NSRect(x: pad, y: ((rowH - lh) / 2).rounded(),
+                                     width: max(0, row.shortcut.frame.minX - pad * 2), height: lh)
+            row.layer?.backgroundColor = i == menuSelected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+        }
+    }
+
+    /// What the actions menu offers for the selected item.
+    private var menuEntries: [MenuEntry] {
+        guard selected < results.count else { return [] }
+        let item = results[selected]
+        var entries = [MenuEntry(title: "Open", keys: config.keybinds.launch.first?.symbols ?? []) { [unowned self] in
+            overlay = .none
+            launchSelected()
+        }]
+        if let target = item.hotkeyTarget {
+            entries.append(MenuEntry(title: "Set Hotkey…", keys: config.keybinds.setHotkey.first?.symbols ?? []) {
+                [unowned self] in startRecording(target, title: item.title)
+            })
+            if hotkeyFor(target) != nil {
+                entries.append(MenuEntry(title: "Remove Hotkey", keys: []) { [unowned self] in
+                    overlay = .none
+                    showStatus(onRemoveHotkey(target))
+                })
+            }
+        }
+        return entries
+    }
+
+    // MARK: Hotkeys and messages
+
+    /// Opens the actions menu for the selected item, as the actions keybind does.
+    func openActions() {
+        guard !results.isEmpty else { return }
+        overlay = .actions
+        menuSelected = 0
+        refresh()
+    }
+
+    private func startRecording(_ target: HotkeyTarget, title: String) {
+        overlay = .recording(target, title: title)
+        onRecording(true)
+        showStatus("Press a shortcut for \(title) · esc cancels", sticky: true, accent: true)
+        refresh()
+    }
+
+    private func recordSelected() {
+        guard selected < results.count else { return }
+        let item = results[selected]
+        guard let target = item.hotkeyTarget else { showStatus("\(item.title) can't have a hotkey"); return }
+        startRecording(target, title: item.title)
+    }
+
+    private func finishRecording(_ message: String) {
+        overlay = .none
+        onRecording(false)
+        showStatus(message)
+        refresh()
+    }
+
+    /// Shows a message in the footer; it clears itself after a few seconds unless sticky.
+    private func showStatus(_ text: String, sticky: Bool = false, accent: Bool = false) {
+        statusClear?.cancel()
+        status.stringValue = text
+        status.textColor = NSColor(accent ? config.appearance.accent : config.appearance.dimmed)
+        layoutFooter(height: frame.height)
+        guard !sticky, !text.isEmpty else { return }
+        let clear = DispatchWorkItem { [weak self] in self?.status.stringValue = "" }
+        statusClear = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: clear)
     }
 
     private func layoutContents() {
@@ -232,7 +430,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
         if config.search.expanded { height = a.height }
-        else if shown > 0 { height += Double(shown) * a.rowHeight + pad }
+        else { height += (shown > 0 ? Double(shown) * a.rowHeight + pad : 0) + footerHeight }
+        layoutFooter(height: height)
+        layoutMenu(height: height)
 
         // Keep the top edge fixed while the panel grows and shrinks.
         let top = frame.maxY
@@ -271,7 +471,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var rowCapacity: Int {
         let a = config.appearance
         let header = max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding * 2
-        return max(1, Int((a.height - header - a.padding) / a.rowHeight))
+        return max(1, Int((a.height - header - a.padding - footerHeight) / a.rowHeight))
     }
 
     /// Icon edge length in points, shared with the app delegate's preloading.
@@ -323,6 +523,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         selected = 0
         offset = 0
         scrollRemainder = 0
+        overlay = .none
+        status.stringValue = ""
         if let f = screen?.frame {
             // Same spot as Raycast: centered horizontally, top edge a fixed distance below the screen top.
             let top = f.maxY - config.appearance.topOffset
@@ -345,8 +547,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Told when the panel opens (true) and closes (false).
     var onVisibilityChange: (Bool) -> Void = { _ in }
 
+    /// True while a hotkey is being recorded, when every key press belongs to the recorder.
+    var isRecordingHotkey: Bool { if case .recording = overlay { return true }; return false }
+
     func dismiss() {
         if isVisible { onVisibilityChange(false) }
+        if case .recording = overlay { onRecording(false) }
+        overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         orderOut(nil)
@@ -360,7 +567,32 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         guard isKeyWindow else { return event }
         let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
         let k = config.keybinds
-        if k.next.contains(combo) { move(1) }
+        switch overlay {
+        case .actions:
+            let entries = menuEntries
+            if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
+            else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
+            else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
+            else if k.setHotkey.contains(combo) { recordSelected() }
+            else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
+            return nil
+        case .recording(let target, let title):
+            if k.close.contains(combo) { finishRecording("Cancelled") }
+            else if combo.modifiers.isEmpty && !combo.isFunctionKey { showStatus("Add a modifier (⌃ ⌥ ⇧ ⌘) for \(title) · esc cancels", sticky: true, accent: true) }
+            else if combo.configString == nil { showStatus("That key can't be used · esc cancels", sticky: true, accent: true) }
+            else { finishRecording(onSetHotkey(target, combo)) }
+            return nil
+        case .none:
+            break
+        }
+        if k.actions.contains(combo) {
+            guard !results.isEmpty else { return nil }
+            overlay = .actions
+            menuSelected = 0
+            refresh()
+        }
+        else if k.setHotkey.contains(combo) { recordSelected() }
+        else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
@@ -402,6 +634,25 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     override func mouseDown(with event: NSEvent) {
         guard let root = contentView else { return super.mouseDown(with: event) }
         let point = root.convert(event.locationInWindow, from: nil)
+        if overlay == .actions {
+            let inMenu = actionsMenuView.convert(event.locationInWindow, from: nil)
+            if let i = menuRows.indices.first(where: { !menuRows[$0].isHidden && menuRows[$0].frame.contains(inMenu) }) {
+                let entries = menuEntries
+                if i < entries.count { entries[i].run() }
+            } else {
+                overlay = .none
+                refresh()
+            }
+            return
+        }
+        if case .recording = overlay { return }
+        if footer.frame.contains(point), actionsLabel.frame.union(actionsKeys.frame).contains(footer.convert(event.locationInWindow, from: nil)) {
+            guard !results.isEmpty else { return }
+            overlay = .actions
+            menuSelected = 0
+            refresh()
+            return
+        }
         guard let i = rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) }) else {
             return super.mouseDown(with: event)
         }

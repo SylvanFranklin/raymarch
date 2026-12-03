@@ -279,6 +279,42 @@ import Testing
         #expect(user.commandSymbols["define_word"] == "book")
     }
 }
+
+@Suite struct HotkeyWritingTests {
+    @Test func comboNamesAndSymbols() throws {
+        let c = try KeyCombo(parsing: "cmd+shift+alt+k")
+        #expect(c.configString == "alt+shift+cmd+k")
+        #expect(c.symbols == ["⌥", "⇧", "⌘", "K"])
+        #expect(try KeyCombo(parsing: "ctrl+enter").configString == "ctrl+return")
+        #expect(try KeyCombo(parsing: "cmd+space").symbols == ["⌘", "Space"])
+        #expect(try KeyCombo(parsing: "f5").isFunctionKey && !(try KeyCombo(parsing: "f").isFunctionKey))
+    }
+
+    @Test func writerAddsReplacesAndRemoves() throws {
+        let base = "# top\nhotkey = \"cmd+space\"\n\n[hotkeys.apps]\nSafari = \"alt+s\"\n\n# next section\n[keybinds]\nclose = [\"escape\"]\n"
+        let added = ConfigWriter.set(base, table: "hotkeys.apps", key: "Visual Studio Code", value: "alt+v")
+        #expect(added.contains("Safari = \"alt+s\"\n\"Visual Studio Code\" = \"alt+v\"\n\n# next section"))
+        let replaced = ConfigWriter.set(added, table: "hotkeys.apps", key: "Safari", value: "ctrl+s")
+        #expect(replaced.contains("Safari = \"ctrl+s\"") && !replaced.contains("alt+s"))
+        let removed = ConfigWriter.set(replaced, table: "hotkeys.apps", key: "Safari", value: nil)
+        #expect(!removed.contains("Safari"))
+        let c = try Config.parse(removed)
+        #expect(c.appHotkeys["Visual Studio Code"] == (try KeyCombo(parsing: "alt+v")))
+    }
+
+    @Test func writerAppendsMissingTable() throws {
+        let text = ConfigWriter.set("hotkey = \"alt+space\"", table: "hotkeys.commands", key: "pick_color", value: "alt+c")
+        #expect(text == "hotkey = \"alt+space\"\n\n[hotkeys.commands]\npick_color = \"alt+c\"\n")
+        #expect(try Config.parse(text).commandHotkeys["pick_color"] != nil)
+    }
+
+    @Test func actionKeybindDefaults() {
+        let k = Config.standard.keybinds
+        #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+b")
+        #expect(Config.standard.appearance.actionsMenu == "left")
+    }
+}
+
 @Suite struct ReminderComboTests {
     @Test func capsToCombos() throws {
         #expect(ShortcutImport.combo(forKeys: ["⌥", "A"]) == KeyCombo(keyCode: 0, modifiers: [.option]))
