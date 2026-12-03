@@ -33,6 +33,7 @@ struct ItemKind: Hashable {
 
     static let application = ItemKind(label: "Application")
     static let command = ItemKind(label: "Command")
+    static let color = ItemKind(label: "Color")
 }
 
 /// One result row: what it shows and what choosing it does.
@@ -42,6 +43,8 @@ struct PanelItem {
     let iconPath: String?
     /// Shown when there is no icon path: an SF Symbol name or short text.
     var symbol: String? = nil
+    /// A ready-made icon, e.g. a color swatch; used when there is no icon path.
+    var image: NSImage? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
@@ -192,6 +195,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 row.icon.image = nil
             } else if let path = item.iconPath {
                 row.icon.image = icon(for: path)
+            } else if let image = item.image {
+                row.icon.image = image
             } else {
                 row.icon.image = item.symbol.map(symbolImage(_:))
             }

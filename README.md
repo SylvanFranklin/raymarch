@@ -36,7 +36,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [x] Rank results by launch frequency / recency (`search.rank_by_usage`)
 
 ### Commands
-- [ ] Color picker
+- [x] Color picker (system magnifier, copies hex/rgb/hsl, color history with swatches, optional hotkey)
 - [x] Reload config command
 - [x] Command symbols (`[commands.symbols]`, SF Symbol name or text; "?" when unset)
 - [x] Clipboard history (own hotkey, fuzzy search, paste on select, skips password-manager copies)

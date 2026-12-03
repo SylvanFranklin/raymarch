@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = []
     private let clipboard = ClipboardMonitor()
+    private let colorPicker = ColorPicker()
+    private var colorHotKey: HotKey?
     private var usage = UsageStats()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -20,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         usage.prune()
         panel = LauncherPanel(config: config)
         clipboard.apply(config.clipboard)
+        colorPicker.apply(config.colorPicker)
         registerHotKey()
         rescan()
         if CommandLine.arguments.contains("--show") { panel.present(startMode) }
@@ -61,7 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var commands: [Command] {
-        var list = [Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() }]
+        var list = [
+            Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
+            Command(id: "color_history", title: "Color History") { [unowned self] in
+                toggle(colorMode, named: "colors")
+            },
+            Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
+        ]
         if config.clipboard.enabled {
             list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
                 toggle(clipboardMode, named: "clipboard")
@@ -81,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyConfig() {
         panel.apply(config: config)
         clipboard.apply(config.clipboard)
+        colorPicker.apply(config.colorPicker)
         registerHotKey()
     }
 
@@ -109,6 +119,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      kind: .command, keepsOpen: c.keepsOpen) { used(); c.run() }
                 }
             }
+        }
+    }
+
+    /// Picked colors, newest first, behind a "Pick Color" entry; choosing a color copies it again.
+    private var colorMode: PanelMode {
+        PanelMode(name: "colors", placeholder: config.colorPicker.placeholder) { [unowned self] q in
+            let pick = PanelItem(title: "Pick Color", iconPath: nil,
+                                 symbol: config.commandSymbols["pick_color"] ?? "eyedropper",
+                                 kind: .command) { [unowned self] in colorPicker.pick() }
+            let size = LauncherPanel.iconPoints(config)
+            let border = NSColor(srgbRed: config.appearance.border.r, green: config.appearance.border.g,
+                                 blue: config.appearance.border.b, alpha: config.appearance.border.a)
+            let colors = colorPicker.history.entries.map { color in
+                PanelItem(title: colorPicker.text(color), iconPath: nil,
+                          image: colorPicker.swatch(color, size: size, border: border),
+                          kind: .color) { [unowned self] in colorPicker.copy(color) }
+            }
+            let all = [pick] + colors
+            return q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.title)
+        } onClose: { [unowned self] in
+            panel.present(appsMode)
         }
     }
 
@@ -181,6 +212,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggle(appsMode, named: "apps")
         }
         if hotKey == nil { NSLog("raymarch: could not register hotkey \(config.hotkey)") }
+        colorHotKey = nil
+        if let combo = config.colorPicker.hotkey {
+            colorHotKey = HotKey(combo: combo) { [weak self] in
+                guard let self else { return }
+                if panel.isVisible { panel.dismiss() }
+                colorPicker.pick()
+            }
+            if colorHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
+        }
         guard config.clipboard.enabled else { return }
         clipboardHotKey = HotKey(combo: config.clipboard.hotkey) { [weak self] in
             guard let self else { return }

@@ -60,6 +60,14 @@ public struct Config {
         public var close: [KeyCombo]
     }
 
+    public struct ColorPicker {
+        /// nil when no global shortcut is set.
+        public var hotkey: KeyCombo?
+        public var format: ColorFormat
+        public var maxItems: Int
+        public var placeholder: String
+    }
+
     public struct Clipboard {
         public var enabled: Bool
         public var hotkey: KeyCombo
@@ -74,6 +82,7 @@ public struct Config {
     public var appearance: Appearance
     public var keybinds: Keybinds
     public var clipboard: Clipboard
+    public var colorPicker: ColorPicker
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
 
@@ -140,12 +149,23 @@ public struct Config {
     paste = true
     placeholder = "search clipboard"
 
+    # Color picker: "Pick Color" shows a magnifier; clicking copies the color under it.
+    # Picked colors are kept in "Color History", in $XDG_DATA_HOME/raymarch/colors.json.
+    [color_picker]
+    hotkey = ""          # e.g. "alt+c"; empty = only from the launcher
+    format = "hex"       # hex (#A7C080), rgb (rgb(167, 192, 128)) or hsl (hsl(83, 34%, 63%))
+    max_items = 50
+    placeholder = "search colors"
+
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
-    # Commands without a symbol show "?". Command ids: clipboard_history, reload_config.
+    # Commands without a symbol show "?". Command ids: clipboard_history, reload_config,
+    # pick_color, color_history.
     [commands.symbols]
     # clipboard_history = "doc.on.clipboard"
     # reload_config = "arrow.clockwise"
+    # pick_color = "eyedropper"
+    # color_history = "paintpalette"
 
     """
 
@@ -221,6 +241,17 @@ public struct Config {
             persist: try get("clipboard", "persist", \.bool),
             paste: try get("clipboard", "paste", \.bool),
             placeholder: try get("clipboard", "placeholder", \.string)
+        )
+        let colorHotkey = try get("color_picker", "hotkey", \.string)
+        let formatName = try get("color_picker", "format", \.string)
+        guard let format = ColorFormat(rawValue: formatName.lowercased()) else {
+            throw ConfigError("color_picker.format must be hex, rgb or hsl, not '\(formatName)'")
+        }
+        colorPicker = ColorPicker(
+            hotkey: colorHotkey.isEmpty ? nil : try KeyCombo(parsing: colorHotkey),
+            format: format,
+            maxItems: max(1, try get("color_picker", "max_items", \.int)),
+            placeholder: try get("color_picker", "placeholder", \.string)
         )
         commandSymbols = try get("commands", "symbols") { v -> [String: String]? in
             guard let t = v.table else { return nil }

@@ -162,3 +162,29 @@ import Testing
         #expect(r2.first == "Settings")
     }
 }
+
+@Suite struct ColorTests {
+    @Test func formats() {
+        let c = PickedColor(r: 167 / 255, g: 192 / 255, b: 128 / 255)
+        #expect(ColorFormat.hex.string(c) == "#A7C080")
+        #expect(ColorFormat.rgb.string(c) == "rgb(167, 192, 128)")
+        #expect(ColorFormat.hsl.string(c) == "hsl(83, 34%, 63%)")
+        #expect(ColorFormat.hsl.string(PickedColor(r: 0, g: 0, b: 0)) == "hsl(0, 0%, 0%)")
+    }
+
+    @Test func historyDedupesNewestFirst() {
+        var h = ColorHistory(limit: 2)
+        let red = PickedColor(r: 1, g: 0, b: 0), blue = PickedColor(r: 0, g: 0, b: 1)
+        h.add(red); h.add(blue); h.add(red)
+        #expect(h.entries == [red, blue])
+        h.add(PickedColor(r: 0, g: 1, b: 0))
+        #expect(h.entries.count == 2 && h.entries[1] == red)
+    }
+
+    @Test func config() throws {
+        #expect(Config.standard.colorPicker.hotkey == nil)
+        let c = try Config.parse("[color_picker]\nhotkey = \"alt+c\"\nformat = \"RGB\"")
+        #expect(c.colorPicker.format == .rgb && c.colorPicker.hotkey != nil)
+        #expect(throws: (any Error).self) { try Config.parse("[color_picker]\nformat = \"cmyk\"") }
+    }
+}
