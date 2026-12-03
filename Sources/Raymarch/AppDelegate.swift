@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         reminders.onHit = { [weak self] in
             guard let self, !panel.isRecordingHotkey else { return }
-            panel.dismiss()
+            panel.dismiss(restoreFocus: false) // the shortcut's owner is moving focus
         }
         panel.onVisibilityChange = { [weak self] visible in
             guard let self else { return }
@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .app(let entry):
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                                      shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
-                                     hotkeyTarget: .app(entry.name)) {
+                                     hotkeyTarget: .app(entry.name), restoresFocus: false) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
@@ -329,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (name, combo) in config.appHotkeys {
             let hk = HotKey(combo: combo) { [weak self] in
                 guard let self else { return }
-                if panel.isVisible { panel.dismiss() }
+                if panel.isVisible { panel.dismiss(restoreFocus: false) }
                 if let app = apps.first(where: { $0.name.lowercased() == name.lowercased() }) {
                     recordLaunch("app:" + app.path)
                     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path),

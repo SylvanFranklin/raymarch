@@ -103,6 +103,8 @@ struct PanelItem {
     var hotkeyTarget: HotkeyTarget? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
     var keepsOpen = false
+    /// Give focus back to the previous app on close; false for items that bring another app forward.
+    var restoresFocus = true
     let action: () -> Void
 }
 
@@ -552,7 +554,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                             width: config.appearance.width, height: 1), display: false)
         }
         refresh()
-        if !isVisible { onVisibilityChange(true) }
+        if !isVisible {
+            let front = NSWorkspace.shared.frontmostApplication
+            previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+            onVisibilityChange(true)
+        }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
         (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
@@ -570,16 +576,46 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// True while a hotkey is being recorded, when every key press belongs to the recorder.
     var isRecordingHotkey: Bool { if case .recording = overlay { return true }; return false }
 
-    func dismiss() {
+    /// The app that was in front when the panel opened; it gets keyboard focus back on close.
+    private var previousApp: NSRunningApplication?
+
+    /// Closes the panel. `restoreFocus` hands keyboard focus back to the app that was in front, so typing
+    /// (or dictation) continues there; pass false when focus is deliberately moving elsewhere.
+    func dismiss(restoreFocus: Bool = true) {
+        let wasVisible = isVisible
         if isVisible { onVisibilityChange(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         orderOut(nil)
+        if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
+        previousApp = nil
     }
 
-    func windowDidResignKey(_ notification: Notification) { dismiss() }
+    /// Re-activates the app and makes its focused window key again. Raymarch's panel never activates
+    /// Raymarch, so the app is usually still "active" but its window lost key status to the panel;
+    /// Accessibility is what reliably gives it back, with plain activation as the fallback.
+    private func refocus(_ app: NSRunningApplication) {
+        DispatchQueue.main.async { [weak self] in
+            // The panel reopened (e.g. switching modes) or the app quit: leave focus alone.
+            guard self?.isVisible != true, !app.isTerminated else { return }
+            app.activate(options: [])
+            guard AXIsProcessTrusted() else { return }
+            let ax = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetAttributeValue(ax, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            var window: CFTypeRef?
+            if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &window) == .success,
+               let window, CFGetTypeID(window) == AXUIElementGetTypeID() {
+                let w = window as! AXUIElement
+                AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+                AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+            }
+        }
+    }
+
+    // Another window took key (a click elsewhere, a window manager switch): focus is already moving.
+func windowDidResignKey(_ notification: Notification) { dismiss(restoreFocus: false) }
 
     // MARK: Input
 
@@ -684,7 +720,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         guard selected < results.count else { return }
         let item = results[selected]
         if item.keepsOpen { item.action(); return }
-        dismiss()
+        dismiss(restoreFocus: item.restoresFocus)
         item.action()
     }
 
