@@ -604,9 +604,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let index = offset + i
             let item = results[index]
             row.label.stringValue = item.title
-            // Running apps show their name in the accent color.
+            // Running apps show their kind ("Application") in the accent color.
             let running = item.quit != nil && item.isRunning()
-            row.label.textColor = NSColor(running ? a.accent : a.foreground)
+            row.kind.textColor = NSColor(running ? a.accent : a.dimmed)
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
             row.shortcut.keys = item.shortcut ?? []
