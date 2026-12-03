@@ -128,3 +128,37 @@ import Testing
         #expect(Fuzzy.rank("", names, limit: 5) { $0 }.isEmpty)
     }
 }
+
+@Suite struct UsageTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func decaysAndAccumulates() {
+        var u = UsageStats()
+        u.record("a", at: t0); u.record("a", at: t0)
+        #expect(u.value("a", at: t0) == 2)
+        #expect(abs(u.value("a", at: t0 + UsageStats.halfLife) - 1) < 1e-9)
+        #expect(u.value("missing", at: t0) == 0)
+        u.prune(at: t0 + 30 * 24 * 3600)
+        #expect(u.records.isEmpty)
+    }
+
+    @Test func frequentBeatsRareRecentBeatsOld() {
+        var u = UsageStats()
+        for _ in 0..<5 { u.record("often", at: t0) }
+        u.record("old", at: t0 - 10 * 24 * 3600)
+        u.record("recent", at: t0)
+        let order = u.sorted(["never", "old", "recent", "often"], at: t0) { $0 }
+        #expect(order == ["often", "recent", "old", "never"])
+    }
+
+    @Test func boostReordersWithinTierOnly() {
+        var u = UsageStats()
+        for _ in 0..<10 { u.record("Safari", at: t0) }
+        let names = ["Slack", "Safari", "System Settings"]
+        let ranked = Fuzzy.rank("s", names, limit: 3, name: { $0 }) { u.boost($0, at: t0) }
+        #expect(ranked.first == "Safari")
+        // An exact prefix still beats a heavily used substring match.
+        let r2 = Fuzzy.rank("set", ["Settings", "Reset Tool"], limit: 2, name: { $0 }) { $0 == "Reset Tool" ? 899 : 0 }
+        #expect(r2.first == "Settings")
+    }
+}

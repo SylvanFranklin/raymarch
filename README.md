@@ -33,7 +33,7 @@ and is created with documented defaults on first run. Edits are picked up the ne
 - [ ] Package as a proper `.app` bundle and launch at login
 - [ ] Watch the config file and reload live
 - [ ] Show config errors in the UI instead of only the log
-- [ ] Rank results by launch frequency / recency
+- [x] Rank results by launch frequency / recency (`search.rank_by_usage`)
 
 ### Commands
 - [ ] Color picker

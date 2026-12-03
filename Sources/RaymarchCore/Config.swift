@@ -29,6 +29,8 @@ public struct Config {
         public var maxDepth: Int
         /// Show the app list before anything is typed.
         public var expanded: Bool
+        /// Order results by how often and recently they were launched.
+        public var rankByUsage: Bool
     }
 
     public struct Appearance {
@@ -94,6 +96,8 @@ public struct Config {
     max_depth = 2
     # true = list every app as soon as the launcher opens; false = only after typing.
     expanded = true
+    # Put frequently and recently launched apps and commands first.
+    rank_by_usage = true
 
     # Colors are #RRGGBB or #RRGGBBAA.
     [appearance]
@@ -183,7 +187,8 @@ public struct Config {
         search = Search(
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
-            expanded: try get("search", "expanded", \.bool)
+            expanded: try get("search", "expanded", \.bool),
+            rankByUsage: try get("search", "rank_by_usage", \.bool)
         )
         appearance = Appearance(
             width: try num("width"),

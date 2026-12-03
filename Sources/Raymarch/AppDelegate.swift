@@ -11,9 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = []
     private let clipboard = ClipboardMonitor()
+    private var usage = UsageStats()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         reloadConfig()
+        do { usage = try UsageStats.load(from: UsageStats.storeURL) }
+        catch { NSLog("raymarch: could not read usage stats: \(error)") }
+        usage.prune()
         panel = LauncherPanel(config: config)
         clipboard.apply(config.clipboard)
         registerHotKey()
@@ -84,20 +88,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
             enum Hit { case app(AppEntry), command(Command) }
             func name(_ h: Hit) -> String { switch h { case .app(let a): a.name; case .command(let c): c.title } }
+            func key(_ h: Hit) -> String { switch h { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
+            let ranked = config.search.rankByUsage
+            let now = Date()
             let all = commands.map(Hit.command) + apps.map(Hit.app)
             let found = q.trimmingCharacters(in: .whitespaces).isEmpty
-                ? (config.search.expanded ? all : [])
-                : Fuzzy.rank(q, all, limit: .max, name: name)
+                ? (config.search.expanded ? (ranked ? usage.sorted(all, at: now, key: key) : all) : [])
+                : Fuzzy.rank(q, all, limit: .max, name: name) { ranked ? usage.boost(key($0), at: now) : 0 }
             return found.map { hit in
+                let used = { [unowned self] in recordLaunch(key(hit)) }
                 switch hit {
                 case .app(let entry):
                     return PanelItem(title: entry.name, iconPath: entry.path, kind: .application) {
+                        used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
                     }
                 case .command(let c):
                     return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                                     kind: .command, keepsOpen: c.keepsOpen, action: c.run)
+                                     kind: .command, keepsOpen: c.keepsOpen) { used(); c.run() }
                 }
             }
         }
@@ -114,6 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } onClose: { [unowned self] in
             panel.present(appsMode)
         }
+    }
+
+    /// Counts a launch towards usage ranking and saves the stats.
+    private func recordLaunch(_ key: String) {
+        usage.record(key)
+        do { try usage.save(to: UsageStats.storeURL) }
+        catch { NSLog("raymarch: could not save usage stats: \(error)") }
     }
 
     /// Sends cmd+v to whichever app had focus; the panel never activates Raymarch, so that app is still frontmost.
