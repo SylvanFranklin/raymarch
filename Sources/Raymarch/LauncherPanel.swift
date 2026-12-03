@@ -26,8 +26,6 @@ private final class ResultRow: FlippedView {
     let kind = NSTextField(labelWithString: "")
     /// A shortcut that opens the item elsewhere, left of the kind.
     let shortcut = KeycapsView()
-    /// A small dot after the title for apps that are running.
-    let runningDot = NSView()
 }
 
 /// Keys drawn as small outlined caps, e.g. [⌥] [A].
@@ -270,11 +268,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.addSubview(row.label)
             row.addSubview(row.kind)
             row.addSubview(row.shortcut)
-            row.runningDot.wantsLayer = true
-            row.runningDot.layer?.backgroundColor = NSColor(a.accent).cgColor
-            row.runningDot.layer?.cornerRadius = 3
-            row.runningDot.toolTip = "Running"
-            row.addSubview(row.runningDot)
             root.addSubview(row)
             return row
         }
@@ -590,12 +583,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let labelRight = row.shortcut.isHidden
                 ? (row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad)
                 : row.shortcut.frame.minX - pad
-            let dot: CGFloat = row.runningDot.isHidden ? 0 : 6
-            let labelW = max(0, labelRight - labelX - (dot > 0 ? dot + pad : 0))
-            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2, width: labelW, height: labelH)
-            let textW = min(labelW, ceil(row.label.intrinsicContentSize.width))
-            row.runningDot.frame = NSRect(x: labelX + textW + pad * 0.75, y: ((a.rowHeight - dot) / 2).rounded(),
-                                          width: dot, height: dot)
+            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
+                                     width: max(0, labelRight - labelX), height: labelH)
         }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
         if config.search.expanded { height = a.height }
@@ -615,7 +604,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let index = offset + i
             let item = results[index]
             row.label.stringValue = item.title
-            row.runningDot.isHidden = !(item.quit != nil && item.isRunning())
+            // Running apps show their name in the accent color.
+            let running = item.quit != nil && item.isRunning()
+            row.label.textColor = NSColor(running ? a.accent : a.foreground)
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
             row.shortcut.keys = item.shortcut ?? []
@@ -722,7 +713,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Told when the panel opens (true) and closes (false).
     var onVisibilityChange: (Bool) -> Void = { _ in }
 
-    /// Redraws while open when apps launch or quit, keeping running dots and Quit actions current.
+    /// Redraws while open when apps launch or quit, keeping running-app colors and Quit actions current.
     private var appObservers: [NSObjectProtocol] = []
 
     private func watchApps(_ on: Bool) {
