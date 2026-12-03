@@ -330,6 +330,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                             width: config.appearance.width, height: 1), display: false)
         }
         refresh()
+        if !isVisible { onVisibilityChange(true) }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
         (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
@@ -341,7 +342,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
+    /// Told when the panel opens (true) and closes (false).
+    var onVisibilityChange: (Bool) -> Void = { _ in }
+
     func dismiss() {
+        if isVisible { onVisibilityChange(false) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         orderOut(nil)

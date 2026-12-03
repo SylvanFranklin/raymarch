@@ -104,6 +104,30 @@ public enum ShortcutImport {
         }
     }
 
+    // MARK: Matching key presses
+
+    /// The key combo behind displayed caps such as ["⌥", "A"] or ["Hyper", "F"]; nil if a key is unknown.
+    public static func combo(forKeys caps: [String]) -> KeyCombo? {
+        guard let key = caps.last else { return nil }
+        var mods: Modifiers = []
+        for cap in caps.dropLast() {
+            switch cap {
+            case "⌃": mods.insert(.control)
+            case "⌥": mods.insert(.option)
+            case "⇧": mods.insert(.shift)
+            case "⌘": mods.insert(.command)
+            case "Hyper", "hyper": mods.formUnion([.control, .option, .shift, .command])
+            default: return nil
+            }
+        }
+        let names: [String: String] = [
+            "↩": "return", "Esc": "escape", "⌫": "backspace", "Space": "space", "Tab": "tab", "`": "grave",
+            "←": "left", "→": "right", "↑": "up", "↓": "down",
+        ]
+        guard let code = KeyCombo.keyCodes[names[key] ?? key.lowercased()] else { return nil }
+        return KeyCombo(keyCode: code, modifiers: mods)
+    }
+
     // MARK: Shared
 
     static let modifierOrder = ["⌃", "⌥", "⇧", "⌘"]

@@ -279,3 +279,13 @@ import Testing
         #expect(user.commandSymbols["define_word"] == "book")
     }
 }
+@Suite struct ReminderComboTests {
+    @Test func capsToCombos() throws {
+        #expect(ShortcutImport.combo(forKeys: ["⌥", "A"]) == KeyCombo(keyCode: 0, modifiers: [.option]))
+        #expect(ShortcutImport.combo(forKeys: ["Hyper", "F"]) ==
+                KeyCombo(keyCode: 3, modifiers: [.control, .option, .shift, .command]))
+        #expect(ShortcutImport.combo(forKeys: ["⇧", "⌘", "↩"]) == KeyCombo(keyCode: 36, modifiers: [.shift, .command]))
+        #expect(ShortcutImport.combo(forKeys: ["⌥", "/"])?.keyCode == 44)
+        #expect(ShortcutImport.combo(forKeys: ["Fn", "A"]) == nil)
+    }
+}

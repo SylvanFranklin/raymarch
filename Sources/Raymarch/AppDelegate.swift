@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var apps: [AppEntry] = []
     /// Reminder shortcuts per app path, imported from window manager configs plus [apps.shortcuts].
     private var appShortcuts: [String: [String]] = [:]
+    private let reminders = ReminderWatcher()
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
     private var colorHotKey: HotKey?
@@ -25,6 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
         usage.prune()
         panel = LauncherPanel(config: config)
+        reminders.onHit = { [weak self] in self?.panel.dismiss() }
+        panel.onVisibilityChange = { [weak self] visible in
+            guard let self else { return }
+            if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop() }
+        }
         LoginItem.sync(enabled: config.launchAtLogin)
         clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
@@ -276,6 +282,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggle(clipboardMode, named: "clipboard")
         }
         if clipboardHotKey == nil { NSLog("raymarch: could not register hotkey \(config.clipboard.hotkey)") }
+    }
+
+    /// Reminder shortcuts that should close the panel: ones with a modifier (so typing a query never
+    /// matches) that aren't Raymarch's own hotkeys.
+    private var reminderCombos: Set<KeyCombo> {
+        let own: Set<KeyCombo> = [config.hotkey, config.clipboard.hotkey, config.colorPicker.hotkey,
+                                  config.dictionary.hotkey].compactMap { $0 }.reduce(into: []) { $0.insert($1) }
+        return Set(appShortcuts.values.compactMap(ShortcutImport.combo(forKeys:)))
+            .filter { !$0.modifiers.isEmpty && !own.contains($0) }
     }
 
     private func rescan() {
