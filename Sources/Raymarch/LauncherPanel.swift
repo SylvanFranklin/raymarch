@@ -183,6 +183,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private let status = NSTextField(labelWithString: "")
     private let actionsLabel = NSTextField(labelWithString: "Actions")
     private let actionsKeys = KeycapsView()
+    /// Commands from the actions menu shown in the footer, left of "Actions", as many as fit.
+    private var footerHints: [(label: NSTextField, keys: KeycapsView, run: () -> Void)] = []
     private let actionsMenuView = FlippedView()
     private var menuRows: [ResultRow] = []
     private var statusClear: DispatchWorkItem?
@@ -315,9 +317,16 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         root.addSubview(actionsMenuView)
     }
 
-    /// Just tall enough for the key caps, so the list keeps as many rows as possible.
+    /// Space above and below the search field; the footer uses the same around its contents.
+    private var headerInset: CGFloat {
+        let a = config.appearance, fieldHeight = ceil(field.intrinsicContentSize.height)
+        return ((max(a.rowHeight, fieldHeight) + a.padding - fieldHeight) / 2).rounded()
+    }
+
     private var footerHeight: CGFloat {
-        config.appearance.footer ? max(24, ceil(actionsKeys.intrinsicContentSize.height) + 8) : 0
+        guard config.appearance.footer else { return 0 }
+        let content = max(ceil(actionsKeys.intrinsicContentSize.height), ceil(actionsLabel.intrinsicContentSize.height))
+        return content + headerInset * 2
     }
 
     private func layoutFooter(height: CGFloat) {
@@ -331,9 +340,48 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let label = actionsLabel.intrinsicContentSize
         actionsLabel.frame = NSRect(x: actionsKeys.frame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
                                     width: ceil(label.width), height: ceil(label.height))
+        // Menu commands, laid out right to left before "Actions" in menu order, while they fit. A status
+        // message keeps the room it needs (up to half the footer); it truncates past that.
+        footerHints.forEach { $0.label.removeFromSuperview(); $0.keys.removeFromSuperview() }
+        footerHints = []
+        let statusWidth = status.stringValue.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
+        let leftLimit = pad * 1.5 + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
+        let entries = overlay == .none ? menuEntries : []
+        var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
+        var used: CGFloat = 0
+        let available = actionsLabel.frame.minX - pad * 2 - leftLimit
+        for entry in entries {
+            let label = NSTextField(labelWithString: entry.title)
+            label.font = actionsLabel.font
+            label.textColor = NSColor(a.foreground)
+            label.sizeToFit()
+            label.frame.size.width = ceil(label.frame.width) + 2 // labels clip their last glyph at the exact width
+            let caps = KeycapsView()
+            caps.font = actionsKeys.font
+            caps.textColor = actionsKeys.textColor
+            caps.borderColor = actionsKeys.borderColor
+            caps.keys = entry.keys
+            let w = label.frame.width + (entry.keys.isEmpty ? 0 : pad + ceil(caps.intrinsicContentSize.width))
+            guard used + w + (groups.isEmpty ? 0 : pad * 2) <= available else { break }
+            used += w + (groups.isEmpty ? 0 : pad * 2)
+            groups.append((label, caps, w, entry.run))
+        }
+        var right = actionsLabel.frame.minX - pad * 2
+        for (label, caps, w, run) in groups.reversed() {
+            let x = right - w
+            let ls = label.frame.size, ks = caps.intrinsicContentSize
+            label.frame = NSRect(x: x, y: ((fh - ls.height) / 2).rounded(), width: ls.width, height: ceil(ls.height))
+            caps.frame = NSRect(x: label.frame.maxX + pad, y: ((fh - ks.height) / 2).rounded(),
+                                width: ceil(ks.width), height: ceil(ks.height))
+            caps.isHidden = caps.keys.isEmpty
+            footer.addSubview(label)
+            footer.addSubview(caps)
+            footerHints.insert((label, caps, run), at: 0)
+            right = x - pad * 2
+        }
         let sh = ceil(status.intrinsicContentSize.height)
         status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
-                              width: max(0, actionsLabel.frame.minX - pad * 2.5), height: sh)
+                              width: max(0, right - pad * 1.5), height: sh)
     }
 
     private func layoutMenu(height: CGFloat) {
@@ -753,6 +801,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         if case .recording = overlay { return }
+        if footer.frame.contains(point) {
+            let p = footer.convert(event.locationInWindow, from: nil)
+            if let hint = footerHints.first(where: { $0.label.frame.union($0.keys.frame).contains(p) }) {
+                hint.run()
+                return
+            }
+        }
         if footer.frame.contains(point), actionsLabel.frame.union(actionsKeys.frame).contains(footer.convert(event.locationInWindow, from: nil)) {
             guard !results.isEmpty else { return }
             overlay = .actions
@@ -796,4 +851,3 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 }
-
