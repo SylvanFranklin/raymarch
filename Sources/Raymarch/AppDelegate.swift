@@ -246,7 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardHotKey = nil
         hotKey = HotKey(combo: config.hotkey) { [weak self] in
             guard let self else { return }
-            toggle(appsMode, named: "apps")
+            // The main shortcut always closes an open panel, whatever it is showing.
+            if panel.isVisible { panel.dismiss() } else { toggle(appsMode, named: "apps") }
         }
         if hotKey == nil { NSLog("raymarch: could not register hotkey \(config.hotkey)") }
         colorHotKey = nil
