@@ -116,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let used = { [unowned self] in recordLaunch(key(hit)) }
                 switch hit {
                 case .app(let entry):
-                    return PanelItem(title: entry.name, iconPath: entry.path, kind: .application) {
+                    return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
+                                     shortcut: config.appShortcuts[entry.name.lowercased()]) {
                         used()
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())

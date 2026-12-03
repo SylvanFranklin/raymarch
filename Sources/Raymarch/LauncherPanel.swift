@@ -24,6 +24,8 @@ private final class ResultRow: FlippedView {
     let label = NSTextField(labelWithString: "")
     /// Right-aligned kind, e.g. "Application" or "Command".
     let kind = NSTextField(labelWithString: "")
+    /// A shortcut that opens the item elsewhere, left of the kind.
+    let shortcut = NSTextField(labelWithString: "")
 }
 
 /// What sort of thing a result is, shown on the right of its row.
@@ -50,6 +52,8 @@ struct PanelItem {
     var image: NSImage? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
+    /// Shown just left of the kind, e.g. an AeroSpace binding for an app.
+    var shortcut: String? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
     var keepsOpen = false
     let action: () -> Void
@@ -137,10 +141,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
             row.kind.textColor = NSColor(a.dimmed)
             row.kind.alignment = .right
+            row.shortcut.font = row.kind.font
+            row.shortcut.textColor = NSColor(a.foreground)
+            row.shortcut.alignment = .right
             row.icon.imageScaling = .scaleProportionallyUpOrDown
             row.addSubview(row.icon)
             row.addSubview(row.label)
             row.addSubview(row.kind)
+            row.addSubview(row.shortcut)
             root.addSubview(row)
             return row
         }
@@ -171,8 +179,15 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let kindW = ceil(kindSize.width)
             row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
                                     width: kindW, height: ceil(kindSize.height))
+            let rightEdge = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad * 2
+            let shortcutSize = row.shortcut.isHidden ? .zero : row.shortcut.intrinsicContentSize
+            let shortcutW = ceil(shortcutSize.width)
+            row.shortcut.frame = NSRect(x: rightEdge - shortcutW, y: (a.rowHeight - ceil(shortcutSize.height)) / 2,
+                                        width: shortcutW, height: ceil(shortcutSize.height))
             let labelH = ceil(row.label.intrinsicContentSize.height)
-            let labelRight = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad
+            let labelRight = row.shortcut.isHidden
+                ? (row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad)
+                : row.shortcut.frame.minX - pad
             row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
                                      width: max(0, labelRight - labelX), height: labelH)
         }
@@ -194,6 +209,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.label.stringValue = item.title
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
+            row.shortcut.stringValue = item.shortcut ?? ""
+            row.shortcut.isHidden = item.shortcut == nil
             if !a.showIcons {
                 row.icon.image = nil
             } else if let path = item.iconPath {

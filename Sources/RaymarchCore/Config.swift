@@ -98,6 +98,8 @@ public struct Config {
     public var dictionary: Dictionary
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
+    /// Shortcuts that open apps elsewhere (e.g. AeroSpace), shown beside them; keyed by lowercased app name.
+    public var appShortcuts: [String: String]
 
     /// The default config; it is also written out verbatim on first run, so it doubles as documentation.
     public static let defaultTOML = """
@@ -191,6 +193,11 @@ public struct Config {
     # pick_color = "eyedropper"
     # color_history = "paintpalette"
     # define_word = "book"
+
+    # Shortcuts that open apps outside Raymarch (AeroSpace, skhd, Karabiner…), shown next to the app
+    # so you learn them. Keys are app names as listed in the launcher; values are any text.
+    [apps.shortcuts]
+    # Safari = "⌥ W"
 
     """
 
@@ -286,11 +293,16 @@ public struct Config {
             thesaurus: try get("dictionary", "thesaurus", \.string),
             placeholder: try get("dictionary", "placeholder", \.string)
         )
-        commandSymbols = try get("commands", "symbols") { v -> [String: String]? in
-            guard let t = v.table else { return nil }
-            let strs = t.compactMapValues(\.string)
-            return strs.count == t.count ? strs : nil
+        func stringTable(_ section: String, _ key: String) throws -> [String: String] {
+            try get(section, key) { v -> [String: String]? in
+                guard let t = v.table else { return nil }
+                let strs = t.compactMapValues(\.string)
+                return strs.count == t.count ? strs : nil
+            }
         }
+        commandSymbols = try stringTable("commands", "symbols")
+        appShortcuts = Swift.Dictionary(try stringTable("apps", "shortcuts").map { ($0.key.lowercased(), $0.value) },
+                                        uniquingKeysWith: { a, _ in a })
     }
 }
 

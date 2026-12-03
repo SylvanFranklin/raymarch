@@ -218,3 +218,12 @@ import Testing
         #expect(one == [Sense(partOfSpeech: "noun", text: "chance, happy chance, fluke")])
     }
 }
+
+@Suite struct AppShortcutTests {
+    @Test func parsesCaseInsensitively() throws {
+        #expect(Config.standard.appShortcuts.isEmpty)
+        let c = try Config.parse("[apps.shortcuts]\nHelium = \"⌥ W\"\n\"DaVinci Resolve\" = \"hyper V\"")
+        #expect(c.appShortcuts == ["helium": "⌥ W", "davinci resolve": "hyper V"])
+        #expect(throws: (any Error).self) { try Config.parse("[apps.shortcuts]\nHelium = 1") }
+    }
+}
