@@ -1,0 +1,211 @@
+import AppKit
+import RaymarchCore
+
+private class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private extension NSColor {
+    convenience init(_ c: RGBA) { self.init(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
+}
+
+private extension Modifiers {
+    init(_ flags: NSEvent.ModifierFlags) {
+        self = []
+        if flags.contains(.command) { insert(.command) }
+        if flags.contains(.option) { insert(.option) }
+        if flags.contains(.control) { insert(.control) }
+        if flags.contains(.shift) { insert(.shift) }
+    }
+}
+
+private final class ResultRow: FlippedView {
+    let icon = NSImageView()
+    let label = NSTextField(labelWithString: "")
+}
+
+final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
+    var search: (String) -> [AppEntry] = { _ in [] }
+    var onLaunch: (AppEntry) -> Void = { _ in }
+
+    private var config: Config
+    private let field = NSTextField()
+    private var rows: [ResultRow] = []
+    private var results: [AppEntry] = []
+    private var selected = 0
+    private var keyMonitor: Any?
+    private var iconCache: [String: NSImage] = [:]
+
+    init(config: Config) {
+        self.config = config
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .floating
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        delegate = self
+        field.delegate = self
+        apply(config: config)
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    // MARK: Building
+
+    func apply(config: Config) {
+        self.config = config
+        let a = config.appearance
+        let font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
+            : NSFont(name: a.font, size: a.fontSize) ?? NSFont.systemFont(ofSize: a.fontSize)
+
+        let root = FlippedView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(a.background).cgColor
+        root.layer?.cornerRadius = a.cornerRadius
+        root.layer?.masksToBounds = true
+
+        field.removeFromSuperview()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.textColor = NSColor(a.foreground)
+        field.cell?.usesSingleLineMode = true
+        field.cell?.lineBreakMode = .byTruncatingTail
+        field.placeholderAttributedString = NSAttributedString(
+            string: a.placeholder, attributes: [.foregroundColor: NSColor(a.dimmed), .font: font])
+        root.addSubview(field)
+
+        rows = (0..<config.search.maxResults).map { _ in
+            let row = ResultRow()
+            row.wantsLayer = true
+            row.layer?.cornerRadius = min(8, a.cornerRadius)
+            row.label.font = font
+            row.label.textColor = NSColor(a.foreground)
+            row.label.lineBreakMode = .byTruncatingTail
+            row.icon.imageScaling = .scaleProportionallyUpOrDown
+            row.icon.isHidden = !a.showIcons
+            row.addSubview(row.icon)
+            row.addSubview(row.label)
+            root.addSubview(row)
+            return row
+        }
+        contentView = root
+        refresh()
+    }
+
+    private func layoutContents() {
+        let a = config.appearance
+        let pad = a.padding
+        let fieldHeight = ceil(field.intrinsicContentSize.height)
+        let headerHeight = max(a.rowHeight, fieldHeight) + pad * 2
+        var height = headerHeight
+
+        field.frame = NSRect(x: pad * 1.5, y: (headerHeight - fieldHeight) / 2,
+                             width: a.width - pad * 3, height: fieldHeight)
+
+        for (i, row) in rows.enumerated() {
+            row.isHidden = i >= results.count
+            guard i < results.count else { continue }
+            row.frame = NSRect(x: pad, y: headerHeight + Double(i) * a.rowHeight,
+                               width: a.width - pad * 2, height: a.rowHeight)
+            let iconSize = a.rowHeight * 0.75
+            row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
+            let labelX = a.showIcons ? pad + iconSize : pad / 2
+            let labelH = ceil(row.label.intrinsicContentSize.height)
+            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
+                                     width: row.frame.width - labelX - pad / 2, height: labelH)
+        }
+        if !results.isEmpty { height += Double(results.count) * a.rowHeight + pad }
+
+        // Keep the top edge fixed while the panel grows and shrinks.
+        let top = frame.maxY
+        setFrame(NSRect(x: frame.minX, y: top - height, width: a.width, height: height), display: true)
+    }
+
+    private func refresh() {
+        let a = config.appearance
+        for (i, row) in rows.enumerated() where i < results.count {
+            let entry = results[i]
+            row.label.stringValue = entry.name
+            if a.showIcons { row.icon.image = icon(for: entry.path) }
+            row.layer?.backgroundColor = i == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+        }
+        layoutContents()
+    }
+
+    private func icon(for path: String) -> NSImage {
+        if let cached = iconCache[path] { return cached }
+        let img = NSWorkspace.shared.icon(forFile: path)
+        iconCache[path] = img
+        return img
+    }
+
+    // MARK: Showing
+
+    func present() {
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        field.stringValue = ""
+        results = []
+        selected = 0
+        if let vf = screen?.visibleFrame {
+            let top = vf.maxY - vf.height * 0.22
+            setFrame(NSRect(x: vf.midX - config.appearance.width / 2, y: top - 1,
+                            width: config.appearance.width, height: 1), display: false)
+        }
+        refresh()
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(field)
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                guard let self else { return e }
+                return self.handle(e)
+            }
+        }
+    }
+
+    func dismiss() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        orderOut(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) { dismiss() }
+
+    // MARK: Input
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        guard isKeyWindow else { return event }
+        let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
+        let k = config.keybinds
+        if k.next.contains(combo) { move(1) }
+        else if k.previous.contains(combo) { move(-1) }
+        else if k.launch.contains(combo) { launchSelected() }
+        else if k.close.contains(combo) { dismiss() }
+        else { return event }
+        return nil
+    }
+
+    private func move(_ delta: Int) {
+        guard !results.isEmpty else { return }
+        selected = (selected + delta + results.count) % results.count
+        refresh()
+    }
+
+    private func launchSelected() {
+        guard selected < results.count else { return }
+        let entry = results[selected]
+        dismiss()
+        onLaunch(entry)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        results = search(field.stringValue)
+        selected = 0
+        refresh()
+    }
+}

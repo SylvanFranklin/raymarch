@@ -1,0 +1,72 @@
+import Testing
+@testable import RaymarchCore
+
+@Suite struct TOMLTests {
+    @Test func parsesTablesArraysAndScalars() throws {
+        let doc = try TOMLParser.parse("""
+        # comment
+        name = "ray\\tmarch" # trailing
+        [a.b]
+        n = 1_000
+        f = 1.5
+        on = true
+        list = [
+          "x", 'y', # comment inside
+        ]
+        inline = { k = 2 }
+        """)
+        #expect(doc["name"] == .string("ray\tmarch"))
+        let b = TOMLValue.table(doc)["a"]?["b"]
+        #expect(b?["n"] == .int(1000))
+        #expect(b?["f"] == .double(1.5))
+        #expect(b?["on"] == .bool(true))
+        #expect(b?["list"] == .array([.string("x"), .string("y")]))
+        #expect(b?["inline"]?["k"] == .int(2))
+    }
+
+    @Test func rejectsDuplicatesAndGarbage() {
+        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1\na = 2") }
+        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1 2") }
+        #expect(throws: (any Error).self) { try TOMLParser.parse("a = \"open") }
+    }
+}
+
+@Suite struct ConfigTests {
+    @Test func defaultsParse() throws {
+        let c = Config.standard
+        #expect(try c.hotkey == KeyCombo(parsing: "option+space"))
+        #expect(c.search.maxResults == 8)
+    }
+
+    @Test func userValuesOverrideDefaults() throws {
+        let c = try Config.parse("""
+        hotkey = "cmd+shift+k"
+        [appearance]
+        width = 800
+        background = "#000000"
+        """)
+        #expect(c.hotkey.modifiers == [.command, .shift])
+        #expect(c.appearance.width == 800)
+        #expect(c.appearance.background.a == 1)
+        #expect(c.appearance.fontSize == 18) // untouched default
+    }
+
+    @Test func badValuesThrow() {
+        #expect(throws: (any Error).self) { try Config.parse("hotkey = \"hyper+x\"") }
+        #expect(throws: (any Error).self) { try Config.parse("[appearance]\nwidth = \"wide\"") }
+        #expect(throws: (any Error).self) { try Config.parse("[appearance]\nbackground = \"red\"") }
+    }
+}
+
+@Suite struct SearchTests {
+    let apps = ["Safari", "System Settings", "Slack", "Activity Monitor", "Terminal"]
+        .map { AppEntry(name: $0, path: "/Applications/\($0).app") }
+
+    @Test func ranking() {
+        #expect(AppIndex.search("s", in: apps, limit: 3).map(\.name) == ["Slack", "Safari", "System Settings"])
+        #expect(AppIndex.search("set", in: apps, limit: 1).first?.name == "System Settings")
+        #expect(AppIndex.search("actmon", in: apps, limit: 1).first?.name == "Activity Monitor")
+        #expect(AppIndex.search("zzz", in: apps, limit: 5).isEmpty)
+        #expect(AppIndex.search("", in: apps, limit: 5).isEmpty)
+    }
+}
