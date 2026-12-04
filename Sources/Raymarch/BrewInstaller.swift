@@ -1,0 +1,100 @@
+import Foundation
+import RaymarchCore
+
+/// Runs `brew install` in the background and keeps a short status per install for the launcher.
+@MainActor
+final class BrewInstaller {
+    enum State: Equatable {
+        case running(String)
+        case done(String)
+        case failed(String)
+    }
+
+    private(set) var jobs: [String: State] = [:]
+    /// Called on the main thread whenever a status changes.
+    var onChange: () -> Void = {}
+
+    private var pending: [String: String] = [:]
+    private var lastError: [String: String] = [:]
+
+    private static var brewPath: String? {
+        ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    static func key(_ args: [String]) -> String { args.joined(separator: " ") }
+
+    func state(for args: [String]) -> State? { jobs[Self.key(args)] }
+
+    func install(_ args: [String]) {
+        let key = Self.key(args)
+        if case .running = jobs[key] { return }
+        guard let brew = Self.brewPath else { update(key, .failed("Homebrew not found")); return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: brew)
+        process.arguments = ["install"] + args
+        var env = ProcessInfo.processInfo.environment
+        env["NONINTERACTIVE"] = "1"
+        env["HOMEBREW_NO_ENV_HINTS"] = "1"
+        env["HOMEBREW_NO_COLOR"] = "1"
+        process.environment = env
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        process.standardInput = FileHandle.nullDevice
+        let reader = pipe.fileHandleForReading
+        reader.readabilityHandler = { handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.consume(data, for: key) } }
+        }
+        process.terminationHandler = { p in
+            reader.readabilityHandler = nil
+            let rest = reader.readDataToEndOfFile()
+            let code = p.terminationStatus
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.consume(rest, for: key)
+                    self.finish(key, code: code, args: args)
+                }
+            }
+        }
+        pending[key] = ""
+        lastError[key] = nil
+        update(key, .running("Starting…"))
+        do { try process.run() } catch { update(key, .failed("Couldn't run brew: \(error.localizedDescription)")) }
+    }
+
+    private func consume(_ data: Data, for key: String) {
+        guard !data.isEmpty else { return }
+        var text = (pending[key] ?? "") + String(decoding: data, as: UTF8.self)
+        var lines = text.components(separatedBy: CharacterSet(charactersIn: "\r\n"))
+        text = lines.removeLast()
+        pending[key] = text
+        var latest: String?
+        for line in lines {
+            if Brew.isError(line), let s = Brew.status(forLine: line) { lastError[key] = s }
+            if let s = Brew.status(forLine: line) { latest = s }
+        }
+        if let latest, case .running = jobs[key] { update(key, .running(latest)) }
+    }
+
+    private func finish(_ key: String, code: Int32, args: [String]) {
+        if let tail = pending[key], let s = Brew.status(forLine: tail) {
+            if Brew.isError(tail) { lastError[key] = s }
+            if case .running = jobs[key] { jobs[key] = .running(s) }
+        }
+        pending[key] = nil
+        let last: String? = if case .running(let s) = jobs[key] { s } else { nil }
+        if code == 0 {
+            let installed = last.map { $0.hasPrefix("Installed") || $0.contains("already installed") } ?? false
+            update(key, .done(installed ? last! : "Installed \(key)"))
+        } else {
+            update(key, .failed(lastError[key] ?? "brew exited with status \(code)"))
+        }
+    }
+
+    private func update(_ key: String, _ state: State) {
+        jobs[key] = state
+        onChange()
+    }
+}

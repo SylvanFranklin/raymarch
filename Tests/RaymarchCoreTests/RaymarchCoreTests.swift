@@ -330,6 +330,24 @@ import Testing
     }
 }
 
+@Suite struct BrewTests {
+    @Test func installArgsFromQuery() {
+        #expect(Brew.installArgs(fromQuery: "brew install wget") == ["wget"])
+        #expect(Brew.installArgs(fromQuery: "Brew  Install --cask firefox ") == ["--cask", "firefox"])
+        #expect(Brew.installArgs(fromQuery: "brew install ") == nil)
+        #expect(Brew.installArgs(fromQuery: "brew uninstall wget") == nil)
+    }
+
+    @Test func statusLines() {
+        #expect(Brew.status(forLine: "==> Downloading https://ghcr.io/v2/homebrew/core/wget/blobs/sha256:abc") == "Downloading wget")
+        #expect(Brew.status(forLine: "==> Pouring wget--1.24.5.arm64_sonoma.bottle.tar.gz") == "Pouring wget")
+        #expect(Brew.status(forLine: "🍺  /opt/homebrew/Cellar/wget/1.24.5: 92 files, 4.5MB") == "Installed wget 1.24.5 (92 files, 4.5MB)")
+        #expect(Brew.status(forLine: "Error: No available formula with the name \"nope\".") == "No available formula with the name \"nope\".")
+        #expect(Brew.isError("Error: x") && !Brew.isError("Warning: x"))
+        #expect(Brew.status(forLine: "  some progress  ") == nil)
+    }
+}
+
 @Suite struct HyperCapTests {
     @Test func allFourModifiersShowAsHyper() throws {
         #expect(try KeyCombo(parsing: "ctrl+alt+shift+cmd+f").symbols == ["Hyper", "F"])

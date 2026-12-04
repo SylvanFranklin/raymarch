@@ -26,6 +26,14 @@ private final class ResultRow: FlippedView {
     let kind = NSTextField(labelWithString: "")
     /// A shortcut that opens the item elsewhere, left of the kind.
     let shortcut = KeycapsView()
+    /// Shown in place of the icon while the item is busy, e.g. a brew install in progress.
+    let spinner: NSProgressIndicator = {
+        let s = NSProgressIndicator()
+        s.style = .spinning
+        s.controlSize = .small
+        s.isDisplayedWhenStopped = false
+        return s
+    }()
 }
 
 /// Keys drawn as small outlined caps, e.g. [⌥] [A].
@@ -137,6 +145,8 @@ struct PanelItem {
     var quit: ((AppControl) -> String)? = nil
     /// Whether quitting applies right now (the app is running).
     var isRunning: () -> Bool = { false }
+    /// Show a spinner instead of the icon.
+    var busy = false
     let action: () -> Void
 }
 
@@ -317,6 +327,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.addSubview(row.label)
             row.addSubview(row.kind)
             row.addSubview(row.shortcut)
+            let bg = a.background
+            row.spinner.appearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
+            row.addSubview(row.spinner)
             root.addSubview(row)
             return row
         }
@@ -499,7 +512,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 [unowned self] in startRecording(target, title: item.title)
             })
             if hotkeyFor(target) != nil {
-                entries.append(MenuEntry(title: "Remove Hotkey", keys: []) { [unowned self] in
+                entries.append(MenuEntry(title: "Remove Hotkey", keys: [], inFooter: false) { [unowned self] in
                     overlay = .none
                     showStatus(onRemoveHotkey(target))
                 })
@@ -539,11 +552,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Lays the panel out off screen without taking keyboard focus, for --snapshot: rendering it
     /// must never steal what the user is typing elsewhere.
-    func preview(_ mode: PanelMode, actions: Bool = false, record: Bool = false) {
+    func preview(_ mode: PanelMode, query: String = "", actions: Bool = false, record: Bool = false) {
         self.mode = mode
         setPlaceholder()
-        field.stringValue = ""
-        results = mode.search("")
+        field.stringValue = query
+        results = mode.search(query)
         selected = 0
         offset = 0
         overlay = .none
@@ -624,6 +637,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                                width: a.width - pad * 2, height: a.rowHeight)
             let iconSize = Self.iconPoints(config)
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
+            row.spinner.frame = row.icon.frame.insetBy(dx: iconSize * 0.15, dy: iconSize * 0.15)
             let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
             let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
             let kindW = row.kind.isHidden ? 0 : kindColumn
@@ -675,7 +689,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             } else {
                 row.icon.image = item.symbol.map(symbolImage(_:))
             }
-            row.icon.isHidden = row.icon.image == nil
+            row.icon.isHidden = row.icon.image == nil || item.busy
+            if item.busy { row.spinner.startAnimation(nil) } else { row.spinner.stopAnimation(nil) }
             row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
         layoutContents()
@@ -728,12 +743,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Showing
 
-    func present(_ mode: PanelMode) {
+    /// Shows the panel in `mode`, starting with `query` typed (and selected, so typing replaces it).
+    /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
+    func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
         self.mode = mode
         setPlaceholder()
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        field.stringValue = ""
-        results = mode.search("")
+        field.stringValue = query
+        results = mode.search(query)
         selected = 0
         offset = 0
         scrollRemainder = 0
@@ -754,6 +771,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(field)
+        if selectQuery { field.currentEditor()?.selectAll(nil) }
+        else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
         (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -944,6 +963,15 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if item.keepsOpen { item.action(); return }
         dismiss(restoreFocus: item.restoresFocus)
         item.action()
+    }
+
+    /// Re-runs the search for the current text in place, keeping the selection, e.g. when a status changes.
+    func updateResults() {
+        guard isVisible, overlay == .none else { return }
+        let keep = selected
+        results = mode.search(field.stringValue)
+        selected = min(keep, max(0, results.count - 1))
+        refresh()
     }
 
     /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.

@@ -236,6 +236,7 @@ public struct Config {
     pick_color = "eyedropper"
     color_history = "paintpalette"
     define_word = "book"
+    brew_install = "shippingbox"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.

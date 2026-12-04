@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let reminders = ReminderWatcher()
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
+    private let brew = BrewInstaller()
     private var colorHotKey: HotKey?
     private var dictionaryHotKey: HotKey?
     private let dictionary = Dictionary()
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var itemHotKeys: [HotKey] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        brew.onChange = { [unowned self] in panel.updateResults() }
         reloadConfig()
         do { usage = try UsageStats.load(from: UsageStats.storeURL) }
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
@@ -58,7 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func snapshot(to path: String) {
         Task { @MainActor in
             while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
-            panel.preview(startMode, actions: CommandLine.arguments.contains("--actions"),
+            let args = CommandLine.arguments
+            let query = args.firstIndex(of: "--query").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? ""
+            panel.preview(startMode, query: query, actions: CommandLine.arguments.contains("--actions"),
                           record: CommandLine.arguments.contains("--record"))
             try? await Task.sleep(for: .milliseconds(300))
             if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
@@ -94,9 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(colorMode, named: "colors")
             },
             Command(id: "define_word", title: "Define Word") { [unowned self] in
-                toggle(dictionaryMode, named: "dictionary")
+                toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
+            // Opens the launcher on "brew install "; the install entry then appears as you type a name.
+            Command(id: "brew_install", title: "Brew Install", keepsOpen: true) { [unowned self] in
+                if reloadConfig() { applyConfig() }
+                panel.present(appsMode, query: "brew install ", selectQuery: false)
+            },
         ]
         if config.clipboard.enabled {
             list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
@@ -133,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = q.trimmingCharacters(in: .whitespaces).isEmpty
                 ? (config.search.expanded ? (ranked ? usage.sorted(all, at: now, key: key) : all) : [])
                 : Fuzzy.rank(q, all, limit: .max, name: name) { ranked ? usage.boost(key($0), at: now) : 0 }
-            return found.map { hit in
+            var items = found.map { hit -> PanelItem in
                 let used = { [unowned self] in recordLaunch(key(hit)) }
                 switch hit {
                 case .app(let entry):
@@ -152,6 +161,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { used(); c.run() }
                 }
             }
+            if let args = Brew.installArgs(fromQuery: q) { items.insert(brewItem(args), at: 0) }
+            return items
+        }
+    }
+
+    /// The entry for a typed `brew install …`: runs the install in place and shows its progress.
+    private func brewItem(_ args: [String]) -> PanelItem {
+        let name = args.joined(separator: " ")
+        let install = { [unowned self] in brew.install(args) }
+        switch brew.state(for: args) {
+        case nil:
+            return PanelItem(title: "Install \(name)", iconPath: nil,
+                             symbol: config.commandSymbols["brew_install"] ?? "shippingbox",
+                             kind: ItemKind(label: "Homebrew"), keepsOpen: true, action: install)
+        case .running(let status):
+            return PanelItem(title: "Installing \(name)", iconPath: nil, kind: ItemKind(label: status),
+                             keepsOpen: true, busy: true) {}
+        case .done(let status):
+            return PanelItem(title: "Installed \(name)", iconPath: nil, symbol: "checkmark.circle",
+                             kind: ItemKind(label: status), keepsOpen: true, action: install)
+        case .failed(let status):
+            return PanelItem(title: "Couldn't install \(name)", iconPath: nil, symbol: "xmark.octagon",
+                             kind: ItemKind(label: status), keepsOpen: true, action: install)
         }
     }
 
@@ -280,11 +312,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String) {
+    private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String, query: @autoclosure () -> String = "") {
         if panel.isVisible && panel.mode.name == name { panel.dismiss(); return }
         if reloadConfig() { applyConfig() }
         if name == "apps" { rescan() }
-        panel.present(mode())
+        panel.present(mode(), query: query())
     }
 
     /// Reloads the config if the file changed; returns whether it did.
@@ -412,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let combo = config.dictionary.hotkey {
             dictionaryHotKey = HotKey(combo: combo) { [weak self] in
                 guard let self else { return }
-                toggle(dictionaryMode, named: "dictionary")
+                toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             }
             if dictionaryHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
         }
