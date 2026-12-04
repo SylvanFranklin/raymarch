@@ -926,6 +926,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.zoomIn.contains(combo) { setZoom(1) }
         else if k.zoomOut.contains(combo) { setZoom(-1) }
         else if k.zoomReset.contains(combo) { setZoom(0) }
+        else if k.scrollUp.contains(combo) { scrollThird(-1) }
+        else if k.scrollDown.contains(combo) { scrollThird(1) }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }
@@ -937,6 +939,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func move(_ delta: Int) {
         guard !results.isEmpty else { return }
         selected = (selected + delta + results.count) % results.count
+        if selected < offset { offset = selected }
+        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        refresh()
+    }
+
+    /// Moves the list and the selection together by a third of the rows on screen, like vim's ctrl-u and
+    /// ctrl-d; stops at the first and last entries instead of wrapping.
+    private func scrollThird(_ direction: Int) {
+        guard !results.isEmpty else { return }
+        let step = max(1, rows.count / 3) * direction
+        offset = min(max(0, results.count - rows.count), max(0, offset + step))
+        selected = min(results.count - 1, max(0, selected + step))
         if selected < offset { offset = selected }
         if selected >= offset + rows.count { offset = selected - rows.count + 1 }
         refresh()

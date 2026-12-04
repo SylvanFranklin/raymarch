@@ -78,6 +78,9 @@ public struct Config {
         public var zoomIn: [KeyCombo]
         public var zoomOut: [KeyCombo]
         public var zoomReset: [KeyCombo]
+        /// Move the list and the selection up or down by a third of the rows on screen.
+        public var scrollUp: [KeyCombo]
+        public var scrollDown: [KeyCombo]
     }
 
     public struct Dictionary {
@@ -190,6 +193,8 @@ public struct Config {
     zoom_in = ["cmd+=", "cmd+shift+="]  # bigger text and rows; fewer rows fit
     zoom_out = ["cmd+-"]                # smaller text and rows; more rows fit
     zoom_reset = ["cmd+0"]              # back to the sizes under [appearance]
+    scroll_up = ["ctrl+u"]              # up a third of the rows on screen
+    scroll_down = ["ctrl+d"]            # down a third of the rows on screen
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -341,7 +346,9 @@ public struct Config {
             restart: try combos("restart"),
             zoomIn: try combos("zoom_in"),
             zoomOut: try combos("zoom_out"),
-            zoomReset: try combos("zoom_reset")
+            zoomReset: try combos("zoom_reset"),
+            scrollUp: try combos("scroll_up"),
+            scrollDown: try combos("scroll_down")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).mapValues(KeyCombo.init(parsing:))
