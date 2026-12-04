@@ -4,7 +4,6 @@ Raycast lite, declerative toml config, no electron, no accounts
 no AI features, fully customizable UI. 
 
 ![Apps and commands](docs/screenshots/apps.png)
-![Calculator](docs/screenshots/calculator.png)
 
 Medians from `make bench` on an Apple silicon Mac with 111 apps 
 
