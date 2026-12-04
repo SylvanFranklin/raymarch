@@ -285,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
         KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
+        RexExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)

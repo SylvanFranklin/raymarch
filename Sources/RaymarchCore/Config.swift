@@ -230,6 +230,7 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "rex:agents" = "sparkles"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "screenshot:screen" = "display"
@@ -275,6 +276,15 @@ public struct Config {
     exclude = ["Library", "node_modules"] # folders skipped wherever they are; hidden ones always are
     max_results = 8
     min_length = 2                       # characters typed before files are searched
+
+    # Rex: rex:agents lists the coding agents running in Rex's terminals, blocked ones first, and keeps
+    # the list current while open; Enter shows the agent in Rex. Agents that report their status to Rex
+    # are always found; ones that don't are found by the program names under agents.
+    [extensions.rex]
+    enabled = false
+    agents = ["claude", "codex", "gemini", "opencode", "aider", "amp", "cursor-agent", "goose", "crush"]
+    cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
+    refresh = 2          # seconds between updates while the list is open
 
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
