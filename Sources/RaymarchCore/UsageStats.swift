@@ -2,8 +2,8 @@ import Foundation
 
 /// How often and how recently each result was launched, as an exponentially decaying score:
 /// every launch adds 1 and the total halves every `halfLife`, so frequent and recent both count.
-public struct UsageStats: Codable, Equatable {
-    public struct Record: Codable, Equatable {
+public struct UsageStats: Codable, Equatable, Sendable {
+    public struct Record: Codable, Equatable, Sendable {
         public var score: Double
         public var last: Date
     }

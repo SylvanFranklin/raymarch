@@ -192,6 +192,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Trackpad scroll distance not yet turned into whole rows.
     private var scrollRemainder: CGFloat = 0
     private var symbolCache: [String: NSImage] = [:]
+    /// Text metrics measured once per build rather than on every keystroke: the search field's and a
+    /// row label's height, and each kind label's size.
+    private var fieldHeight: CGFloat = 0
+    private var rowLabelHeight: CGFloat = 0
+    private var kindSizes: [String: NSSize] = [:]
+    /// What the footer hints were last laid out for; while it holds, their views are reused.
+    private var footerHintsKey: String?
+    private var footerHintsRight: CGFloat = 0
 
     /// Hotkey plumbing, provided by the app delegate. Setting and removing return a message for the footer.
     var onSetHotkey: (HotkeyTarget, KeyCombo) -> String = { _, _ in "" }
@@ -283,6 +291,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func build(_ config: Config) {
         self.config = config
         symbolCache = [:]
+        kindSizes = [:]
         let a = config.appearance
         font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
             : NSFont(name: a.font, size: a.fontSize) ?? NSFont.systemFont(ofSize: a.fontSize)
@@ -310,6 +319,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
+        fieldHeight = ceil(field.intrinsicContentSize.height)
+        rowLabelHeight = Self.lineHeight(font)
         setPlaceholder()
         root.addSubview(field)
 
@@ -344,6 +355,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 
+    /// Height of one line of text in `font`, as a label lays it out.
+    private static func lineHeight(_ font: NSFont) -> CGFloat {
+        let probe = NSTextField(labelWithString: "Ag")
+        probe.font = font
+        return ceil(probe.intrinsicContentSize.height)
+    }
+
+    private func kindSize(_ row: ResultRow) -> NSSize {
+        let text = row.kind.stringValue
+        if let s = kindSizes[text] { return s }
+        let s = row.kind.intrinsicContentSize
+        kindSizes[text] = s
+        return s
+    }
+
     private func smallFont(_ scale: CGFloat) -> NSFont {
         NSFont(descriptor: font.fontDescriptor, size: config.appearance.fontSize * scale) ?? font
     }
@@ -351,6 +377,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func buildFooter(in root: NSView, font: NSFont) {
         let a = config.appearance
         footer.subviews.forEach { $0.removeFromSuperview() }
+        footerHints = []
+        footerHintsKey = nil
         footerLine.wantsLayer = true
         footerLine.layer?.backgroundColor = NSColor(a.border).cgColor
         status.font = smallFont(0.8)
@@ -395,13 +423,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Space above and below the search field; the footer uses the same around its contents.
     private var headerInset: CGFloat {
-        ((headerHeight - ceil(field.intrinsicContentSize.height)) / 2).rounded()
+        ((headerHeight - fieldHeight) / 2).rounded()
     }
 
     /// The search field's band: at least a row tall, with a padding's worth of room above and below.
     private var headerHeight: CGFloat {
         let a = config.appearance
-        return max(a.rowHeight, ceil(field.intrinsicContentSize.height)) + a.padding * 2
+        return max(a.rowHeight, fieldHeight) + a.padding * 2
     }
 
     private var footerHeight: CGFloat {
@@ -423,15 +451,25 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                                     width: ceil(label.width), height: ceil(label.height))
         // Menu commands, laid out right to left before "Actions" in menu order, while they fit. A status
         // message keeps the room it needs (up to half the footer); it truncates past that.
-        footerHints.forEach { $0.label.removeFromSuperview(); $0.keys.removeFromSuperview() }
-        footerHints = []
         let statusWidth = status.stringValue.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
         let leftLimit = pad * 1.5 + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
         let entries = overlay == .none ? menuEntries : []
+        let available = actionsLabel.frame.minX - pad * 2 - leftLimit
+        // Moving the selection mostly leaves the same hints in the same room: keep their views, take the new actions.
+        let shownEntries = entries.filter(\.inFooter)
+        let key = "\(fh) \(available) " + shownEntries.map { $0.title + "\u{1}" + $0.keys.joined() }.joined(separator: "\u{2}")
+        if key == footerHintsKey {
+            for i in footerHints.indices { footerHints[i].run = shownEntries[i].run }
+            let sh = ceil(status.intrinsicContentSize.height)
+            status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
+                                  width: max(0, footerHintsRight - pad * 1.5), height: sh)
+            return
+        }
+        footerHints.forEach { $0.label.removeFromSuperview(); $0.keys.removeFromSuperview() }
+        footerHints = []
         var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
         var used: CGFloat = 0
-        let available = actionsLabel.frame.minX - pad * 2 - leftLimit
-        for entry in entries where entry.inFooter {
+        for entry in shownEntries {
             let label = NSTextField(labelWithString: entry.title)
             label.font = actionsLabel.font
             label.textColor = NSColor(a.foreground)
@@ -460,6 +498,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             footerHints.insert((label, caps, run), at: 0)
             right = x - pad * 2
         }
+        footerHintsKey = key
+        footerHintsRight = right
         let sh = ceil(status.intrinsicContentSize.height)
         status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
                               width: max(0, right - pad * 1.5), height: sh)
@@ -623,7 +663,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func layoutContents() {
         let a = config.appearance
         let pad = a.padding
-        let fieldHeight = ceil(field.intrinsicContentSize.height)
         let headerHeight = self.headerHeight
         var height = headerHeight
 
@@ -634,7 +673,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let shown = visibleCount
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
         let kindColumn = rows.prefix(shown).filter { !$0.kind.isHidden && !$0.kindStandalone }
-            .map { ceil($0.kind.intrinsicContentSize.width) }.max() ?? 0
+            .map { ceil(kindSize($0).width) }.max() ?? 0
         for (i, row) in rows.enumerated() {
             row.isHidden = i >= shown
             guard i < shown else { continue }
@@ -645,7 +684,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.spinner.frame = row.icon.frame.insetBy(dx: iconSize * 0.15, dy: iconSize * 0.15)
             // A spinner stands in for the icon, so it keeps the icon's room.
             let labelX = row.icon.isHidden && row.spinner.isHidden ? pad / 2 : pad + iconSize
-            let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
+            let kindSize = row.kind.isHidden ? .zero : kindSize(row)
             let kindW = row.kind.isHidden ? 0
                 : row.kindStandalone ? min(ceil(kindSize.width), (row.frame.width * 0.55).rounded()) : kindColumn
             row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
@@ -655,7 +694,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let shortcutW = ceil(shortcutSize.width)
             row.shortcut.frame = NSRect(x: rightEdge - shortcutW, y: (a.rowHeight - ceil(shortcutSize.height)) / 2,
                                         width: shortcutW, height: ceil(shortcutSize.height))
-            let labelH = ceil(row.label.intrinsicContentSize.height)
+            let labelH = rowLabelHeight
             let labelRight = row.shortcut.isHidden
                 ? (row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad)
                 : row.shortcut.frame.minX - pad
@@ -670,8 +709,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
         // Keep the top edge fixed while the panel grows and shrinks.
         let top = frame.maxY
-        setFrame(NSRect(x: frame.minX, y: top - height, width: a.width, height: height), display: true)
-        invalidateShadow()
+        let target = NSRect(x: frame.minX, y: top - height, width: a.width, height: height)
+        if target != frame {
+            setFrame(target, display: true)
+            invalidateShadow()
+        }
     }
 
     private func refresh() {
@@ -679,24 +721,27 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         for (i, row) in rows.enumerated() where i < visibleCount {
             let index = offset + i
             let item = results[index]
-            row.label.stringValue = item.title
+            if row.label.stringValue != item.title { row.label.stringValue = item.title }
             // Running apps show their kind ("Application") in the accent color.
             let running = item.quit != nil && item.isRunning()
             row.kind.textColor = NSColor(running ? a.accent : a.dimmed)
-            row.kind.stringValue = item.kind?.label ?? ""
+            let kindText = item.kind?.label ?? ""
+            if row.kind.stringValue != kindText { row.kind.stringValue = kindText }
             row.kind.isHidden = item.kind == nil
             row.kindStandalone = item.kind?.standalone ?? false
-            row.shortcut.keys = item.shortcut ?? []
+            if row.shortcut.keys != item.shortcut ?? [] { row.shortcut.keys = item.shortcut ?? [] }
             row.shortcut.isHidden = item.shortcut?.isEmpty ?? true
+            let image: NSImage?
             if !a.showIcons {
-                row.icon.image = nil
+                image = nil
             } else if let path = item.iconPath {
-                row.icon.image = icon(for: path)
-            } else if let image = item.image {
-                row.icon.image = image
+                image = icon(for: path)
+            } else if let ready = item.image {
+                image = ready
             } else {
-                row.icon.image = item.symbol.map(symbolImage(_:))
+                image = item.symbol.map(symbolImage(_:))
             }
+            if row.icon.image !== image { row.icon.image = image }
             row.icon.isHidden = row.icon.image == nil || item.busy
             row.spinner.isHidden = !item.busy
             if item.busy { row.spinner.startAnimation(nil) } else { row.spinner.stopAnimation(nil) }
@@ -795,18 +840,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     var onVisibilityChange: (Bool) -> Void = { _ in }
 
     /// Redraws while open when apps launch or quit, keeping running-app colors and Quit actions current.
-    private var appObservers: [NSObjectProtocol] = []
-
     private func watchApps(_ on: Bool) {
-        let center = NSWorkspace.shared.notificationCenter
-        appObservers.forEach(center.removeObserver)
-        appObservers = []
-        guard on else { return }
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            appObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if self?.isVisible == true { self?.refresh() } }
-            })
-        }
+        RunningApps.shared.onChange = on ? { [weak self] in if self?.isVisible == true { self?.refresh() } } : {}
     }
 
     /// True while a hotkey is being recorded, when every key press belongs to the recorder.

@@ -3,7 +3,23 @@ import RaymarchCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var config = Config.standard
+    private var config = Config.standard {
+        didSet {
+            appHotkeyIndex = [String: KeyCombo](config.appHotkeys.map { ($0.key.lowercased(), $0.value) },
+                                        uniquingKeysWith: { first, _ in first })
+        }
+    }
+    /// [hotkeys.apps] keyed by lowercased app name, so each result row looks its hotkey up directly.
+    private var appHotkeyIndex: [String: KeyCombo] = [:]
+    /// The app index is rebuilt only when this is set: by FSEvents under the search paths, a changed
+    /// shortcut import file, or the index getting old. Opening the launcher otherwise does no scanning.
+    private var appsDirty = true
+    private var lastScan = Date.distantPast
+    private var appWatcher: DirectoryWatcher?
+    /// Modification dates of the shortcut import files as of the last scan.
+    private var importStamps: [Date?] = []
+    /// Usage stats and clipboard history are written here, off the main thread, in order.
+    static let ioQueue = DispatchQueue(label: "raymarch.io", qos: .utility)
     private var configURL: URL?
     private var configModified: Date?
     private var hotKey: HotKey?
@@ -25,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         brew.onChange = { [unowned self] in panel.updateResults() }
+        _ = RunningApps.shared // start tracking running apps before the first open
         reloadConfig()
         do { usage = try UsageStats.load(from: UsageStats.storeURL) }
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
@@ -45,7 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop(); brew.clearFinished() }
         }
-        LoginItem.sync(enabled: config.launchAtLogin)
+        // Talking to the login item service can take a while; it need not hold up the first open.
+        let launchAtLogin = config.launchAtLogin
+        DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) }
         clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
         registerHotKey()
@@ -154,10 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
                                      hotkeyTarget: .app(entry.name), restoresFocus: false,
                                      quit: { Self.control(entry, $0) },
-                                     isRunning: { !Self.running(entry).isEmpty }) {
-                        used()
+                                     isRunning: { RunningApps.shared.isRunning(entry.path) }) {
                         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
                                                            configuration: NSWorkspace.OpenConfiguration())
+                        used()
                     }
                 case .command(let c):
                     return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
@@ -262,17 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Running instances of an app, matched by bundle location.
-    private static func running(_ app: AppEntry) -> [NSRunningApplication] {
-        let path = URL(fileURLWithPath: app.path).resolvingSymlinksInPath().path
-        return NSWorkspace.shared.runningApplications.filter {
-            $0.bundleURL?.resolvingSymlinksInPath().path == path
-        }
-    }
-
     /// Asks the app to quit (it may still prompt to save), kills it, or quits and reopens it.
     private static func control(_ app: AppEntry, _ how: AppControl) -> String {
-        let instances = running(app)
+        let instances = RunningApps.shared.instances(of: app.path)
         guard !instances.isEmpty else { return "\(app.name) isn't running" }
         let force = how == .forceQuit
         let ok = instances.map { force ? $0.forceTerminate() : $0.terminate() }.allSatisfy { $0 }
@@ -302,8 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Counts a launch towards usage ranking and saves the stats.
     private func recordLaunch(_ key: String) {
         usage.record(key)
-        do { try usage.save(to: UsageStats.storeURL) }
-        catch { NSLog("raymarch: could not save usage stats: \(error)") }
+        let snapshot = usage
+        Self.ioQueue.async {
+            do { try snapshot.save(to: UsageStats.storeURL) }
+            catch { NSLog("raymarch: could not save usage stats: \(error)") }
+        }
     }
 
     /// Sends cmd+v to whichever app had focus; the panel never activates Raymarch, so that app is still frontmost.
@@ -326,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String, query: @autoclosure () -> String = "") {
         if panel.isVisible && panel.mode.name == name { panel.dismiss(); return }
         if reloadConfig() { applyConfig() }
-        if name == "apps" { rescan() }
+        if name == "apps" { rescanIfNeeded() }
         panel.present(mode(), query: query())
     }
 
@@ -352,7 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The hotkey set for an app (matched by name, ignoring case) or a command.
     private func hotkey(for target: HotkeyTarget) -> KeyCombo? {
         switch target {
-        case .app(let name): config.appHotkeys.first { $0.key.lowercased() == name.lowercased() }?.value
+        case .app(let name): appHotkeyIndex[name.lowercased()]
         case .command(let id): config.commandHotkeys[id]
         }
     }
@@ -476,7 +490,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .filter { !$0.modifiers.isEmpty && !own.contains($0) }
     }
 
+    /// Rescans only when something the index depends on may have changed.
+    private func rescanIfNeeded() {
+        if appsDirty || Date().timeIntervalSince(lastScan) > 600 || currentImportStamps() != importStamps { rescan() }
+    }
+
+    private func currentImportStamps() -> [Date?] {
+        config.shortcutImports.map {
+            try? FileManager.default.attributesOfItem(atPath: ($0 as NSString).expandingTildeInPath)[.modificationDate] as? Date
+        }
+    }
+
+    /// Watches the search paths, so adding, removing or moving an app marks the index for a rescan.
+    private func watchSearchPaths() {
+        let paths = config.search.paths.map { ($0 as NSString).expandingTildeInPath }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        guard appWatcher?.paths != paths else { return }
+        appWatcher = DirectoryWatcher(paths: paths) { [weak self] in
+            MainActor.assumeIsolated { self?.appsDirty = true }
+        }
+    }
+
     private func rescan() {
+        appsDirty = false
+        lastScan = Date()
+        importStamps = currentImportStamps()
+        watchSearchPaths()
         let search = config.search
         let imports = config.shortcutImports, manual = config.appShortcuts
         Task.detached(priority: .userInitiated) {

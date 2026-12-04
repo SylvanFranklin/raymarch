@@ -259,8 +259,11 @@ public struct Config {
     public static var standard: Config { try! parse("") }
 
     /// Parses user TOML layered over the defaults.
+    /// The defaults never change, so they are parsed once rather than on every load.
+    private static let parsedDefaults = Result { try TOMLParser.parse(defaultTOML) }
+
     public static func parse(_ text: String) throws -> Config {
-        let defaults = try TOMLParser.parse(defaultTOML)
+        let defaults = try parsedDefaults.get()
         let user: [String: TOMLValue]
         do { user = try TOMLParser.parse(text) } catch let e as TOMLError { throw ConfigError(e.description) }
         return try Config(TOMLValue.merge(defaults, user))

@@ -13,18 +13,29 @@ public enum AppIndex {
         var seen = Set<String>()
         var out: [AppEntry] = []
 
+        // The directory listing already carries each entry's type, so plain folders need no extra stat.
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
         func walk(_ dir: String, _ depth: Int) {
-            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { return }
-            for item in items where !item.hasPrefix(".") {
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir, isDirectory: true),
+                                                         includingPropertiesForKeys: keys,
+                                                         options: []) else { return }
+            for url in items {
+                let item = url.lastPathComponent
+                guard !item.hasPrefix(".") else { continue }
                 let path = (dir as NSString).appendingPathComponent(item)
+                let values = try? url.resourceValues(forKeys: Set(keys))
                 if item.hasSuffix(".app") {
-                    let real = (path as NSString).resolvingSymlinksInPath
+                    let real = values?.isSymbolicLink == true ? (path as NSString).resolvingSymlinksInPath : path
                     if seen.insert(real).inserted {
                         out.append(AppEntry(name: String(item.dropLast(4)), path: path))
                     }
                 } else if depth < maxDepth {
-                    var isDir: ObjCBool = false
-                    if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue { walk(path, depth + 1) }
+                    if values?.isSymbolicLink == true {
+                        var isDir: ObjCBool = false
+                        if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue { walk(path, depth + 1) }
+                    } else if values?.isDirectory == true {
+                        walk(path, depth + 1)
+                    }
                 }
             }
         }
@@ -43,12 +54,13 @@ public enum Fuzzy {
     /// `boost` adds to an item's match score, e.g. for launch frequency.
     public static func rank<T>(_ query: String, _ items: [T], limit: Int, name: (T) -> String,
                                boost: (T) -> Int = { _ in 0 }) -> [T] {
-        let q = query.trimmingCharacters(in: .whitespaces)
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
         var hits: [(item: T, score: Int, length: Int)] = []
+        hits.reserveCapacity(items.count)
         for item in items {
             let n = name(item)
-            if let s = score(q, n) { hits.append((item, s + boost(item), n.count)) }
+            if let s = score(lowercased: q, n.lowercased()) { hits.append((item, s + boost(item), n.utf8.count)) }
         }
         hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.length < $1.length }
         return hits.prefix(limit).map(\.item)
@@ -56,7 +68,11 @@ public enum Fuzzy {
 
     /// Higher is better; nil means no match. Prefix > word start > substring > subsequence.
     public static func score(_ query: String, _ candidate: String) -> Int? {
-        let q = query.lowercased(), c = candidate.lowercased()
+        score(lowercased: query.lowercased(), candidate.lowercased())
+    }
+
+    /// `score` for a query and candidate that are already lowercased, so a search lowercases its query once.
+    static func score(lowercased q: String, _ c: String) -> Int? {
         if q.isEmpty { return 0 }
         if c.hasPrefix(q) { return 3000 }
         if let r = c.range(of: q) {

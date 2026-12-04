@@ -1,19 +1,37 @@
 import Foundation
 
-public struct ClipEntry: Codable, Hashable {
+public struct ClipEntry: Codable, Hashable, Sendable {
     public let text: String
     public var date: Date
-    public init(text: String, date: Date) { self.text = text; self.date = date }
+    /// A single-line version of the text for display and matching; made once, not on every search.
+    public let preview: String
+    /// `preview` lowercased, for matching.
+    let matchText: String
 
-    /// A single-line version of the text for display and matching.
-    public var preview: String {
+    public init(text: String, date: Date) {
+        self.text = text
+        self.date = date
         let collapsed = text.prefix(1000).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return String(collapsed.prefix(300))
+        preview = String(collapsed.prefix(300))
+        matchText = preview.lowercased()
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, date }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(text: try c.decode(String.self, forKey: .text), date: try c.decode(Date.self, forKey: .date))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(text, forKey: .text)
+        try c.encode(date, forKey: .date)
     }
 }
 
 /// Copied text, newest first, without duplicates.
-public struct ClipboardHistory {
+public struct ClipboardHistory: Sendable {
     public private(set) var entries: [ClipEntry]
     public var limit: Int { didSet { trim() } }
 
@@ -45,8 +63,9 @@ public struct ClipboardHistory {
     public func search(_ query: String, limit: Int) -> [ClipEntry] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return Array(entries.prefix(limit)) }
+        let lower = q.lowercased()
         return entries.enumerated()
-            .compactMap { i, e in Fuzzy.score(q, e.preview).map { (e, $0, i) } }
+            .compactMap { i, e in Fuzzy.score(lowercased: lower, e.matchText).map { (e, $0, i) } }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.2 < $1.2 }
             .prefix(limit)
             .map(\.0)

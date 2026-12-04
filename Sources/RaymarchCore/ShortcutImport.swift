@@ -43,7 +43,8 @@ public enum ShortcutImport {
         for app in apps {
             let name = app.name.lowercased()
             if let text = manual[name] { out[app.path] = keys(fromText: text); continue }
-            if let keys = byName[name] ?? bundleID(app.path).flatMap({ byBundle[$0.lowercased()] }) {
+            // Reading a bundle's Info.plist is the slow part, so skip it when nothing is keyed by bundle ID.
+            if let keys = byName[name] ?? (byBundle.isEmpty ? nil : bundleID(app.path).flatMap({ byBundle[$0.lowercased()] })) {
                 out[app.path] = keys
             }
         }

@@ -37,6 +37,7 @@ final class ClipboardMonitor {
         guard timer == nil else { return }
         lastChange = NSPasteboard.general.changeCount
         let t = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { self.poll() } }
+        t.tolerance = 0.1 // lets the system batch the wakeups with others
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -66,7 +67,10 @@ final class ClipboardMonitor {
 
     private func save() {
         guard persist else { return }
-        do { try history.save(to: ClipboardHistory.storeURL) }
-        catch { NSLog("raymarch: could not save clipboard history: \(error)") }
+        let snapshot = history
+        AppDelegate.ioQueue.async {
+            do { try snapshot.save(to: ClipboardHistory.storeURL) }
+            catch { NSLog("raymarch: could not save clipboard history: \(error)") }
+        }
     }
 }
