@@ -6,6 +6,7 @@ import Testing
         let c = Config.standard
         #expect(c.extensions["calculator"]?.enabled == true)
         #expect(c.extensions["keepassxc"]?.enabled == false)
+        #expect(c.extensions["spotify"]?.enabled == false)
         #expect(try c.extensions["keepassxc"]?.int("clear_after") == 30)
         #expect(c.commandSymbols["keepassxc:search"] == "key")
     }

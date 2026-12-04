@@ -268,12 +268,12 @@ public struct Config {
     define_word = "book"
     brew_install = "shippingbox"
     brew_uninstall = "trash"
-    spotify_play_pause = "playpause"
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
     # Extension commands are named "<extension>:<command>", quoted as keys.
     "keepassxc:search" = "key"
+    "spotify:play_pause" = "playpause"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -292,6 +292,10 @@ public struct Config {
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
+
+    # Spotify: "Spotify Play/Pause" (spotify:play_pause). The first use asks for Automation permission.
+    [extensions.spotify]
+    enabled = false
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.

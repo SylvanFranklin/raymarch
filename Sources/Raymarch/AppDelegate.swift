@@ -283,7 +283,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
-            Command(id: "spotify_play_pause", title: "Spotify Play/Pause") { Spotify.playPause() },
             Command(id: "sleep", title: "Sleep") { Power.sleep() },
             Command(id: "restart", title: "Restart") { Power.restart() },
             Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
@@ -315,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback })
-        return [CalculatorExtension(host: host), KeePassXCExtension(host: host)]
+        return [CalculatorExtension(host: host), KeePassXCExtension(host: host), SpotifyExtension()]
     }()
     private var activeExtensions: [LauncherExtension] = []
 
