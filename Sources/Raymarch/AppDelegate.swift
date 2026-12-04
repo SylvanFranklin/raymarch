@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
     private let brew = BrewInstaller()
+    private let screenText = ScreenText()
     private var colorHotKey: HotKey?
     private var dictionaryHotKey: HotKey?
     private let dictionary = Dictionary()
@@ -113,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var commands: [Command] {
         var list = [
             Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
+            Command(id: "ocr_screenshot", title: "Copy Text from Screen") { [unowned self] in screenText.capture() },
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },

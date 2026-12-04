@@ -234,6 +234,7 @@ public struct Config {
     clipboard_history = "clipboard"
     reload_config = "arrow.clockwise"
     pick_color = "eyedropper"
+    ocr_screenshot = "text.viewfinder"
     color_history = "paintpalette"
     define_word = "book"
     brew_install = "shippingbox"
