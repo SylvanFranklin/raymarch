@@ -3,7 +3,8 @@ import RaymarchCore
 
 /// Taildrop through the tailscale CLI. taildrop:send sends the files selected in Finder (or file URLs on
 /// the clipboard, or ones picked in an open panel) to a device chosen from a list; taildrop:receive moves
-/// files waiting in the Taildrop inbox into the download folder and lists them.
+/// files waiting in the Taildrop inbox into the download folder and lists them. taildrop:clipboard sends
+/// what is on the clipboard, ignoring Finder: copied files as they are, text or an image as a new file.
 @MainActor
 final class TaildropExtension: LauncherExtension {
     static let id = "taildrop"
@@ -19,6 +20,7 @@ final class TaildropExtension: LauncherExtension {
 
     var commands: [Command] {
         [Command(id: "send", title: "send", keepsOpen: true) { [unowned self] in send() },
+         Command(id: "clipboard", title: "clipboard", keepsOpen: true) { [unowned self] in sendClipboard() },
          Command(id: "receive", title: "receive", keepsOpen: true) { [unowned self] in receive() }]
     }
 
@@ -44,6 +46,32 @@ final class TaildropExtension: LauncherExtension {
         if let picked, !picked.isEmpty { start(picked) } else { pickFiles() }
     }
 
+    private func sendClipboard() {
+        if let urls = Self.clipboardFiles() ?? Self.clipboardContentFile() { start(urls); return }
+        files = []
+        targets = .failed("The clipboard has nothing to send")
+        host.present(sendMode, "")
+    }
+
+    /// Copied text or an image written to a temporary file, named for when it was sent.
+    private static func clipboardContentFile() -> [URL]? {
+        let pb = NSPasteboard.general
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let name = "Clipboard \(stamp.string(from: Date()))"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-taildrop", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data: Data, ext: String
+        if let png = pb.data(forType: .png) { data = png; ext = "png" }
+        else if let tiff = pb.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            data = png; ext = "png"
+        } else if let text = pb.string(forType: .string), !text.isEmpty { data = Data(text.utf8); ext = "txt" }
+        else { return nil }
+        let url = dir.appendingPathComponent(name).appendingPathExtension(ext)
+        do { try data.write(to: url) } catch { NSLog("raymarch: taildrop could not save the clipboard: \(error)"); return nil }
+        return [url]
+    }
+
     private func start(_ urls: [URL]) {
         files = urls
         transfers = [:]
@@ -60,7 +88,7 @@ final class TaildropExtension: LauncherExtension {
     private static let sendModeName = "taildrop-send"
 
     private var sendMode: PanelMode {
-        let what = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        let what = files.count == 1 ? files[0].lastPathComponent : files.isEmpty ? "the clipboard" : "\(files.count) files"
         return PanelMode(name: Self.sendModeName, placeholder: "send \(what) to…") { [unowned self] q in
             switch targets {
             case .loading:
@@ -68,7 +96,7 @@ final class TaildropExtension: LauncherExtension {
             case .failed(let message):
                 return PanelResults([PanelItem(title: message, iconPath: nil, symbol: "xmark.octagon",
                                                kind: ItemKind(label: "Retry", standalone: true), keepsOpen: true) { [unowned self] in
-                    start(files)
+                    if files.isEmpty { sendClipboard() } else { start(files) }
                 }])
             case .loaded(let list):
                 if list.isEmpty {

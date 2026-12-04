@@ -240,6 +240,7 @@ public struct Config {
     "spotify:play_pause" = "playpause"
     "taildrop:send" = "paperplane"
     "taildrop:receive" = "tray.and.arrow.down"
+    "taildrop:clipboard" = "doc.on.clipboard"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -320,7 +321,8 @@ public struct Config {
 
     # Taildrop through the tailscale CLI: taildrop:send sends the files selected in Finder (or copied
     # files, or ones picked in an open panel) to a device you choose; taildrop:receive moves waiting
-    # files into download_dir. Reading the Finder selection asks for Automation permission once.
+    # files into download_dir; taildrop:clipboard sends the clipboard (copied files, or text or an image
+    # as a new file) without looking at Finder. Reading the Finder selection asks for Automation permission once.
     [extensions.taildrop]
     enabled = false
     cli = ""                      # empty = /opt/homebrew/bin/tailscale, /usr/local/bin or Tailscale.app
