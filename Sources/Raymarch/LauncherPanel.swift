@@ -512,6 +512,7 @@ struct ItemKind: Hashable {
     static let synonyms = ItemKind(label: "Synonyms")
     static let origin = ItemKind(label: "Origin")
     static let calculator = ItemKind(label: "Copy Answer")
+    static let password = ItemKind(label: "Password")
 }
 
 /// Something a global hotkey can be bound to; written to [hotkeys.apps] or [hotkeys.commands].

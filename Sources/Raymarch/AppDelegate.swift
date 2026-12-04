@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appHotkeyIndex = [String: KeyCombo](config.appHotkeys.map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { first, _ in first })
             catalogStore = nil
+            applyExtensions()
         }
     }
     /// [hotkeys.apps] keyed by lowercased app name, so each result row looks its hotkey up directly.
@@ -271,15 +272,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Commands
 
-    /// A built-in action listed in the launcher alongside apps.
-    private struct Command {
-        /// Key under [commands.symbols] in the config.
-        let id: String
-        let title: String
-        var keepsOpen = false
-        let run: () -> Void
-    }
-
     private var commands: [Command] {
         var list = [
             Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
@@ -310,7 +302,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(clipboardMode, named: "clipboard")
             }, at: 0)
         }
-        return list
+        return list + activeExtensions.flatMap(\.commands)
+    }
+
+    // MARK: Extensions
+
+    /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
+    private lazy var allExtensions: [LauncherExtension] = {
+        let host = ExtensionHost(
+            present: { [unowned self] mode in toggle(mode, named: mode.name) },
+            root: { [unowned self] in panel.present(appsMode) },
+            refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
+            paste: { [unowned self] in pasteIntoFrontApp() },
+            symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback })
+        return [CalculatorExtension(host: host), KeePassXCExtension(host: host)]
+    }()
+    private var activeExtensions: [LauncherExtension] = []
+
+    private func applyExtensions() {
+        activeExtensions = allExtensions.filter { ext in
+            let id = type(of: ext).id
+            guard let settings = config.extensions[id], settings.enabled else { return false }
+            do { try ext.apply(settings); return true }
+            catch { NSLog("raymarch: extension \(id) is off: \(error)"); return false }
+        }
     }
 
     /// Re-reads the config even if the file looks unchanged, and applies it.
@@ -386,9 +401,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
             var lead: [PanelItem] = []
             if let (action, args) = Brew.command(fromQuery: q) { lead = [brewItem(action, args)] }
-            else if let value = Calculator.evaluate(q) { lead = [calculatorItem(value)] }
             // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
             else if blank { lead = brew.recent.map { brewItem($0.action, $0.args) } }
+            else { lead = activeExtensions.flatMap { $0.lead(for: q) } }
             return PanelResults(count: lead.count + found.count) { [unowned self] i in
                 if i < lead.count { return lead[i] }
                 let hit = found[i - lead.count]
@@ -420,16 +435,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 recordLaunch(key)
                 c.run()
             }
-        }
-    }
-
-    /// The answer to a typed calculation; choosing it copies the answer.
-    private func calculatorItem(_ value: Double) -> PanelItem {
-        let text = Calculator.format(value)
-        return PanelItem(title: text, iconPath: nil, symbol: config.commandSymbols["calculator"] ?? "equal",
-                         kind: .calculator) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
         }
     }
 

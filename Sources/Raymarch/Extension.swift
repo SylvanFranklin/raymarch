@@ -1,0 +1,51 @@
+import AppKit
+import RaymarchCore
+
+/// An action listed in the launcher alongside apps, built in or from an extension.
+struct Command {
+    /// Key under [commands.symbols] and [hotkeys.commands] in the config.
+    let id: String
+    let title: String
+    var keepsOpen = false
+    let run: () -> Void
+}
+
+/// An optional feature configured under [extensions.<id>]. An extension only ever adds to the root
+/// search: commands listed beside apps (which get hotkeys, usage ranking and the actions menu like any
+/// other), and rows computed from the typed text, shown above the apps. Anything bigger, such as a list
+/// of its own, is a PanelMode it presents from one of its commands.
+///
+/// Adding one: conform, add an instance to AppDelegate.allExtensions, and document its table with
+/// `enabled = false` in Config.defaultTOML, so it stays off in everyone else's config.
+@MainActor
+protocol LauncherExtension: AnyObject {
+    /// The name of its table, [extensions.<id>].
+    static var id: String { get }
+    /// Reads its settings; called on launch and whenever the config changes, only while enabled.
+    /// Throwing leaves the extension off and logs why.
+    func apply(_ settings: ExtensionSettings) throws
+    var commands: [Command] { get }
+    /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke, so keep it cheap.
+    func lead(for query: String) -> [PanelItem]
+}
+
+extension LauncherExtension {
+    func apply(_ settings: ExtensionSettings) throws {}
+    var commands: [Command] { [] }
+    func lead(for query: String) -> [PanelItem] { [] }
+}
+
+/// What an extension may do to the launcher, handed to it by the app delegate.
+@MainActor
+struct ExtensionHost {
+    /// Shows a mode of the extension's own (its close key goes back to the root search).
+    let present: (PanelMode) -> Void
+    /// Back to the root search.
+    let root: () -> Void
+    /// Searches again in place if the panel is showing the named mode, e.g. once data has loaded.
+    let refresh: (_ mode: String) -> Void
+    /// Pastes the clipboard into the frontmost app (needs Accessibility permission).
+    let paste: () -> Void
+    /// The symbol configured for a command id under [commands.symbols], or the fallback.
+    let symbol: (_ id: String, _ fallback: String) -> String
+}

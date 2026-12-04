@@ -141,6 +141,8 @@ public struct Config {
     public var appShortcuts: [String: String]
     /// Window manager configs whose app shortcuts are imported for display.
     public var shortcutImports: [String]
+    /// [extensions.<id>] tables by id; each extension reads its own.
+    public var extensions: [String: ExtensionSettings]
 
     /// The default config; it is also written out verbatim on first run, so it doubles as documentation.
     public static let defaultTOML = """
@@ -270,6 +272,24 @@ public struct Config {
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
+    keepassxc_search = "key"
+
+    # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
+    # Their commands are listed with the others and take hotkeys under [hotkeys.commands].
+    [extensions.calculator]
+    # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
+    enabled = true
+
+    # KeePassXC: "Search Passwords" lists a KeePassXC database's entries; Enter pastes the password.
+    # Needs keepassxc-cli (brew install --cask keepassxc). The master password is asked for once and
+    # kept in the macOS keychain; a wrong one is forgotten and asked for again.
+    [extensions.keepassxc]
+    enabled = false
+    database = ""        # e.g. "~/Passwords.kdbx"
+    key_file = ""        # empty = none
+    paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
+    clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
+    placeholder = "search passwords"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.
@@ -434,6 +454,12 @@ public struct Config {
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")
         shortcutImports = try strings("apps", "import")
+        var exts: [String: ExtensionSettings] = [:]
+        for (id, value) in root["extensions"]?.table ?? [:] {
+            guard let table = value.table else { throw ConfigError("'extensions.\(id)' must be a table") }
+            exts[id] = ExtensionSettings(id: id, table: table)
+        }
+        extensions = exts
         appShortcuts = Swift.Dictionary(try stringTable("apps", "shortcuts").map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { a, _ in a })
     }

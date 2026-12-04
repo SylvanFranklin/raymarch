@@ -1,0 +1,34 @@
+import Testing
+@testable import RaymarchCore
+
+@Suite struct ExtensionTests {
+    @Test func defaultsEnableOnlyTheCalculator() throws {
+        let c = Config.standard
+        #expect(c.extensions["calculator"]?.enabled == true)
+        #expect(c.extensions["keepassxc"]?.enabled == false)
+        #expect(try c.extensions["keepassxc"]?.int("clear_after") == 30)
+    }
+
+    @Test func userTablesMergeOverDefaults() throws {
+        let c = try Config.parse("""
+        [extensions.keepassxc]
+        enabled = true
+        database = "~/p.kdbx"
+        """)
+        let k = try #require(c.extensions["keepassxc"])
+        #expect(k.enabled)
+        #expect(try k.path("database").hasSuffix("/p.kdbx"))
+        #expect(try !k.path("database").hasPrefix("~"))
+        #expect(try k.bool("paste"))
+        #expect(throws: ConfigError.self) { try k.bool("database") }
+        #expect(throws: ConfigError.self) { try k.string("nope") }
+    }
+
+    @Test func keepassListing() {
+        let listing = "Top Entry\nWeb/\nWeb/git hub\nEmpty/\nEmpty/[empty]\nRecycle Bin/\nRecycle Bin/old\n"
+        #expect(KeePassXC.entries(fromListing: listing) == ["Top Entry", "Web/git hub"])
+        #expect(KeePassXC.attribute(fromShow: "s2\n") == "s2")
+        #expect(KeePassXC.attribute(fromShow: "ends in newline\n\n") == "ends in newline\n")
+        #expect(KeePassXC.isWrongPassword("Error while reading the database: Invalid credentials were provided, please try again."))
+    }
+}
