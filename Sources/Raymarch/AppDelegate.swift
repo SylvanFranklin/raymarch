@@ -386,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
             var lead: [PanelItem] = []
             if let (action, args) = Brew.command(fromQuery: q) { lead = [brewItem(action, args)] }
+            else if let value = Calculator.evaluate(q) { lead = [calculatorItem(value)] }
             // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
             else if blank { lead = brew.recent.map { brewItem($0.action, $0.args) } }
             return PanelResults(count: lead.count + found.count) { [unowned self] i in
@@ -419,6 +420,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 recordLaunch(key)
                 c.run()
             }
+        }
+    }
+
+    /// The answer to a typed calculation; choosing it copies the answer.
+    private func calculatorItem(_ value: Double) -> PanelItem {
+        let text = Calculator.format(value)
+        return PanelItem(title: text, iconPath: nil, symbol: config.commandSymbols["calculator"] ?? "equal",
+                         kind: .calculator) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         }
     }
 
