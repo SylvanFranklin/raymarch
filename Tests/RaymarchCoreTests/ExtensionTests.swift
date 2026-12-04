@@ -5,6 +5,7 @@ import Testing
     @Test func defaultsEnableOnlyTheCalculator() throws {
         let c = Config.standard
         #expect(c.extensions["calculator"]?.enabled == true)
+        #expect(c.extensions["raymarch"]?.enabled == true)
         #expect(c.extensions["keepassxc"]?.enabled == false)
         #expect(c.extensions["spotify"]?.enabled == false)
         #expect(c.extensions["brew"]?.enabled == true)

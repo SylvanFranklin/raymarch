@@ -270,7 +270,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },
-            Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
             Command(id: "sleep", title: "Sleep") { Power.sleep() },
             Command(id: "restart", title: "Restart") { Power.restart() },
             Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
@@ -282,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
+        RaymarchExtension { [unowned self] in reloadNow() },
         clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
         KeePassXCExtension(host: extensionHost), SpotifyExtension(),

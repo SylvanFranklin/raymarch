@@ -219,13 +219,13 @@ public struct Config {
     # Symbols are drawn in appearance.accent. Commands without a symbol show "?".
     # Browse names in the SF Symbols app.
     [commands.symbols]
-    reload_config = "arrow.clockwise"
     pick_color = "eyedropper"
     color_history = "paintpalette"
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
     # Extension commands are named "<extension>:<command>", quoted as keys.
+    "raymarch:reload" = "arrow.clockwise"
     "clipboard:history" = "clipboard"
     "dictionary:search" = "book"
     "brew:install" = "shippingbox"
@@ -239,6 +239,10 @@ public struct Config {
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
+    # Raymarch itself: raymarch:reload re-reads this file even if it looks unchanged.
+    [extensions.raymarch]
+    enabled = true
+
     # Clipboard history: copied text is remembered; clipboard:history browses it.
     # Copies marked as concealed (e.g. by password managers) are never recorded.
     [extensions.clipboard]

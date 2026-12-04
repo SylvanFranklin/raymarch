@@ -182,9 +182,9 @@ import Testing
 
 @Suite struct CommandTests {
     @Test func symbolsDefaultAndParse() throws {
-        #expect(Config.standard.commandSymbols["reload_config"] == "arrow.clockwise")
-        let c = try Config.parse("[commands.symbols]\nreload_config = \"↻\"")
-        #expect(c.commandSymbols["reload_config"] == "↻" && c.commandSymbols["pick_color"] == "eyedropper")
+        #expect(Config.standard.commandSymbols["raymarch:reload"] == "arrow.clockwise")
+        let c = try Config.parse("[commands.symbols]\n\"raymarch:reload\" = \"↻\"")
+        #expect(c.commandSymbols["raymarch:reload"] == "↻" && c.commandSymbols["pick_color"] == "eyedropper")
         #expect(throws: (any Error).self) { try Config.parse("[commands.symbols]\nreload_config = 1") }
     }
 
