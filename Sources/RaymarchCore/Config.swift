@@ -229,6 +229,7 @@ public struct Config {
     "clipboard:history" = "clipboard"
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
+    "raymarch:keybinds" = "keyboard"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "screenshot:screen" = "display"
@@ -241,7 +242,8 @@ public struct Config {
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
     # Raymarch itself: raymarch:reload re-reads this file even if it looks unchanged, and raymarch:settings
-    # searches every setting: Enter flips a true/false one or types a new value, written into this file.
+    # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
+    # new value, written into this file.
     [extensions.raymarch]
     enabled = true
 

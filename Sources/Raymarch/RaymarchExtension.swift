@@ -1,16 +1,27 @@
 import AppKit
 import RaymarchCore
 
-/// Raymarch's own commands: raymarch:reload re-reads the config even if the file looks unchanged, and
-/// raymarch:settings lists every setting to search: Enter flips a true/false one, or opens any other
-/// for a new value. Changes are written into the config file, which keeps its comments and layout.
+/// Raymarch's own commands: raymarch:reload re-reads the config even if the file looks unchanged;
+/// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
+/// [keybinds] and [hotkeys.*]), to search: Enter flips a true/false one, or opens any other for a new
+/// value. Changes are written into the config file, which keeps its comments and layout.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
     private let host: ExtensionHost
     private let reload: () -> Void
-    /// What was typed in the settings list, put back when an edit returns to it.
+    /// The list an edit returns to, and what was typed in it.
+    private var list = List.settings
     private var listQuery = ""
+
+    private enum List: String {
+        case settings, keybinds
+
+        func contains(_ s: Setting) -> Bool {
+            let shortcut = s.path == "hotkey" || s.table.first == "keybinds" || s.table.first == "hotkeys"
+            return self == .keybinds ? shortcut : !shortcut
+        }
+    }
 
     init(host: ExtensionHost, reload: @escaping () -> Void) {
         self.host = host
@@ -19,7 +30,8 @@ final class RaymarchExtension: LauncherExtension {
 
     var commands: [Command] {
         [Command(id: "reload", title: "reload", keepsOpen: true) { [unowned self] in reload() },
-         Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(settingsMode, "") }]
+         Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
+         Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
     }
 
     private func settings() -> [Setting] {
@@ -30,40 +42,29 @@ final class RaymarchExtension: LauncherExtension {
         }
     }
 
-    private var settingsMode: PanelMode {
-        PanelMode(name: "settings", placeholder: "search settings", search: { [unowned self] q in
+    private func listMode(_ which: List) -> PanelMode {
+        PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
+            list = which
             listQuery = q
-            let all = settings()
+            let all = settings().filter(which.contains)
             let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.path)
             return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
         }, onClose: { [unowned self] in
             host.root("")
-        }, showsDetail: true)
+        })
     }
 
     private func row(_ s: Setting) -> PanelItem {
         let isBool = s.value.bool != nil
         return PanelItem(title: s.path, iconPath: nil,
                          symbol: isBool ? (s.value.bool! ? "checkmark.square" : "square") : "slider.horizontal.3",
-                         kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true,
-                         detail: { [unowned self] in detail(s) }) { [unowned self] in
+                         kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true) { [unowned self] in
             if let on = s.value.bool {
                 if let error = write(s, literal: on ? "false" : "true") { NSLog("raymarch: \(error)") }
             } else {
                 host.present(editMode(s), SettingsCatalog.display(s.value))
             }
         }
-    }
-
-    private func detail(_ s: Setting) -> PanelDetail {
-        var info: [(label: String, value: String, iconPath: String?)] = [
-            ("Value", SettingsCatalog.display(s.value), nil),
-            ("Type", s.typeName, nil),
-            ("Set in", s.isSet ? "your config" : "defaults", nil),
-        ]
-        if let d = s.defaultValue { info.insert(("Default", SettingsCatalog.display(d), nil), at: 1) }
-        return PanelDetail(id: s.path + "\u{1}" + SettingsCatalog.literal(s.value),
-                           preview: .text(s.doc.isEmpty ? "No description." : s.doc), information: info)
     }
 
     /// Type a new value: the one row sets it (or says why it can't), and another resets it to the default.
@@ -89,7 +90,7 @@ final class RaymarchExtension: LauncherExtension {
         }, onClose: { [unowned self] in back() })
     }
 
-    private func back() { host.present(settingsMode, listQuery) }
+    private func back() { host.present(listMode(list), listQuery) }
 
     private func showError(_ error: String, _ s: Setting) {
         host.present(PanelMode(name: "settings-error", placeholder: error, search: { _ in
