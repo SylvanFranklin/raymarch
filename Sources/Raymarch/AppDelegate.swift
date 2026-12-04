@@ -291,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
+            Command(id: "spotify_play_pause", title: "Spotify Play/Pause") { Spotify.playPause() },
             // Open the launcher on "brew install " / "brew uninstall "; the entry appears as you type a name.
             Command(id: "brew_install", title: "Brew Install", keepsOpen: true) { [unowned self] in
                 if reloadConfig() { applyConfig() }

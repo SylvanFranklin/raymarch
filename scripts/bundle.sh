@@ -41,6 +41,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>RaymarchCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
