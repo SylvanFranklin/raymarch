@@ -852,8 +852,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let keys: [String]
         /// Also offered in the footer; false for ones too obvious to hint, like Open.
         var inFooter = true
-        /// Listed in the actions menu; false for ones only reached by their keys, like Quit.
-        var inMenu = true
         let run: () -> Void
     }
 
@@ -1152,7 +1150,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let entries: [MenuEntry]
         var recording = false
         switch overlay {
-        case .actions: entries = menuShown
+        case .actions: entries = menuEntries
         case .recording(_, let title):
             recording = true
             entries = [MenuEntry(title: "Hotkey for \(title)", keys: []) {},
@@ -1194,7 +1192,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             launchSelected()
         }]
         if let target = item.hotkeyTarget {
-            entries.append(MenuEntry(title: "Set Hotkey", keys: config.keybinds.setHotkey.first?.symbols ?? []) {
+            // An app's footer shows only Actions; its actions are all in the menu.
+            entries.append(MenuEntry(title: "Set Hotkey", keys: config.keybinds.setHotkey.first?.symbols ?? [],
+                                     inFooter: item.quit == nil) {
                 [unowned self] in startRecording(target, title: item.title)
             })
             if hotkeyFor(target) != nil {
@@ -1204,23 +1204,19 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
-        // Quitting and restarting stay on their keys and in the footer, out of the menu.
         if item.quit != nil, item.isRunning() {
-            entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? [], inMenu: false) {
+            entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in control(.quit)
             })
-            entries.append(MenuEntry(title: "Force Quit", keys: config.keybinds.forceQuit.first?.symbols ?? [], inMenu: false) {
+            entries.append(MenuEntry(title: "Force Quit", keys: config.keybinds.forceQuit.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in control(.forceQuit)
             })
-            entries.append(MenuEntry(title: "Restart", keys: config.keybinds.restart.first?.symbols ?? [], inMenu: false) {
+            entries.append(MenuEntry(title: "Restart", keys: config.keybinds.restart.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in control(.restart)
             })
         }
         return entries
     }
-
-    /// The entries the actions menu lists.
-    private var menuShown: [MenuEntry] { menuEntries.filter(\.inMenu) }
 
     /// Quits or restarts the selected app, keeping the panel open to show the result.
     private func control(_ how: AppControl) {
@@ -1629,7 +1625,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let k = config.keybinds
         switch overlay {
         case .actions:
-            let entries = menuShown
+            let entries = menuEntries
             if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
@@ -1721,7 +1717,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if overlay == .actions {
             let inMenu = actionsMenuView.convert(event.locationInWindow, from: nil)
             if let i = menuRows.indices.first(where: { !menuRows[$0].isHidden && menuRows[$0].frame.contains(inMenu) }) {
-                let entries = menuShown
+                let entries = menuEntries
                 if i < entries.count { entries[i].run() }
             } else {
                 overlay = .none
