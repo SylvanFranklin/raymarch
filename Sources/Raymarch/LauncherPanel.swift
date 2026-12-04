@@ -243,13 +243,15 @@ private struct RowContent: Equatable {
     var kindWidth: CGFloat = 0
     /// A shortcut that opens the item elsewhere, left of the kind.
     var keys: [String] = []
+    /// The icon of the app that defines `keys`, left of them.
+    var badge: CGImage?
     /// The icon, as pixels at the size it is shown.
     var image: CGImage?
     /// A spinner stands in for the icon, e.g. while a brew install is in progress.
     var busy = false
 
     static func == (a: RowContent, b: RowContent) -> Bool {
-        a.image === b.image && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+        a.image === b.image && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
             && a.title == b.title && a.kind == b.kind && a.keys == b.keys
     }
 }
@@ -363,6 +365,7 @@ private final class RowView: NSView {
         var kindX: CGFloat = 0
         var capsX: CGFloat = 0
         var capsY: CGFloat = 0
+        var badgeX: CGFloat = 0
         /// Where the right patch starts; the row's width when there is none.
         var rightX: CGFloat = 0
     }
@@ -386,6 +389,11 @@ private final class RowView: NSView {
             l.capsY = (style.rowHeight - size.height) / 2
             titleRight = l.capsX - pad
             l.rightX = l.capsX
+            if c.badge != nil {
+                l.badgeX = l.capsX - pad / 2 - style.caps.capHeight
+                titleRight = l.badgeX - pad
+                l.rightX = l.badgeX
+            }
         }
         // A label keeps 2pt clear on each side of its text.
         let title = style.lines.line(c.title, style: style.title, fitting: max(0, titleRight - l.titleX - 4))
@@ -424,6 +432,15 @@ private final class RowView: NSView {
             CTLineDraw(kind, ctx)
         }
         if !content.keys.isEmpty { style.caps.draw(content.keys, at: NSPoint(x: l.capsX, y: l.capsY), in: ctx) }
+        if let badge = content.badge, !content.keys.isEmpty {
+            let s = style.caps.capHeight
+            ctx.saveGState()
+            ctx.translateBy(x: l.badgeX, y: l.capsY + s)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.interpolationQuality = .high
+            ctx.draw(badge, in: CGRect(x: 0, y: 0, width: s, height: s))
+            ctx.restoreGState()
+        }
     }
 
     /// The row is drawn here into plain 8-bit pixels in the window's color space, which become the
@@ -541,6 +558,8 @@ struct PanelItem {
     var kind: ItemKind? = nil
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
     var shortcut: [String]? = nil
+    /// A file whose icon goes left of the key caps: the app that defines a suggested shortcut, e.g. AeroSpace.
+    var shortcutBadge: String? = nil
     /// What a hotkey set from the actions menu would open; nil means the item can't have one.
     var hotkeyTarget: HotkeyTarget? = nil
     /// Run without closing the panel, e.g. for commands whose effect you want to see in place.
@@ -1344,6 +1363,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         for i in 0..<shown {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
+            if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
+                content.badge = IconCache.shared.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
+            }
             if let kind = item.kind {
                 content.kind = kind.label
                 content.kindAccent = item.quit != nil && item.isRunning()

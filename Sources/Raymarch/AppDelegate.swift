@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didSet { catalogStore = nil }
     }
     /// Reminder shortcuts per app path, imported from window manager configs plus [apps.shortcuts].
-    private var appShortcuts: [String: [String]] = [:] {
+    private var appShortcuts: [String: SuggestedShortcut] = [:] {
         didSet { catalogStore = nil }
     }
     private let reminders = ReminderWatcher()
@@ -396,12 +396,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Where the app that defines suggested shortcuts from `source` is installed, looked up once.
+    private func badgePath(_ source: ShortcutSource) -> String? {
+        guard let id = source.appBundleID else { return nil }
+        if let hit = badgePaths[id] { return hit }
+        let path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path
+        badgePaths[id] = path
+        return path
+    }
+    private var badgePaths: [String: String?] = [:]
+
     /// The row for an app or a command; `key` is what a launch is counted under.
     private func item(for hit: Hit, key: String) -> PanelItem {
         switch hit {
         case .app(let entry):
             return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
-                             shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
+                             shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path]?.keys,
+                             // A suggested shortcut is marked with the icon of the app that defines it.
+                             shortcutBadge: hotkey(for: .app(entry.name)) == nil ? appShortcuts[entry.path].flatMap { badgePath($0.source) } : nil,
                              hotkeyTarget: .app(entry.name), restoresFocus: false,
                              quit: { Self.control(entry, $0) },
                              isRunning: { RunningApps.shared.isRunning(entry.path) }) { [unowned self] in
@@ -638,7 +650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// matches) that aren't Raymarch's own hotkeys.
     private var reminderCombos: Set<KeyCombo> {
         let own: Set<KeyCombo> = [config.hotkey, config.colorPicker.hotkey].compactMap { $0 }.reduce(into: []) { $0.insert($1) }
-        return Set(appShortcuts.values.compactMap(ShortcutImport.combo(forKeys:)))
+        return Set(appShortcuts.values.compactMap { ShortcutImport.combo(forKeys: $0.keys) })
             .filter { !$0.modifiers.isEmpty && !own.contains($0) }
     }
 
@@ -672,7 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let imports = config.shortcutImports, manual = config.appShortcuts
         Task.detached(priority: .userInitiated) {
             let found = AppIndex.scan(paths: search.paths, maxDepth: search.maxDepth)
-            let shortcuts = ShortcutImport.resolve(ShortcutImport.load(paths: imports), manual: manual, apps: found) {
+            let shortcuts = ShortcutImport.suggestions(ShortcutImport.load(paths: imports), manual: manual, apps: found) {
                 Bundle(path: $0)?.bundleIdentifier
             }
             await MainActor.run {

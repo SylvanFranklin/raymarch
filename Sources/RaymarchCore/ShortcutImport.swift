@@ -12,7 +12,34 @@ public struct ImportedShortcut: Equatable {
     public let target: AppTarget
     /// Key caps in display order, e.g. ["⌥", "A"] or ["Hyper", "F"].
     public let keys: [String]
-    public init(target: AppTarget, keys: [String]) { self.target = target; self.keys = keys }
+    /// The program whose config it came from.
+    public var source: ShortcutSource
+    public init(target: AppTarget, keys: [String], source: ShortcutSource = .manual) {
+        self.target = target
+        self.keys = keys
+        self.source = source
+    }
+}
+
+/// Where a suggested shortcut is defined.
+public enum ShortcutSource: Equatable, Sendable {
+    case aerospace, skhd
+    /// [apps.shortcuts] in Raymarch's own config.
+    case manual
+
+    /// The bundle ID of the app whose icon marks shortcuts from this source; nil for none.
+    public var appBundleID: String? {
+        switch self {
+        case .aerospace: "bobko.aerospace"
+        case .skhd, .manual: nil
+        }
+    }
+}
+
+/// A shortcut shown beside an app as a reminder, and where it comes from.
+public struct SuggestedShortcut: Equatable, Sendable {
+    public let keys: [String]
+    public let source: ShortcutSource
 }
 
 public enum ShortcutImport {
@@ -32,17 +59,24 @@ public enum ShortcutImport {
     /// Shortcuts per app path. Manual entries (keyed by lowercased app name) win over imported ones.
     public static func resolve(_ imported: [ImportedShortcut], manual: [String: String], apps: [AppEntry],
                                bundleID: (String) -> String?) -> [String: [String]] {
-        var byBundle: [String: [String]] = [:], byName: [String: [String]] = [:]
+        suggestions(imported, manual: manual, apps: apps, bundleID: bundleID).mapValues(\.keys)
+    }
+
+    /// As `resolve`, keeping where each shortcut is defined.
+    public static func suggestions(_ imported: [ImportedShortcut], manual: [String: String], apps: [AppEntry],
+                                   bundleID: (String) -> String?) -> [String: SuggestedShortcut] {
+        var byBundle: [String: SuggestedShortcut] = [:], byName: [String: SuggestedShortcut] = [:]
         for s in imported {
+            let found = SuggestedShortcut(keys: s.keys, source: s.source)
             switch s.target {
-            case .bundleID(let id): if byBundle[id.lowercased()] == nil { byBundle[id.lowercased()] = s.keys }
-            case .name(let n): if byName[n.lowercased()] == nil { byName[n.lowercased()] = s.keys }
+            case .bundleID(let id): if byBundle[id.lowercased()] == nil { byBundle[id.lowercased()] = found }
+            case .name(let n): if byName[n.lowercased()] == nil { byName[n.lowercased()] = found }
             }
         }
-        var out: [String: [String]] = [:]
+        var out: [String: SuggestedShortcut] = [:]
         for app in apps {
             let name = app.name.lowercased()
-            if let text = manual[name] { out[app.path] = keys(fromText: text); continue }
+            if let text = manual[name] { out[app.path] = SuggestedShortcut(keys: keys(fromText: text), source: .manual); continue }
             // Reading a bundle's Info.plist is the slow part, so skip it when nothing is keyed by bundle ID.
             if let keys = byName[name] ?? (byBundle.isEmpty ? nil : bundleID(app.path).flatMap({ byBundle[$0.lowercased()] })) {
                 out[app.path] = keys
@@ -82,7 +116,7 @@ public enum ShortcutImport {
             guard let key = parts.last else { continue }
             let caps = keys(modifiers: parts.dropLast(), key: key)
             for command in quotedStrings(value) {
-                for target in targets(in: command) { out.append(ImportedShortcut(target: target, keys: caps)) }
+                for target in targets(in: command) { out.append(ImportedShortcut(target: target, keys: caps, source: .aerospace)) }
             }
         }
         return out
@@ -101,7 +135,7 @@ public enum ShortcutImport {
             let key = combo[combo.index(after: dash)...].trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty, !key.contains(" ") else { return [] }
             let caps = keys(modifiers: mods, key: key)
-            return targets(in: command).map { ImportedShortcut(target: $0, keys: caps) }
+            return targets(in: command).map { ImportedShortcut(target: $0, keys: caps, source: .skhd) }
         }
     }
 

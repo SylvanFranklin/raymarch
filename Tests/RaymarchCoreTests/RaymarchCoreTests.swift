@@ -308,17 +308,17 @@ import Testing
         if.app-id = 'com.apple.mail'
         """
         #expect(ShortcutImport.aerospace(toml) == [
-            ImportedShortcut(target: .bundleID("dev.herdr.app"), keys: ["⌥", "A"]),
-            ImportedShortcut(target: .name("Google Chrome"), keys: ["⌥", "⇧", "/"]),
-            ImportedShortcut(target: .bundleID("com.figma.Desktop"), keys: ["Hyper", "F"]),
+            ImportedShortcut(target: .bundleID("dev.herdr.app"), keys: ["⌥", "A"], source: .aerospace),
+            ImportedShortcut(target: .name("Google Chrome"), keys: ["⌥", "⇧", "/"], source: .aerospace),
+            ImportedShortcut(target: .bundleID("com.figma.Desktop"), keys: ["Hyper", "F"], source: .aerospace),
         ])
     }
 
     @Test func skhdBindings() {
         let rc = "# comment\nalt - t : open -a Terminal\ncmd + shift - return : open -b com.mitchellh.ghostty\nalt - h : yabai -m window --focus west"
         #expect(ShortcutImport.skhd(rc) == [
-            ImportedShortcut(target: .name("Terminal"), keys: ["⌥", "T"]),
-            ImportedShortcut(target: .bundleID("com.mitchellh.ghostty"), keys: ["⇧", "⌘", "↩"]),
+            ImportedShortcut(target: .name("Terminal"), keys: ["⌥", "T"], source: .skhd),
+            ImportedShortcut(target: .bundleID("com.mitchellh.ghostty"), keys: ["⇧", "⌘", "↩"], source: .skhd),
         ])
     }
 
@@ -333,6 +333,10 @@ import Testing
         #expect(r["/A/Herdr.app"] == ["⌥", "A"])
         #expect(r["/A/Safari.app"] == ["⌥", "S"])
         #expect(r["/A/Mail.app"] == ["Hyper", "⌃", "⌥", "M"])
+        let s = ShortcutImport.suggestions(imported.map { var i = $0; i.source = .aerospace; return i },
+                                           manual: ["mail": "hyper ⌃⌥ M"], apps: apps) { ids[$0] }
+        #expect(s["/A/Safari.app"]?.source == .aerospace && s["/A/Mail.app"]?.source == .manual)
+        #expect(ShortcutSource.aerospace.appBundleID == "bobko.aerospace" && ShortcutSource.manual.appBundleID == nil)
     }
 }
 
