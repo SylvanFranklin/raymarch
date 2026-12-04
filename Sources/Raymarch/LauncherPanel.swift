@@ -638,7 +638,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let iconSize = Self.iconPoints(config)
             row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
             row.spinner.frame = row.icon.frame.insetBy(dx: iconSize * 0.15, dy: iconSize * 0.15)
-            let labelX = row.icon.isHidden ? pad / 2 : pad + iconSize
+            // A spinner stands in for the icon, so it keeps the icon's room.
+            let labelX = row.icon.isHidden && row.spinner.isHidden ? pad / 2 : pad + iconSize
             let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
             let kindW = row.kind.isHidden ? 0 : kindColumn
             row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
@@ -690,6 +691,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 row.icon.image = item.symbol.map(symbolImage(_:))
             }
             row.icon.isHidden = row.icon.image == nil || item.busy
+            row.spinner.isHidden = !item.busy
             if item.busy { row.spinner.startAnimation(nil) } else { row.spinner.stopAnimation(nil) }
             row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }

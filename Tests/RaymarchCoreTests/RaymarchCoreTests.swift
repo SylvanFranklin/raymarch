@@ -332,10 +332,15 @@ import Testing
 
 @Suite struct BrewTests {
     @Test func installArgsFromQuery() {
-        #expect(Brew.installArgs(fromQuery: "brew install wget") == ["wget"])
-        #expect(Brew.installArgs(fromQuery: "Brew  Install --cask firefox ") == ["--cask", "firefox"])
-        #expect(Brew.installArgs(fromQuery: "brew install ") == nil)
-        #expect(Brew.installArgs(fromQuery: "brew uninstall wget") == nil)
+        let wget = Brew.command(fromQuery: "brew install wget")
+        #expect(wget?.action == .install && wget?.args == ["wget"])
+        let cask = Brew.command(fromQuery: "Brew  Install --cask firefox ")
+        #expect(cask?.args == ["--cask", "firefox"])
+        #expect(Brew.command(fromQuery: "brew install ") == nil)
+        #expect(Brew.command(fromQuery: "brew uninstall wget")?.action == .uninstall)
+        #expect(Brew.command(fromQuery: "brew rm wget")?.action == .uninstall)
+        #expect(Brew.command(fromQuery: "brew upgrade wget") == nil)
+        #expect(Brew.Action.uninstall.ongoing == "Uninstalling" && Brew.Action.install.past == "Installed")
     }
 
     @Test func statusLines() {
@@ -343,6 +348,7 @@ import Testing
         #expect(Brew.status(forLine: "==> Pouring wget--1.24.5.arm64_sonoma.bottle.tar.gz") == "Pouring wget")
         #expect(Brew.status(forLine: "🍺  /opt/homebrew/Cellar/wget/1.24.5: 92 files, 4.5MB") == "Installed wget 1.24.5 (92 files, 4.5MB)")
         #expect(Brew.status(forLine: "Error: No available formula with the name \"nope\".") == "No available formula with the name \"nope\".")
+        #expect(Brew.status(forLine: "Uninstalling /opt/homebrew/Cellar/wget/1.24.5... (92 files, 4.5MB)") == "Removed wget 1.24.5 (92 files, 4.5MB)")
         #expect(Brew.isError("Error: x") && !Brew.isError("Warning: x"))
         #expect(Brew.status(forLine: "  some progress  ") == nil)
     }

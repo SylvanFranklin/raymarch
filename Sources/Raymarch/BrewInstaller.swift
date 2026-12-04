@@ -1,7 +1,7 @@
 import Foundation
 import RaymarchCore
 
-/// Runs `brew install` in the background and keeps a short status per install for the launcher.
+/// Runs `brew install` / `brew uninstall` in the background and keeps a short status per install for the launcher.
 @MainActor
 final class BrewInstaller {
     enum State: Equatable {
@@ -21,21 +21,23 @@ final class BrewInstaller {
         ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    static func key(_ args: [String]) -> String { args.joined(separator: " ") }
+    static func key(_ action: Brew.Action, _ args: [String]) -> String { ([action.rawValue] + args).joined(separator: " ") }
 
-    func state(for args: [String]) -> State? { jobs[Self.key(args)] }
+    func state(for action: Brew.Action, _ args: [String]) -> State? { jobs[Self.key(action, args)] }
 
-    func install(_ args: [String]) {
-        let key = Self.key(args)
+    func run(_ action: Brew.Action, _ args: [String]) {
+        let key = Self.key(action, args)
         if case .running = jobs[key] { return }
         guard let brew = Self.brewPath else { update(key, .failed("Homebrew not found")); return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: brew)
-        process.arguments = ["install"] + args
+        process.arguments = [action.rawValue] + args
         var env = ProcessInfo.processInfo.environment
         env["NONINTERACTIVE"] = "1"
         env["HOMEBREW_NO_ENV_HINTS"] = "1"
         env["HOMEBREW_NO_COLOR"] = "1"
+        // Uninstalling only removes what was named, not also every dependency nothing needs any more.
+        env["HOMEBREW_NO_AUTOREMOVE"] = "1"
         process.environment = env
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -54,7 +56,7 @@ final class BrewInstaller {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.consume(rest, for: key)
-                    self.finish(key, code: code, args: args)
+                    self.finish(key, code: code, action: action, args: args)
                 }
             }
         }
@@ -78,7 +80,7 @@ final class BrewInstaller {
         if let latest, case .running = jobs[key] { update(key, .running(latest)) }
     }
 
-    private func finish(_ key: String, code: Int32, args: [String]) {
+    private func finish(_ key: String, code: Int32, action: Brew.Action, args: [String]) {
         if let tail = pending[key], let s = Brew.status(forLine: tail) {
             if Brew.isError(tail) { lastError[key] = s }
             if case .running = jobs[key] { jobs[key] = .running(s) }
@@ -86,8 +88,9 @@ final class BrewInstaller {
         pending[key] = nil
         let last: String? = if case .running(let s) = jobs[key] { s } else { nil }
         if code == 0 {
-            let installed = last.map { $0.hasPrefix("Installed") || $0.contains("already installed") } ?? false
-            update(key, .done(installed ? last! : "Installed \(key)"))
+            let name = args.joined(separator: " ")
+            let telling = last.map { $0.hasPrefix("Installed") || $0.hasPrefix("Removed") || $0.contains("already installed") } ?? false
+            update(key, .done(telling ? last! : "\(action.past) \(name)"))
         } else {
             update(key, .failed(lastError[key] ?? "brew exited with status \(code)"))
         }

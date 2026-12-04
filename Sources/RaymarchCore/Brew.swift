@@ -1,13 +1,28 @@
 import Foundation
 
-/// Reading `brew install` searches and output, for the install entry in the launcher.
+/// Reading `brew install` / `brew uninstall` searches and output, for the brew entry in the launcher.
 public enum Brew {
-    /// The words after "brew install" in a search, e.g. ["--cask", "firefox"]; nil when the query
-    /// isn't an install or names nothing yet.
-    public static func installArgs(fromQuery query: String) -> [String]? {
+    public enum Action: String, Sendable {
+        case install, uninstall
+
+        /// Words for the entry: "Install", "Installing", "Installed".
+        public var verb: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        public var ongoing: String { verb + "ing" }
+        public var past: String { verb + "ed" }
+    }
+
+    /// The action and the words after it in a search, e.g. (.install, ["--cask", "firefox"]); nil when
+    /// the query isn't a brew install/uninstall or names nothing yet. "remove" and "rm" mean uninstall.
+    public static func command(fromQuery query: String) -> (action: Action, args: [String])? {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard words.count >= 3, words[0].lowercased() == "brew", words[1].lowercased() == "install" else { return nil }
-        return Array(words.dropFirst(2))
+        guard words.count >= 3, words[0].lowercased() == "brew" else { return nil }
+        let action: Action
+        switch words[1].lowercased() {
+        case "install": action = .install
+        case "uninstall", "remove", "rm": action = .uninstall
+        default: return nil
+        }
+        return (action, Array(words.dropFirst(2)))
     }
 
     /// A short status for one line of brew output; nil for lines not worth showing.
@@ -33,6 +48,17 @@ public enum Brew {
                 return "Installed \(path[i + 1]) \(path[i + 2])" + detail
             }
             return shorten(rest)
+        }
+        // "Uninstalling /opt/homebrew/Cellar/wget/1.24.5... (92 files, 4.5MB)"
+        if line.hasPrefix("Uninstalling /") {
+            let rest = line.dropFirst("Uninstalling ".count)
+            let pathPart = rest.components(separatedBy: "...").first ?? String(rest)
+            let detail = rest.range(of: "(").map { " " + rest[$0.lowerBound...] } ?? ""
+            let path = pathPart.split(separator: "/").map(String.init)
+            if let i = path.firstIndex(where: { $0 == "Cellar" || $0 == "Caskroom" }), i + 2 < path.count {
+                return "Removed \(path[i + 1]) \(path[i + 2])" + detail
+            }
+            return shorten(String(line))
         }
         if line.hasPrefix("Warning: ") { return shorten(String(line.dropFirst(9))) }
         if line.hasPrefix("Error: ") { return shorten(String(line.dropFirst(7))) }

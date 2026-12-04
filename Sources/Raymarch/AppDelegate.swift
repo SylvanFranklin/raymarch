@@ -101,10 +101,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
-            // Opens the launcher on "brew install "; the install entry then appears as you type a name.
+            // Open the launcher on "brew install " / "brew uninstall "; the entry appears as you type a name.
             Command(id: "brew_install", title: "Brew Install", keepsOpen: true) { [unowned self] in
                 if reloadConfig() { applyConfig() }
                 panel.present(appsMode, query: "brew install ", selectQuery: false)
+            },
+            Command(id: "brew_uninstall", title: "Brew Uninstall", keepsOpen: true) { [unowned self] in
+                if reloadConfig() { applyConfig() }
+                panel.present(appsMode, query: "brew uninstall ", selectQuery: false)
             },
         ]
         if config.clipboard.enabled {
@@ -161,29 +165,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { used(); c.run() }
                 }
             }
-            if let args = Brew.installArgs(fromQuery: q) { items.insert(brewItem(args), at: 0) }
+            if let (action, args) = Brew.command(fromQuery: q) { items.insert(brewItem(action, args), at: 0) }
             return items
         }
     }
 
-    /// The entry for a typed `brew install …`: runs the install in place and shows its progress.
-    private func brewItem(_ args: [String]) -> PanelItem {
+    /// The entry for a typed `brew install …` or `brew uninstall …`: runs it in place and shows its progress.
+    private func brewItem(_ action: Brew.Action, _ args: [String]) -> PanelItem {
         let name = args.joined(separator: " ")
-        let install = { [unowned self] in brew.install(args) }
-        switch brew.state(for: args) {
+        let run = { [unowned self] in brew.run(action, args) }
+        switch brew.state(for: action, args) {
         case nil:
-            return PanelItem(title: "Install \(name)", iconPath: nil,
-                             symbol: config.commandSymbols["brew_install"] ?? "shippingbox",
-                             kind: ItemKind(label: "Homebrew"), keepsOpen: true, action: install)
+            return PanelItem(title: "\(action.verb) \(name)", iconPath: nil,
+                             symbol: config.commandSymbols["brew_" + action.rawValue] ?? "shippingbox",
+                             kind: ItemKind(label: "Homebrew"), keepsOpen: true, action: run)
         case .running(let status):
-            return PanelItem(title: "Installing \(name)", iconPath: nil, kind: ItemKind(label: status),
+            return PanelItem(title: "\(action.ongoing) \(name)", iconPath: nil, kind: ItemKind(label: status),
                              keepsOpen: true, busy: true) {}
         case .done(let status):
-            return PanelItem(title: "Installed \(name)", iconPath: nil, symbol: "checkmark.circle",
-                             kind: ItemKind(label: status), keepsOpen: true, action: install)
+            return PanelItem(title: "\(action.past) \(name)", iconPath: nil, symbol: "checkmark.circle",
+                             kind: ItemKind(label: status), keepsOpen: true, action: run)
         case .failed(let status):
-            return PanelItem(title: "Couldn't install \(name)", iconPath: nil, symbol: "xmark.octagon",
-                             kind: ItemKind(label: status), keepsOpen: true, action: install)
+            return PanelItem(title: "Couldn't \(action.rawValue) \(name)", iconPath: nil, symbol: "xmark.octagon",
+                             kind: ItemKind(label: status), keepsOpen: true, action: run)
         }
     }
 
