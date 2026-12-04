@@ -272,10 +272,12 @@ public struct Config {
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
-    keepassxc_search = "key"
+    # Extension commands are named "<extension>:<command>", quoted as keys.
+    "keepassxc:search" = "key"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
-    # Their commands are listed with the others and take hotkeys under [hotkeys.commands].
+    # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
+    # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
     enabled = true

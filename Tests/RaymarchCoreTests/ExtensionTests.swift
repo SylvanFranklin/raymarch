@@ -7,6 +7,7 @@ import Testing
         #expect(c.extensions["calculator"]?.enabled == true)
         #expect(c.extensions["keepassxc"]?.enabled == false)
         #expect(try c.extensions["keepassxc"]?.int("clear_after") == 30)
+        #expect(c.commandSymbols["keepassxc:search"] == "key")
     }
 
     @Test func userTablesMergeOverDefaults() throws {
@@ -22,6 +23,12 @@ import Testing
         #expect(try k.bool("paste"))
         #expect(throws: ConfigError.self) { try k.bool("database") }
         #expect(throws: ConfigError.self) { try k.string("nope") }
+    }
+
+    @Test func qualifiedCommandHotkeysRoundTrip() throws {
+        let text = ConfigWriter.set("[hotkeys.commands]\n", table: "hotkeys.commands", key: "keepassxc:search", value: "shift+cmd+k")
+        #expect(text.contains("\"keepassxc:search\" = \"shift+cmd+k\""))
+        #expect(try Config.parse(text).commandHotkeys["keepassxc:search"] != nil)
     }
 
     @Test func keepassListing() {

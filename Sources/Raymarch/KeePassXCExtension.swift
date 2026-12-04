@@ -39,7 +39,7 @@ final class KeePassXCExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "keepassxc_search", title: "Search Passwords") { [unowned self] in open() }]
+        [Command(id: "search", title: "Search Passwords") { [unowned self] in open() }]
     }
 
     private var name: String { (database as NSString).lastPathComponent }
@@ -73,7 +73,7 @@ final class KeePassXCExtension: LauncherExtension {
                 }])
             case .loaded(let entries):
                 let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? entries : Fuzzy.rank(q, entries, limit: .max, name: { $0 })
-                let symbol = host.symbol("keepassxc_search", "key")
+                let symbol = host.symbol(Self.qualified("search"), "key")
                 return PanelResults(count: shown.count) { [unowned self] i in
                     let entry = shown[i]
                     return PanelItem(title: entry, iconPath: nil, symbol: symbol, kind: .password) { [unowned self] in fill(entry) }

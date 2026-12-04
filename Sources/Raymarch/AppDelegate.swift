@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 toggle(clipboardMode, named: "clipboard")
             }, at: 0)
         }
-        return list + activeExtensions.flatMap(\.commands)
+        return list + activeExtensions.flatMap { $0.qualifiedCommands }
     }
 
     // MARK: Extensions

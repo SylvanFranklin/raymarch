@@ -3,8 +3,9 @@ import RaymarchCore
 
 /// An action listed in the launcher alongside apps, built in or from an extension.
 struct Command {
-    /// Key under [commands.symbols] and [hotkeys.commands] in the config.
-    let id: String
+    /// Key under [commands.symbols] and [hotkeys.commands] in the config. An extension's commands
+    /// are "<extension>:<name>", e.g. "keepassxc:search"; it gives only the name and the prefix is added.
+    var id: String
     let title: String
     var keepsOpen = false
     let run: () -> Void
@@ -24,12 +25,20 @@ protocol LauncherExtension: AnyObject {
     /// Reads its settings; called on launch and whenever the config changes, only while enabled.
     /// Throwing leaves the extension off and logs why.
     func apply(_ settings: ExtensionSettings) throws
+    /// Its commands, with ids that are just the name, e.g. "search"; the launcher adds "<id>:".
     var commands: [Command] { get }
     /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke, so keep it cheap.
     func lead(for query: String) -> [PanelItem]
 }
 
 extension LauncherExtension {
+    /// "<extension>:<name>", the id of one of its commands (or a row's symbol) in the config.
+    static func qualified(_ name: String) -> String { "\(id):\(name)" }
+
+    /// Its commands with their ids qualified.
+    var qualifiedCommands: [Command] {
+        commands.map { var c = $0; c.id = Self.qualified(c.id); return c }
+    }
     func apply(_ settings: ExtensionSettings) throws {}
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
@@ -46,6 +55,6 @@ struct ExtensionHost {
     let refresh: (_ mode: String) -> Void
     /// Pastes the clipboard into the frontmost app (needs Accessibility permission).
     let paste: () -> Void
-    /// The symbol configured for a command id under [commands.symbols], or the fallback.
+    /// The symbol configured under [commands.symbols] for a qualified id, or the fallback.
     let symbol: (_ id: String, _ fallback: String) -> String
 }
