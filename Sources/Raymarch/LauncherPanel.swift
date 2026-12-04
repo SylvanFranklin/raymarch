@@ -512,6 +512,7 @@ struct ItemKind: Hashable {
     static let synonyms = ItemKind(label: "Synonyms")
     static let origin = ItemKind(label: "Origin")
     static let calculator = ItemKind(label: "Copy Answer")
+    static let url = ItemKind(label: "Open URL")
     static let password = ItemKind(label: "Password")
 }
 

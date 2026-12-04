@@ -401,6 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
             var lead: [PanelItem] = []
             if let (action, args) = Brew.command(fromQuery: q) { lead = [brewItem(action, args)] }
+            else if let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
             // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
             else if blank { lead = brew.recent.map { brewItem($0.action, $0.args) } }
             else { lead = activeExtensions.flatMap { $0.lead(for: q) } }
@@ -435,6 +436,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 recordLaunch(key)
                 c.run()
             }
+        }
+    }
+
+    /// A typed web address; choosing it opens the address in the default browser.
+    private func urlItem(_ url: URL) -> PanelItem {
+        PanelItem(title: url.absoluteString, iconPath: nil, symbol: config.commandSymbols["url"] ?? "globe",
+                  kind: .url, restoresFocus: false) {
+            NSWorkspace.shared.open(url)
         }
     }
 
