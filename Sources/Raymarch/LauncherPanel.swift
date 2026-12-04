@@ -603,6 +603,29 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }()
     private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     private let field = NSTextField()
+    /// The search field's editor with macOS's typing aids off: autocomplete, inline predictions, Writing
+    /// Tools and AutoFill each pop a window of their own over the field, which in this borderless panel
+    /// shows up as a large blank rectangle.
+    private lazy var searchEditor: NSTextView = {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        editor.isAutomaticTextCompletionEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isGrammarCheckingEnabled = false
+        editor.enabledTextCheckingTypes = 0
+        if #available(macOS 14.0, *) { editor.inlinePredictionType = .no }
+        if #available(macOS 15.0, *) { editor.writingToolsBehavior = .none }
+        return editor
+    }()
+
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        if let object = object as? NSTextField, object === field { return searchEditor }
+        return super.fieldEditor(createFlag, for: object)
+    }
     /// Drawn behind the empty field instead of its own placeholder, which AppKit lays out with the
     /// default font's line metrics and so clips the top of larger fonts.
     private let placeholder = NSTextField(labelWithString: "")
@@ -753,6 +776,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
+        field.isAutomaticTextCompletionEnabled = false
+        field.contentType = nil
+        if #available(macOS 15.2, *) { field.allowsWritingTools = false }
         let searchFont = NSFont(descriptor: font.fontDescriptor, size: (a.fontSize * 1.15).rounded()) ?? font
         field.font = searchFont
         placeholder.removeFromSuperview()
