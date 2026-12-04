@@ -238,6 +238,8 @@ public struct Config {
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
     "spotify:play_pause" = "playpause"
+    "taildrop:send" = "paperplane"
+    "taildrop:receive" = "tray.and.arrow.down"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -315,6 +317,14 @@ public struct Config {
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
     enabled = false
+
+    # Taildrop through the tailscale CLI: taildrop:send sends the files selected in Finder (or copied
+    # files, or ones picked in an open panel) to a device you choose; taildrop:receive moves waiting
+    # files into download_dir. Reading the Finder selection asks for Automation permission once.
+    [extensions.taildrop]
+    enabled = false
+    cli = ""                      # empty = /opt/homebrew/bin/tailscale, /usr/local/bin or Tailscale.app
+    download_dir = "~/Downloads"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.
