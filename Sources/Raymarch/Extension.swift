@@ -28,8 +28,11 @@ protocol LauncherExtension: AnyObject {
     /// Its commands, with ids that are just the name, e.g. "search"; the launcher adds "<id>:" and shows
     /// that as the command's name, so the title given here is not shown.
     var commands: [Command] { get }
-    /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke, so keep it cheap.
+    /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke (and with an
+    /// empty query when the launcher opens), so keep it cheap.
     func lead(for query: String) -> [PanelItem]
+    /// The launcher closed.
+    func panelDidClose()
 }
 
 extension LauncherExtension {
@@ -43,6 +46,7 @@ extension LauncherExtension {
     func apply(_ settings: ExtensionSettings) throws {}
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
+    func panelDidClose() {}
 }
 
 /// What an extension may do to the launcher, handed to it by the app delegate.
@@ -50,8 +54,10 @@ extension LauncherExtension {
 struct ExtensionHost {
     /// Shows a mode of the extension's own (its close key goes back to the root search).
     let present: (PanelMode) -> Void
-    /// Back to the root search.
-    let root: () -> Void
+    /// Opens (or returns to) the root search with this text typed, the cursor at its end.
+    let root: (_ query: String) -> Void
+    /// Replaces the search text and searches again.
+    let setQuery: (String) -> Void
     /// Searches again in place if the panel is showing the named mode, e.g. once data has loaded.
     let refresh: (_ mode: String) -> Void
     /// Pastes the clipboard into the frontmost app (needs Accessibility permission).

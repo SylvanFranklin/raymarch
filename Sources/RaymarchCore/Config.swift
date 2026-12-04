@@ -263,15 +263,17 @@ public struct Config {
     clipboard_history = "clipboard"
     reload_config = "arrow.clockwise"
     pick_color = "eyedropper"
-    ocr_screenshot = "text.viewfinder"
     color_history = "paintpalette"
     define_word = "book"
-    brew_install = "shippingbox"
-    brew_uninstall = "trash"
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
     # Extension commands are named "<extension>:<command>", quoted as keys.
+    "brew:install" = "shippingbox"
+    "brew:uninstall" = "trash"
+    "screenshot:screen" = "display"
+    "screenshot:area" = "rectangle.dashed"
+    "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
     "spotify:play_pause" = "playpause"
 
@@ -280,6 +282,16 @@ public struct Config {
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
+    enabled = true
+
+    # Homebrew: brew:install and brew:uninstall open the search on "brew install " / "brew uninstall ";
+    # type a name and choose the entry to run it in place.
+    [extensions.brew]
+    enabled = true
+
+    # Screenshots to the clipboard: screenshot:screen (every display), screenshot:area (drag a region)
+    # and screenshot:ocr (drag a region, copy its text). Needs Screen Recording permission.
+    [extensions.screenshot]
     enabled = true
 
     # KeePassXC: keepassxc:search lists a KeePassXC database's entries; Enter pastes the password.

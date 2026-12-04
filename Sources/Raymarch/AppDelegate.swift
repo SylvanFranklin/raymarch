@@ -37,8 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let reminders = ReminderWatcher()
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
-    private let brew = BrewInstaller()
-    private let screenText = ScreenText()
     private var colorHotKey: HotKey?
     private var dictionaryHotKey: HotKey?
     private let dictionary = Dictionary()
@@ -47,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var itemHotKeys: [HotKey] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        brew.onChange = { [unowned self] in panel.updateResults() }
         _ = RunningApps.shared // start tracking running apps before the first open
         reloadConfig()
         do { usage = try UsageStats.load(from: UsageStats.storeURL) }
@@ -69,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if visible { reminders.combos = reminderCombos; reminders.start() } else {
                 reminders.stop()
-                brew.clearFinished()
+                activeExtensions.forEach { $0.panelDidClose() }
                 // Once the close has settled, get the apps list drawn for the next opening.
                 DispatchQueue.main.async { [weak self] in self?.prewarm() }
             }
@@ -275,7 +272,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var commands: [Command] {
         var list = [
             Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
-            Command(id: "ocr_screenshot", title: "Copy Text from Screen") { [unowned self] in screenText.capture() },
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },
@@ -286,15 +282,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "sleep", title: "Sleep") { Power.sleep() },
             Command(id: "restart", title: "Restart") { Power.restart() },
             Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
-            // Open the launcher on "brew install " / "brew uninstall "; the entry appears as you type a name.
-            Command(id: "brew_install", title: "Brew Install", keepsOpen: true) { [unowned self] in
-                if reloadConfig() { applyConfig() }
-                panel.present(appsMode, query: "brew install ", selectQuery: false)
-            },
-            Command(id: "brew_uninstall", title: "Brew Uninstall", keepsOpen: true) { [unowned self] in
-                if reloadConfig() { applyConfig() }
-                panel.present(appsMode, query: "brew uninstall ", selectQuery: false)
-            },
         ]
         if config.clipboard.enabled {
             list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
@@ -310,11 +297,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var allExtensions: [LauncherExtension] = {
         let host = ExtensionHost(
             present: { [unowned self] mode in toggle(mode, named: mode.name) },
-            root: { [unowned self] in panel.present(appsMode) },
+            root: { [unowned self] query in
+                if reloadConfig() { applyConfig() }
+                panel.present(appsMode, query: query, selectQuery: query.isEmpty)
+            },
+            setQuery: { [unowned self] in panel.setQuery($0) },
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback })
-        return [CalculatorExtension(host: host), KeePassXCExtension(host: host), SpotifyExtension()]
+        return [CalculatorExtension(host: host), BrewExtension(host: host), ScreenshotExtension(),
+                KeePassXCExtension(host: host), SpotifyExtension()]
     }()
     private var activeExtensions: [LauncherExtension] = []
 
@@ -398,12 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let catalog = catalog(at: Date())
             let blank = Self.isBlank(q)
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
-            var lead: [PanelItem] = []
-            if let (action, args) = Brew.command(fromQuery: q) { lead = [brewItem(action, args)] }
-            else if let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
-            // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
-            else if blank { lead = brew.recent.map { brewItem($0.action, $0.args) } }
-            else { lead = activeExtensions.flatMap { $0.lead(for: q) } }
+            var lead = activeExtensions.flatMap { $0.lead(for: q) }
+            if lead.isEmpty, let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
             return PanelResults(count: lead.count + found.count) { [unowned self] i in
                 if i < lead.count { return lead[i] }
                 let hit = found[i - lead.count]
@@ -443,30 +431,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PanelItem(title: url.absoluteString, iconPath: nil, symbol: config.commandSymbols["url"] ?? "globe",
                   kind: .url, restoresFocus: false) {
             NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// The entry for a typed `brew install …` or `brew uninstall …`: runs it in place and shows its progress.
-    private func brewItem(_ action: Brew.Action, _ args: [String]) -> PanelItem {
-        let name = args.joined(separator: " ")
-        let run = { [unowned self] in
-            brew.run(action, args)
-            panel.setQuery("")
-        }
-        switch brew.state(for: action, args) {
-        case nil:
-            return PanelItem(title: "\(action.verb) \(name)", iconPath: nil,
-                             symbol: config.commandSymbols["brew_" + action.rawValue] ?? "shippingbox",
-                             kind: ItemKind(label: "Homebrew"), keepsOpen: true, action: run)
-        case .running(let status):
-            return PanelItem(title: "\(action.ongoing) \(name)", iconPath: nil, kind: ItemKind(label: status, standalone: true),
-                             keepsOpen: true, busy: true) {}
-        case .done(let status):
-            return PanelItem(title: "\(action.past) \(name)", iconPath: nil, symbol: "checkmark.circle",
-                             kind: ItemKind(label: status, standalone: true), keepsOpen: true, action: run)
-        case .failed(let status):
-            return PanelItem(title: "Couldn't \(action.rawValue) \(name)", iconPath: nil, symbol: "xmark.octagon",
-                             kind: ItemKind(label: status, standalone: true), keepsOpen: true, action: run)
         }
     }
 

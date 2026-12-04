@@ -7,6 +7,8 @@ import Testing
         #expect(c.extensions["calculator"]?.enabled == true)
         #expect(c.extensions["keepassxc"]?.enabled == false)
         #expect(c.extensions["spotify"]?.enabled == false)
+        #expect(c.extensions["brew"]?.enabled == true)
+        #expect(c.extensions["screenshot"]?.enabled == true)
         #expect(try c.extensions["keepassxc"]?.int("clear_after") == 30)
         #expect(c.commandSymbols["keepassxc:search"] == "key")
     }

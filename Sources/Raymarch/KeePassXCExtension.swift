@@ -80,7 +80,7 @@ final class KeePassXCExtension: LauncherExtension {
                 }
             }
         } onClose: { [unowned self] in
-            host.root()
+            host.root("")
         }
     }
 
