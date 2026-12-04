@@ -8,7 +8,8 @@ DEST_DIR=${INSTALL_DIR:-$HOME/Applications}
 DEST="$DEST_DIR/Raymarch.app"
 STAGE=.build/stage
 
-APP=$(scripts/bundle.sh "$STAGE" | tail -n 1)
+APP="$STAGE/Raymarch.app"
+scripts/bundle.sh "$STAGE"
 mkdir -p "$DEST_DIR"
 
 # Quit the running copy (only the installed bundle, not one started with make run) and wait for it to exit.
