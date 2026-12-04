@@ -282,7 +282,7 @@ public struct Config {
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
     enabled = true
 
-    # KeePassXC: "Search Passwords" lists a KeePassXC database's entries; Enter pastes the password.
+    # KeePassXC: keepassxc:search lists a KeePassXC database's entries; Enter pastes the password.
     # Needs keepassxc-cli (brew install --cask keepassxc). The master password is asked for once and
     # kept in the macOS keychain; a wrong one is forgotten and asked for again.
     [extensions.keepassxc]
@@ -293,7 +293,7 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
-    # Spotify: "Spotify Play/Pause" (spotify:play_pause). The first use asks for Automation permission.
+    # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
     enabled = false
 

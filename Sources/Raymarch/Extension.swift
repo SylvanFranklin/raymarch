@@ -6,7 +6,7 @@ struct Command {
     /// Key under [commands.symbols] and [hotkeys.commands] in the config. An extension's commands
     /// are "<extension>:<name>", e.g. "keepassxc:search"; it gives only the name and the prefix is added.
     var id: String
-    let title: String
+    var title: String
     var keepsOpen = false
     let run: () -> Void
 }
@@ -25,7 +25,8 @@ protocol LauncherExtension: AnyObject {
     /// Reads its settings; called on launch and whenever the config changes, only while enabled.
     /// Throwing leaves the extension off and logs why.
     func apply(_ settings: ExtensionSettings) throws
-    /// Its commands, with ids that are just the name, e.g. "search"; the launcher adds "<id>:".
+    /// Its commands, with ids that are just the name, e.g. "search"; the launcher adds "<id>:" and shows
+    /// that as the command's name, so the title given here is not shown.
     var commands: [Command] { get }
     /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke, so keep it cheap.
     func lead(for query: String) -> [PanelItem]
@@ -35,9 +36,9 @@ extension LauncherExtension {
     /// "<extension>:<name>", the id of one of its commands (or a row's symbol) in the config.
     static func qualified(_ name: String) -> String { "\(id):\(name)" }
 
-    /// Its commands with their ids qualified.
+    /// Its commands with their ids qualified; the qualified id is also the name shown, e.g. "spotify:play_pause".
     var qualifiedCommands: [Command] {
-        commands.map { var c = $0; c.id = Self.qualified(c.id); return c }
+        commands.map { var c = $0; c.id = Self.qualified(c.id); c.title = c.id; return c }
     }
     func apply(_ settings: ExtensionSettings) throws {}
     var commands: [Command] { [] }

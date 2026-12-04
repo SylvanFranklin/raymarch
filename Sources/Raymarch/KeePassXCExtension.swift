@@ -39,7 +39,7 @@ final class KeePassXCExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "search", title: "Search Passwords") { [unowned self] in open() }]
+        [Command(id: "search", title: "search") { [unowned self] in open() }]
     }
 
     private var name: String { (database as NSString).lastPathComponent }

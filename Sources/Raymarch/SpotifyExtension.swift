@@ -7,7 +7,7 @@ final class SpotifyExtension: LauncherExtension {
     private static let queue = DispatchQueue(label: "raymarch.spotify")
 
     var commands: [Command] {
-        [Command(id: "play_pause", title: "Spotify Play/Pause") { Self.tell("playpause") }]
+        [Command(id: "play_pause", title: "play_pause") { Self.tell("playpause") }]
     }
 
     /// Sends Spotify a command, launching it first if it is not running.
