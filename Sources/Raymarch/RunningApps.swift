@@ -42,7 +42,8 @@ final class RunningApps {
 
     private func real(_ path: String) -> String {
         if let r = resolved[path] { return r }
-        let r = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        var r = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        r.makeContiguousUTF8() // a bridged string is slow to hash, and this one is looked up on every redraw
         resolved[path] = r
         return r
     }

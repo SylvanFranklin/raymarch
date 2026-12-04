@@ -10,6 +10,7 @@ search locations and keybinds — lives in one TOML file.
 make run     # start the launcher (default hotkey: alt+space; clipboard history: alt+v)
 make check   # validate the config and print where it lives
 make test    # run the unit tests
+make bench   # time searching, typing, moving the selection and opening against your own apps
 make install # build Raymarch.app, install it to ~/Applications and (re)start it
 make watch   # reinstall automatically whenever the sources change
 ```

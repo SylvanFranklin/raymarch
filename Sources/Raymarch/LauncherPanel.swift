@@ -19,39 +19,83 @@ private extension Modifiers {
     }
 }
 
-private final class ResultRow: FlippedView {
-    let icon = NSImageView()
-    let label = NSTextField(labelWithString: "")
-    /// Right-aligned kind, e.g. "Application" or "Command".
-    let kind = NSTextField(labelWithString: "")
-    /// A shortcut that opens the item elsewhere, left of the kind.
-    let shortcut = KeycapsView()
-    /// The kind is a status sized on its own (ItemKind.standalone).
-    var kindStandalone = false
-    /// Shown in place of the icon while the item is busy, e.g. a brew install in progress.
-    let spinner: NSProgressIndicator = {
-        let s = NSProgressIndicator()
-        s.style = .spinning
-        s.controlSize = .small
-        s.isDisplayedWhenStopped = false
-        return s
-    }()
+/// Lines of text laid out once and kept, so a title scrolling back into view or a kind shown on every
+/// row is never shaped twice. A style is a font and a color, registered up front.
+private final class LineCache {
+    struct Line {
+        let line: CTLine
+        let width: CGFloat
+    }
+
+    private struct Key: Hashable {
+        let text: String
+        let style: Int
+        /// 0 for the whole line, otherwise the width it was cut to fit.
+        let width: Int
+    }
+
+    private var attributes: [CFDictionary] = []
+    private var lines: [Key: Line] = [:]
+
+    func addStyle(font: NSFont, color: NSColor) -> Int {
+        attributes.append([kCTFontAttributeName as String: font,
+                           kCTForegroundColorAttributeName as String: color.cgColor] as CFDictionary)
+        return attributes.count - 1
+    }
+
+    func line(_ text: String, style: Int) -> Line {
+        let key = Key(text: text, style: style, width: 0)
+        if let hit = lines[key] { return hit }
+        let made = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text as CFString, attributes[style]))
+        return store(Line(line: made, width: CGFloat(CTLineGetTypographicBounds(made, nil, nil, nil))), for: key)
+    }
+
+    /// The line, ending in an ellipsis if it is wider than `width`.
+    func line(_ text: String, style: Int, fitting width: CGFloat) -> Line {
+        let whole = line(text, style: style)
+        guard whole.width > width else { return whole }
+        let key = Key(text: text, style: style, width: max(1, Int(width)))
+        if let hit = lines[key] { return hit }
+        let ellipsis = line("…", style: style).line
+        let cut = CTLineCreateTruncatedLine(whole.line, Double(max(0, width)), .end, ellipsis) ?? ellipsis
+        return store(Line(line: cut, width: CGFloat(CTLineGetTypographicBounds(cut, nil, nil, nil))), for: key)
+    }
+
+    private func store(_ line: Line, for key: Key) -> Line {
+        // Clipboard entries and definitions come and go; start over rather than grow without bound.
+        if lines.count >= 4096 { lines.removeAll(keepingCapacity: true) }
+        lines[key] = line
+        return line
+    }
 }
 
-/// Keys drawn as small outlined caps, e.g. [⌥] [A].
-private final class KeycapsView: NSView {
-    var keys: [String] = [] { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var font = NSFont.systemFont(ofSize: 11) { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var textColor = NSColor.labelColor
-    var borderColor = NSColor.separatorColor
+/// Draws keys as small outlined caps, e.g. [⌥] [A], measuring each key once. Coordinates are flipped.
+private final class Keycaps {
+    let font: NSFont
+    let textColor: NSColor
+    let borderColor: NSColor
+    let capHeight: CGFloat
 
     private let gap: CGFloat = 4, inset: CGFloat = 5, minWidth: CGFloat = 18
+    private let attributes: CFDictionary
 
-    private var attrs: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: textColor] }
-    private var capHeight: CGFloat { ceil(font.ascender - font.descender) + 4 }
-    private func capWidth(_ k: String) -> CGFloat {
-        if let image = symbol(for: k) { return max(minWidth, ceil(fitted(image).width) + inset * 2) }
-        return max(minWidth, ceil((k as NSString).size(withAttributes: attrs).width) + inset * 2)
+    private struct Cap {
+        let width: CGFloat
+        /// Size of what is drawn inside: the text's line, or the symbol.
+        let size: NSSize
+        let line: CTLine?
+        let ascent: CGFloat
+        let image: NSImage?
+    }
+    private var caps: [String: Cap] = [:]
+
+    init(font: NSFont, textColor: NSColor, borderColor: NSColor) {
+        self.font = font
+        self.textColor = textColor
+        self.borderColor = borderColor
+        capHeight = ceil(font.ascender - font.descender) + 4
+        attributes = [kCTFontAttributeName as String: font,
+                      kCTForegroundColorAttributeName as String: textColor.cgColor] as CFDictionary
     }
 
     /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond, and shift uses
@@ -68,40 +112,365 @@ private final class KeycapsView: NSView {
                 .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
     }
 
-    /// The symbol's size, shrunk if needed to leave a 3pt margin inside its cap.
-    private func fitted(_ image: NSImage) -> NSSize {
-        let room = capHeight - 6, s = image.size
-        return s.height > room ? NSSize(width: s.width * room / s.height, height: room) : s
+    private func cap(_ key: String) -> Cap {
+        if let hit = caps[key] { return hit }
+        let cap: Cap
+        if let image = symbol(for: key) {
+            // The symbol's size, shrunk if needed to leave a 3pt margin inside its cap.
+            let room = capHeight - 6, s = image.size
+            let size = s.height > room ? NSSize(width: s.width * room / s.height, height: room) : s
+            cap = Cap(width: max(minWidth, ceil(size.width) + inset * 2), size: size, line: nil, ascent: 0, image: image)
+        } else {
+            let line = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, key as CFString, attributes))
+            var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+            let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+            cap = Cap(width: max(minWidth, ceil(width) + inset * 2),
+                      size: NSSize(width: width, height: ascent + descent + leading), line: line, ascent: ascent, image: nil)
+        }
+        caps[key] = cap
+        return cap
     }
 
-    override var intrinsicContentSize: NSSize {
+    func size(_ keys: [String]) -> NSSize {
         guard !keys.isEmpty else { return .zero }
-        let w = keys.map(capWidth).reduce(0, +) + gap * CGFloat(keys.count - 1)
-        return NSSize(width: w, height: capHeight)
+        var width = gap * CGFloat(keys.count - 1)
+        for k in keys { width += cap(k).width }
+        return NSSize(width: width, height: capHeight)
     }
+
+    /// Draws the caps with their top left corner at `origin`. The context's text matrix must be flipped.
+    func draw(_ keys: [String], at origin: NSPoint, in ctx: CGContext) {
+        var x = origin.x
+        ctx.setStrokeColor(borderColor.cgColor)
+        ctx.setLineWidth(1)
+        for k in keys {
+            let c = cap(k)
+            let box = NSRect(x: x, y: origin.y, width: c.width, height: capHeight).insetBy(dx: 0.5, dy: 0.5)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            ctx.strokePath()
+            if let image = c.image {
+                // Symbols are drawn by AppKit, which needs its own context around ours when a row is drawing.
+                let current = NSGraphicsContext.current
+                let wrap = current?.cgContext !== ctx
+                if wrap { NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true) }
+                image.draw(in: NSRect(x: (box.midX - c.size.width / 2).rounded(), y: (box.midY - c.size.height / 2).rounded(),
+                                      width: c.size.width, height: c.size.height),
+                           from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                if wrap { NSGraphicsContext.current = current }
+            } else if let line = c.line {
+                // The line's top sits on a whole point, as drawing a string at a point puts it.
+                ctx.textPosition = CGPoint(x: box.midX - c.size.width / 2, y: (box.midY - c.size.height / 2).rounded(.down) + c.ascent)
+                CTLineDraw(line, ctx)
+            }
+            x += c.width + gap
+        }
+    }
+}
+
+/// Key caps as a view of their own, for the footer and the actions menu.
+private final class KeycapsView: NSView {
+    var keys: [String] = [] {
+        didSet { if keys != oldValue { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    }
+    var font = NSFont.systemFont(ofSize: 11) { didSet { restyle() } }
+    var textColor = NSColor.labelColor { didSet { restyle() } }
+    var borderColor = NSColor.separatorColor { didSet { restyle() } }
+
+    private var made: Keycaps?
+    private var caps: Keycaps {
+        if let made { return made }
+        let caps = Keycaps(font: font, textColor: textColor, borderColor: borderColor)
+        made = caps
+        return caps
+    }
+
+    private func restyle() {
+        made = nil
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
+    }
+
+    override var isFlipped: Bool { true }
+
+    override var intrinsicContentSize: NSSize { caps.size(keys) }
 
     override func draw(_ dirtyRect: NSRect) {
-        var x: CGFloat = 0
-        let h = capHeight, y = (bounds.height - h) / 2
-        for k in keys {
-            let w = capWidth(k)
-            let cap = NSRect(x: x, y: y, width: w, height: h).insetBy(dx: 0.5, dy: 0.5)
-            let path = NSBezierPath(roundedRect: cap, xRadius: 4, yRadius: 4)
-            borderColor.setStroke()
-            path.lineWidth = 1
-            path.stroke()
-            if let image = symbol(for: k) {
-                let s = fitted(image)
-                image.draw(in: NSRect(x: (cap.midX - s.width / 2).rounded(), y: (cap.midY - s.height / 2).rounded(),
-                                      width: s.width, height: s.height))
-                x += w + gap
-                continue
-            }
-            let size = (k as NSString).size(withAttributes: attrs)
-            (k as NSString).draw(at: NSPoint(x: cap.midX - size.width / 2, y: cap.midY - size.height / 2),
-                                 withAttributes: attrs)
-            x += w + gap
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        caps.draw(keys, at: NSPoint(x: 0, y: (bounds.height - caps.capHeight) / 2), in: ctx)
+    }
+}
+
+/// A row of the actions menu.
+private final class MenuRow: FlippedView {
+    let label = NSTextField(labelWithString: "")
+    let shortcut = KeycapsView()
+}
+
+/// Everything a result row shows. A row draws again only when this changes, so moving the selection
+/// or typing a letter that leaves the list as it was redraws nothing.
+private struct RowContent: Equatable {
+    var title = ""
+    /// Right-aligned kind, e.g. "Application" or "Command"; empty shows none.
+    var kind = ""
+    /// Running apps show their kind in the accent color.
+    var kindAccent = false
+    /// The kind's width: the column shared by the rows showing, or its own for a one-off status.
+    var kindWidth: CGFloat = 0
+    /// A shortcut that opens the item elsewhere, left of the kind.
+    var keys: [String] = []
+    /// The icon, as pixels at the size it is shown.
+    var image: CGImage?
+    /// A spinner stands in for the icon, e.g. while a brew install is in progress.
+    var busy = false
+
+    static func == (a: RowContent, b: RowContent) -> Bool {
+        a.image === b.image && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+            && a.title == b.title && a.kind == b.kind && a.keys == b.keys
+    }
+}
+
+/// Fonts, colors and measurements shared by the result rows, made once per build.
+private final class RowStyle {
+    let rowHeight: CGFloat, pad: CGFloat, iconSize: CGFloat
+    let lines = LineCache()
+    let title: Int, kind: Int, kindAccent: Int
+    /// Where each text's baseline sits below the top of the row.
+    let titleBaseline: CGFloat, kindBaseline: CGFloat
+    let caps: Keycaps
+    let spinnerAppearance: NSAppearance?
+
+    init(_ a: Config.Appearance, font: NSFont, titleHeight: CGFloat) {
+        rowHeight = a.rowHeight
+        pad = a.padding
+        iconSize = a.rowHeight * 0.75
+        let kindFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
+        let keyFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
+        title = lines.addStyle(font: font, color: NSColor(a.foreground))
+        kind = lines.addStyle(font: kindFont, color: NSColor(a.dimmed))
+        kindAccent = lines.addStyle(font: kindFont, color: NSColor(a.accent))
+        titleBaseline = Self.baseline(font, lineHeight: titleHeight, in: a.rowHeight)
+        kindBaseline = Self.baseline(kindFont, lineHeight: LauncherPanel.lineHeight(kindFont), in: a.rowHeight)
+        caps = Keycaps(font: keyFont, textColor: NSColor(a.foreground), borderColor: NSColor(a.dimmed))
+        let bg = a.background
+        spinnerAppearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
+    }
+
+    /// The baseline of a line `lineHeight` tall centered in the row, as a label lays it out.
+    private static func baseline(_ font: NSFont, lineHeight: CGFloat, in rowHeight: CGFloat) -> CGFloat {
+        (rowHeight - lineHeight) / 2 + font.ascender
+    }
+
+    /// Width of a kind label, with the 2pt a label leaves on each side of its text.
+    func kindWidth(_ text: String) -> CGFloat { ceil(lines.line(text, style: kind).width) + 4 }
+}
+
+/// One result row, drawn in a single pass into a single layer: icon, title, key caps and kind.
+private final class RowView: NSView {
+    private let style: RowStyle
+    private(set) var content = RowContent()
+    /// Whether the layer shows something other than `content`.
+    private var stale = true
+    /// The key caps and kind, as a layer of their own against the right edge.
+    private var right: CALayer?
+    private var spinner: NSProgressIndicator?
+    /// How many rows have been drawn since launch, for --bench.
+    nonisolated(unsafe) static var draws = 0
+
+    init(style: RowStyle) {
+        self.style = style
+        super.init(frame: .zero)
+        wantsLayer = true
+        // Drawn only when its content changes; moving or showing it reuses what is already drawn.
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        // The layer's contents are the left patch only: kept at their size against the left edge.
+        layerContentsPlacement = .left
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+
+    private var iconFrame: NSRect {
+        NSRect(x: style.pad / 2, y: (style.rowHeight - style.iconSize) / 2, width: style.iconSize, height: style.iconSize)
+    }
+
+    func show(_ new: RowContent) {
+        guard new != content else { return }
+        let busyChanged = new.busy != content.busy
+        content = new
+        stale = true
+        needsDisplay = true
+        if busyChanged { setSpinning(new.busy) }
+    }
+
+    private func setSpinning(_ on: Bool) {
+        if on, spinner == nil {
+            let s = NSProgressIndicator()
+            s.style = .spinning
+            s.controlSize = .small
+            s.isDisplayedWhenStopped = false
+            s.appearance = style.spinnerAppearance
+            s.frame = iconFrame.insetBy(dx: style.iconSize * 0.15, dy: style.iconSize * 0.15)
+            addSubview(s)
+            spinner = s
         }
+        spinner?.isHidden = !on
+        if on { spinner?.startAnimation(nil) } else { spinner?.stopAnimation(nil) }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    /// Where everything in the row goes. The row is two patches of pixels, the icon and title on the
+    /// left and the key caps and kind on the right, with nothing drawn (or stored, or sent to the window
+    /// server) for the empty stretch between them.
+    private struct Layout {
+        var titleX: CGFloat = 0
+        var title: CTLine?
+        /// Width of the left patch: up to the end of the title.
+        var leftWidth: CGFloat = 0
+        var kind: CTLine?
+        var kindX: CGFloat = 0
+        var capsX: CGFloat = 0
+        var capsY: CGFloat = 0
+        /// Where the right patch starts; the row's width when there is none.
+        var rightX: CGFloat = 0
+    }
+
+    private func layout(scale: CGFloat) -> Layout {
+        let c = content, pad = style.pad, width = bounds.width
+        var l = Layout()
+        l.titleX = c.image == nil && !c.busy ? pad / 2 : pad + style.iconSize
+        var capsRight = width - pad / 2, titleRight = capsRight
+        l.rightX = width
+        if !c.kind.isEmpty {
+            l.kindX = width - pad - c.kindWidth
+            l.kind = style.lines.line(c.kind, style: c.kindAccent ? style.kindAccent : style.kind, fitting: c.kindWidth - 4).line
+            capsRight = l.kindX - pad * 2
+            titleRight = l.kindX - pad
+            l.rightX = l.kindX
+        }
+        if !c.keys.isEmpty {
+            let size = style.caps.size(c.keys)
+            l.capsX = capsRight - ceil(size.width)
+            l.capsY = (style.rowHeight - size.height) / 2
+            titleRight = l.capsX - pad
+            l.rightX = l.capsX
+        }
+        // A label keeps 2pt clear on each side of its text.
+        let title = style.lines.line(c.title, style: style.title, fitting: max(0, titleRight - l.titleX - 4))
+        l.title = title.line
+        // Patches start and end on whole pixels, so the same pixels come out wherever a patch is put.
+        l.rightX = max(0, (l.rightX * scale).rounded(.down) / scale - 1)
+        l.leftWidth = min(l.rightX, ((l.titleX + title.width + 6) * scale).rounded(.up) / scale)
+        return l
+    }
+
+    private func drawLeft(_ l: Layout, in ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        if let image = content.image, !content.busy {
+            // Centered in the icon's square on whole pixels and at its own size, so it is copied as it is.
+            let frame = iconFrame
+            let w = CGFloat(image.width) / scale, h = CGFloat(image.height) / scale
+            let x = ((frame.midX - w / 2) * scale).rounded() / scale, y = ((frame.midY - h / 2) * scale).rounded() / scale
+            ctx.saveGState()
+            ctx.translateBy(x: x, y: y + h)
+            ctx.scaleBy(x: 1, y: -1)
+            // With nothing under the row yet, the icon's pixels replace what is there instead of blending over it.
+            if ontoClear { ctx.setBlendMode(.copy) }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.restoreGState()
+        }
+        if let title = l.title {
+            ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
+            CTLineDraw(title, ctx)
+        }
+    }
+
+    private func drawRight(_ l: Layout, in ctx: CGContext) {
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        if let kind = l.kind {
+            ctx.textPosition = CGPoint(x: l.kindX + 2, y: style.kindBaseline)
+            CTLineDraw(kind, ctx)
+        }
+        if !content.keys.isEmpty { style.caps.draw(content.keys, at: NSPoint(x: l.capsX, y: l.capsY), in: ctx) }
+    }
+
+    /// The row is drawn here into plain 8-bit pixels in the window's color space, which become the
+    /// layers' contents. A view drawing itself the usual way gets a backing store shared with the window
+    /// server, in a deep pixel format on a wide-color display: slower to draw into, and each update first
+    /// waits for the server to let go of the last one.
+    override func updateLayer() {
+        guard stale, let layer, let window else { return }
+        let scale = window.backingScaleFactor, height = bounds.height
+        let space = window.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let l = layout(scale: scale)
+        Self.draws += 1
+        stale = false
+
+        // The left patch is the view's own layer's contents.
+        layer.contentsScale = scale
+        layer.contents = Self.pixels(width: l.leftWidth, height: height, scale: scale, space: space) { ctx in
+            drawLeft(l, in: ctx, scale: scale, ontoClear: true)
+        }
+
+        let rightWidth = bounds.width - l.rightX
+        guard rightWidth > 0 else {
+            right?.isHidden = true
+            return
+        }
+        let right = self.right ?? {
+            let made = CALayer()
+            // A bare layer animates every change unless told not to.
+            made.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
+            layer.addSublayer(made)
+            self.right = made
+            return made
+        }()
+        right.isHidden = false
+        right.contentsScale = scale
+        right.frame = CGRect(x: l.rightX, y: 0, width: rightWidth, height: height)
+        right.contents = Self.pixels(width: rightWidth, height: height, scale: scale, space: space) { ctx in
+            ctx.translateBy(x: -l.rightX, y: 0)
+            drawRight(l, in: ctx)
+        }
+    }
+
+    /// A patch of pixels `width` by `height` points drawn by `draw`, with the origin at its top left.
+    private static func pixels(width: CGFloat, height: CGFloat, scale: CGFloat, space: CGColorSpace,
+                               draw: (CGContext) -> Void) -> CGImage? {
+        let w = Int((width * scale).rounded()), h = Int((height * scale).rounded())
+        let bytesPerRow = w * 4, size = bytesPerRow * h
+        // The pixels are handed to the image as they are, to free when it is done: no copy is made.
+        guard size > 0, let pixels = calloc(size, 1) else { return nil }
+        guard let ctx = CGContext(data: pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                                  space: space, bitmapInfo: IconCache.bitmapInfo),
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size,
+                                            releaseData: { _, data, _ in free(UnsafeMutableRawPointer(mutating: data)) })
+        else { free(pixels); return nil }
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: scale, y: -scale)
+        draw(ctx)
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: bytesPerRow, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: IconCache.bitmapInfo), provider: provider,
+                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        stale = true
+        needsDisplay = true
+    }
+
+    /// Draws the row now if it has changed, even in a hidden window, which is never asked to draw.
+    func drawIfStale() { updateLayer() }
+
+    /// Only reached when something draws the view outside its layers, as --snapshot does.
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let scale = window?.backingScaleFactor ?? 2, l = layout(scale: scale)
+        drawLeft(l, in: ctx, scale: scale, ontoClear: false)
+        drawRight(l, in: ctx)
     }
 }
 
@@ -154,6 +523,33 @@ struct PanelItem {
     let action: () -> Void
 }
 
+/// The results of a search. Rows are made only when they are shown, so a search that matches
+/// hundreds of items builds the dozen on screen.
+final class PanelResults {
+    let count: Int
+    private let make: (Int) -> PanelItem
+    private var made: [Int: PanelItem] = [:]
+
+    init(count: Int, make: @escaping (Int) -> PanelItem) {
+        self.count = count
+        self.make = make
+    }
+
+    convenience init(_ items: [PanelItem]) { self.init(count: items.count) { items[$0] } }
+
+    static let empty = PanelResults([])
+
+    var isEmpty: Bool { count == 0 }
+    var first: PanelItem? { count > 0 ? self[0] : nil }
+
+    subscript(index: Int) -> PanelItem {
+        if let item = made[index] { return item }
+        let item = make(index)
+        made[index] = item
+        return item
+    }
+}
+
 /// What to do to a running app.
 enum AppControl { case quit, forceQuit, restart }
 
@@ -162,13 +558,13 @@ struct PanelMode {
     let name: String
     let placeholder: String
     /// Called with the query on open (empty), on every edit and on requery.
-    let search: (String) -> [PanelItem]
+    let search: (String) -> PanelResults
     /// What the close keybind does; nil closes the panel. Sub-views use it to go back to the root.
     var onClose: (() -> Void)? = nil
 }
 
 final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
-    private(set) var mode = PanelMode(name: "", placeholder: "", search: { _ in [] })
+    private(set) var mode = PanelMode(name: "", placeholder: "", search: { _ in .empty })
 
     /// The config as written; `config` is this with the zoom applied to sizes.
     private var baseConfig: Config
@@ -183,23 +579,43 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Drawn behind the empty field instead of its own placeholder, which AppKit lays out with the
     /// default font's line metrics and so clips the top of larger fonts.
     private let placeholder = NSTextField(labelWithString: "")
-    private var rows: [ResultRow] = []
-    private var results: [PanelItem] = []
+    private var rows: [RowView] = []
+    private var style: RowStyle!
+    /// Sits behind the selected row. Moving the selection moves this and draws nothing.
+    private let selectionView = NSView()
+    private var results = PanelResults.empty
+    /// The search text as last searched for. Asking the field for it makes it check with its editor each
+    /// time, so everything but the search itself reads this.
+    private var query = ""
     private var selected = 0
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
     private var keyMonitor: Any?
     /// Trackpad scroll distance not yet turned into whole rows.
     private var scrollRemainder: CGFloat = 0
-    private var symbolCache: [String: NSImage] = [:]
+    /// Symbols and ready-made images (color swatches) as pixels at icon size, made once each.
+    private var symbolCache: [String: CGImage] = [:]
+    private var readyImages: [ObjectIdentifier: (source: NSImage, pixels: CGImage)] = [:]
     /// Text metrics measured once per build rather than on every keystroke: the search field's and a
-    /// row label's height, and each kind label's size.
+    /// row label's height, and the footer's.
     private var fieldHeight: CGFloat = 0
     private var rowLabelHeight: CGFloat = 0
-    private var kindSizes: [String: NSSize] = [:]
-    /// What the footer hints were last laid out for; while it holds, their views are reused.
-    private var footerHintsKey: String?
-    private var footerHintsRight: CGFloat = 0
+    private var footerHeight: CGFloat = 0
+    /// What the footer was last laid out for; while it holds, the footer is left alone.
+    private struct FooterState: Equatable {
+        struct Hint: Equatable {
+            let title: String
+            let keys: [String]
+        }
+        let height: CGFloat
+        let status: String
+        let hints: [Hint]
+    }
+    private var footerState: FooterState?
+    /// The message in the footer.
+    private var statusText = "" {
+        didSet { if statusText != oldValue { status.stringValue = statusText } }
+    }
 
     /// Hotkey plumbing, provided by the app delegate. Setting and removing return a message for the footer.
     var onSetHotkey: (HotkeyTarget, KeyCombo) -> String = { _, _ in "" }
@@ -224,8 +640,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private let actionsKeys = KeycapsView()
     /// Commands from the actions menu shown in the footer, left of "Actions", as many as fit.
     private var footerHints: [(label: NSTextField, keys: KeycapsView, run: () -> Void)] = []
+    /// Every hint the footer has shown since it was built, by title and keys.
+    private var hintViews: [String: (label: NSTextField, keys: KeycapsView)] = [:]
     private let actionsMenuView = FlippedView()
-    private var menuRows: [ResultRow] = []
+    private var menuRows: [MenuRow] = []
     private var statusClear: DispatchWorkItem?
 
     private struct MenuEntry {
@@ -291,7 +709,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func build(_ config: Config) {
         self.config = config
         symbolCache = [:]
-        kindSizes = [:]
+        readyImages = [:]
         let a = config.appearance
         font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
             : NSFont(name: a.font, size: a.fontSize) ?? NSFont.systemFont(ofSize: a.fontSize)
@@ -323,51 +741,40 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         rowLabelHeight = Self.lineHeight(font)
         setPlaceholder()
         root.addSubview(field)
+        let pad = a.padding
+        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: a.width - pad * 3, height: fieldHeight)
+        placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
 
-        rows = (0..<rowCapacity).map { _ in
-            let row = ResultRow()
-            row.wantsLayer = true
-            row.layer?.cornerRadius = min(8, a.cornerRadius)
-            row.label.font = font
-            row.label.textColor = NSColor(a.foreground)
-            row.label.lineBreakMode = .byTruncatingTail
-            row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
-            row.kind.textColor = NSColor(a.dimmed)
-            row.kind.alignment = .left
-            row.kind.lineBreakMode = .byTruncatingTail
-            row.shortcut.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
-            row.shortcut.textColor = NSColor(a.foreground)
-            row.shortcut.borderColor = NSColor(a.dimmed)
-            row.icon.imageScaling = .scaleProportionallyUpOrDown
-            row.addSubview(row.icon)
-            row.addSubview(row.label)
-            row.addSubview(row.kind)
-            row.addSubview(row.shortcut)
-            let bg = a.background
-            row.spinner.appearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
-            row.addSubview(row.spinner)
+        // The footer's height decides how many rows fit, so it is measured first.
+        buildFooter(in: root, font: font)
+
+        selectionView.removeFromSuperview()
+        selectionView.wantsLayer = true
+        selectionView.layer?.backgroundColor = NSColor(a.selection).cgColor
+        selectionView.layer?.cornerRadius = min(8, a.cornerRadius)
+        selectionView.isHidden = true
+        root.addSubview(selectionView)
+
+        // One view per row that fits. They are shuffled between these slots as the list changes (see place).
+        let style = RowStyle(a, font: font, titleHeight: rowLabelHeight)
+        self.style = style
+        rows = (0..<rowCapacity).map { i in
+            let row = RowView(style: style)
+            row.frame = NSRect(x: pad, y: headerHeight + Double(i) * a.rowHeight, width: a.width - pad * 2, height: a.rowHeight)
+            row.isHidden = true
             root.addSubview(row)
             return row
         }
-        buildFooter(in: root, font: font)
         buildMenu(in: root, font: font)
         contentView = root
         refresh()
     }
 
     /// Height of one line of text in `font`, as a label lays it out.
-    private static func lineHeight(_ font: NSFont) -> CGFloat {
+    fileprivate static func lineHeight(_ font: NSFont) -> CGFloat {
         let probe = NSTextField(labelWithString: "Ag")
         probe.font = font
         return ceil(probe.intrinsicContentSize.height)
-    }
-
-    private func kindSize(_ row: ResultRow) -> NSSize {
-        let text = row.kind.stringValue
-        if let s = kindSizes[text] { return s }
-        let s = row.kind.intrinsicContentSize
-        kindSizes[text] = s
-        return s
     }
 
     private func smallFont(_ scale: CGFloat) -> NSFont {
@@ -378,7 +785,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let a = config.appearance
         footer.subviews.forEach { $0.removeFromSuperview() }
         footerHints = []
-        footerHintsKey = nil
+        hintViews = [:]
+        footerState = nil
         footerLine.wantsLayer = true
         footerLine.layer?.backgroundColor = NSColor(a.border).cgColor
         status.font = smallFont(0.8)
@@ -393,6 +801,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         for v in [footerLine, status, actionsLabel, actionsKeys] { footer.addSubview(v) }
         footer.isHidden = !a.footer
         root.addSubview(footer)
+        footerHeight = !a.footer ? 0
+            : max(ceil(actionsKeys.intrinsicContentSize.height), ceil(actionsLabel.intrinsicContentSize.height)) + headerInset * 2
     }
 
     private func buildMenu(in root: NSView, font: NSFont) {
@@ -404,7 +814,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         actionsMenuView.layer?.borderWidth = max(1, a.borderWidth)
         actionsMenuView.layer?.cornerRadius = min(10, a.cornerRadius)
         menuRows = (0..<7).map { _ in
-            let row = ResultRow()
+            let row = MenuRow()
             row.wantsLayer = true
             row.layer?.cornerRadius = min(6, a.cornerRadius)
             row.label.font = smallFont(0.9)
@@ -432,15 +842,19 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         return max(a.rowHeight, fieldHeight) + a.padding * 2
     }
 
-    private var footerHeight: CGFloat {
-        guard config.appearance.footer else { return 0 }
-        let content = max(ceil(actionsKeys.intrinsicContentSize.height), ceil(actionsLabel.intrinsicContentSize.height))
-        return content + headerInset * 2
-    }
-
     private func layoutFooter(height: CGFloat) {
         let a = config.appearance, pad = a.padding, fh = footerHeight
         guard a.footer else { return }
+        // Menu commands are offered right to left before "Actions" in menu order, while they fit. Moving
+        // the selection mostly leaves the same ones: then the footer stays as it is and takes the new actions.
+        let shownEntries = overlay == .none ? menuEntries.filter(\.inFooter) : []
+        let state = FooterState(height: height, status: statusText,
+                                hints: shownEntries.map { FooterState.Hint(title: $0.title, keys: $0.keys) })
+        if state == footerState {
+            for i in footerHints.indices { footerHints[i].run = shownEntries[i].run }
+            return
+        }
+        footerState = state
         footer.frame = NSRect(x: 0, y: height - fh, width: a.width, height: fh)
         footerLine.frame = NSRect(x: 0, y: 0, width: a.width, height: 1)
         let keys = actionsKeys.intrinsicContentSize
@@ -449,37 +863,35 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let label = actionsLabel.intrinsicContentSize
         actionsLabel.frame = NSRect(x: actionsKeys.frame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
                                     width: ceil(label.width), height: ceil(label.height))
-        // Menu commands, laid out right to left before "Actions" in menu order, while they fit. A status
-        // message keeps the room it needs (up to half the footer); it truncates past that.
-        let statusWidth = status.stringValue.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
+        // A status message keeps the room it needs (up to half the footer); it truncates past that.
+        let statusWidth = statusText.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
         let leftLimit = pad * 1.5 + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
-        let entries = overlay == .none ? menuEntries : []
         let available = actionsLabel.frame.minX - pad * 2 - leftLimit
-        // Moving the selection mostly leaves the same hints in the same room: keep their views, take the new actions.
-        let shownEntries = entries.filter(\.inFooter)
-        let key = "\(fh) \(available) " + shownEntries.map { $0.title + "\u{1}" + $0.keys.joined() }.joined(separator: "\u{2}")
-        if key == footerHintsKey {
-            for i in footerHints.indices { footerHints[i].run = shownEntries[i].run }
-            let sh = ceil(status.intrinsicContentSize.height)
-            status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
-                                  width: max(0, footerHintsRight - pad * 1.5), height: sh)
-            return
-        }
-        footerHints.forEach { $0.label.removeFromSuperview(); $0.keys.removeFromSuperview() }
+        footerHints.forEach { $0.label.isHidden = true; $0.keys.isHidden = true }
         footerHints = []
         var groups: [(NSTextField, KeycapsView, CGFloat, () -> Void)] = []
         var used: CGFloat = 0
         for entry in shownEntries {
-            let label = NSTextField(labelWithString: entry.title)
-            label.font = actionsLabel.font
-            label.textColor = NSColor(a.foreground)
-            label.sizeToFit()
-            label.frame.size.width = ceil(label.frame.width) + 2 // labels clip their last glyph at the exact width
-            let caps = KeycapsView()
-            caps.font = actionsKeys.font
-            caps.textColor = actionsKeys.textColor
-            caps.borderColor = actionsKeys.borderColor
-            caps.keys = entry.keys
+            // A hint's views are made once and kept in the footer, hidden while it isn't offered.
+            let name = entry.title + "\u{1}" + entry.keys.joined(separator: "\u{1}")
+            let (label, caps) = hintViews[name] ?? {
+                let label = NSTextField(labelWithString: entry.title)
+                label.font = actionsLabel.font
+                label.textColor = NSColor(a.foreground)
+                label.sizeToFit()
+                label.frame.size.width = ceil(label.frame.width) + 2 // labels clip their last glyph at the exact width
+                let caps = KeycapsView()
+                caps.font = actionsKeys.font
+                caps.textColor = actionsKeys.textColor
+                caps.borderColor = actionsKeys.borderColor
+                caps.keys = entry.keys
+                label.isHidden = true
+                caps.isHidden = true
+                footer.addSubview(label)
+                footer.addSubview(caps)
+                hintViews[name] = (label, caps)
+                return (label, caps)
+            }()
             let w = label.frame.width + (entry.keys.isEmpty ? 0 : pad + ceil(caps.intrinsicContentSize.width))
             guard used + w + (groups.isEmpty ? 0 : pad * 2) <= available else { break }
             used += w + (groups.isEmpty ? 0 : pad * 2)
@@ -493,19 +905,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             caps.frame = NSRect(x: label.frame.maxX + pad, y: ((fh - ks.height) / 2).rounded(),
                                 width: ceil(ks.width), height: ceil(ks.height))
             caps.isHidden = caps.keys.isEmpty
-            footer.addSubview(label)
-            footer.addSubview(caps)
+            label.isHidden = false
             footerHints.insert((label, caps, run), at: 0)
             right = x - pad * 2
         }
-        footerHintsKey = key
-        footerHintsRight = right
         let sh = ceil(status.intrinsicContentSize.height)
         status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
                               width: max(0, right - pad * 1.5), height: sh)
     }
 
     private func layoutMenu(height: CGFloat) {
+        if overlay == .none {
+            if !actionsMenuView.isHidden { actionsMenuView.isHidden = true }
+            return
+        }
         let a = config.appearance, pad = a.padding
         // The same popup shows the actions, or the recorder while a hotkey is being set.
         let entries: [MenuEntry]
@@ -595,17 +1008,40 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     // MARK: Hotkeys and messages
 
+    /// Gets the hidden panel ready for its next opening: searches, lays out and draws `mode` with nothing
+    /// typed. Opening it then finds every row already drawn and only has to put the window on screen.
+    func prewarm(_ mode: PanelMode) {
+        guard !isVisible else { return }
+        self.mode = mode
+        setPlaceholder()
+        if !query.isEmpty || !field.stringValue.isEmpty { field.stringValue = "" }
+        query = ""
+        results = mode.search("")
+        selected = 0
+        offset = 0
+        scrollRemainder = 0
+        overlay = .none
+        statusText = ""
+        refresh()
+        // A hidden window lays out and draws nothing by itself, so it is told to.
+        contentView?.layoutSubtreeIfNeeded()
+        for row in rows where !row.isHidden { row.drawIfStale() }
+    }
+
     /// Lays the panel out off screen without taking keyboard focus, for --snapshot: rendering it
     /// must never steal what the user is typing elsewhere.
     func preview(_ mode: PanelMode, query: String = "", actions: Bool = false, record: Bool = false) {
         self.mode = mode
         setPlaceholder()
         field.stringValue = query
+        self.query = query
         results = mode.search(query)
         selected = 0
         offset = 0
         overlay = .none
-        setFrame(NSRect(x: -20000, y: -20000, width: config.appearance.width, height: 1), display: false)
+        // As when presenting, a panel already this size keeps it, along with what is drawn in it.
+        let target = NSRect(x: -20000, y: -20000, width: config.appearance.width, height: max(1, frame.height))
+        if target != frame { setFrame(target, display: false) }
         if actions && !results.isEmpty { overlay = .actions }
         if record, let item = results.first, let target = item.hotkeyTarget {
             overlay = .recording(target, title: item.title)
@@ -651,59 +1087,23 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Shows a message in the footer; it clears itself after a few seconds unless sticky.
     private func showStatus(_ text: String, sticky: Bool = false, accent: Bool = false) {
         statusClear?.cancel()
-        status.stringValue = text
+        statusText = text
         status.textColor = NSColor(accent ? config.appearance.accent : config.appearance.dimmed)
         layoutFooter(height: frame.height)
         guard !sticky, !text.isEmpty else { return }
-        let clear = DispatchWorkItem { [weak self] in self?.status.stringValue = "" }
+        let clear = DispatchWorkItem { [weak self] in self?.statusText = "" }
         statusClear = clear
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: clear)
     }
 
-    private func layoutContents() {
+    /// Places everything that moves when the results change: the footer, the menu and the window's height.
+    private func layoutContents(shown: Int) {
         let a = config.appearance
-        let pad = a.padding
-        let headerHeight = self.headerHeight
-        var height = headerHeight
-
-        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: a.width - pad * 3, height: fieldHeight)
-        placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
-        placeholder.isHidden = !field.stringValue.isEmpty
-
-        let shown = visibleCount
-        // One column for the kind labels, as wide as the widest one showing, so key caps line up.
-        let kindColumn = rows.prefix(shown).filter { !$0.kind.isHidden && !$0.kindStandalone }
-            .map { ceil(kindSize($0).width) }.max() ?? 0
-        for (i, row) in rows.enumerated() {
-            row.isHidden = i >= shown
-            guard i < shown else { continue }
-            row.frame = NSRect(x: pad, y: headerHeight + Double(i) * a.rowHeight,
-                               width: a.width - pad * 2, height: a.rowHeight)
-            let iconSize = Self.iconPoints(config)
-            row.icon.frame = NSRect(x: pad / 2, y: (a.rowHeight - iconSize) / 2, width: iconSize, height: iconSize)
-            row.spinner.frame = row.icon.frame.insetBy(dx: iconSize * 0.15, dy: iconSize * 0.15)
-            // A spinner stands in for the icon, so it keeps the icon's room.
-            let labelX = row.icon.isHidden && row.spinner.isHidden ? pad / 2 : pad + iconSize
-            let kindSize = row.kind.isHidden ? .zero : kindSize(row)
-            let kindW = row.kind.isHidden ? 0
-                : row.kindStandalone ? min(ceil(kindSize.width), (row.frame.width * 0.55).rounded()) : kindColumn
-            row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
-                                    width: kindW, height: ceil(kindSize.height))
-            let rightEdge = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad * 2
-            let shortcutSize = row.shortcut.isHidden ? .zero : row.shortcut.intrinsicContentSize
-            let shortcutW = ceil(shortcutSize.width)
-            row.shortcut.frame = NSRect(x: rightEdge - shortcutW, y: (a.rowHeight - ceil(shortcutSize.height)) / 2,
-                                        width: shortcutW, height: ceil(shortcutSize.height))
-            let labelH = rowLabelHeight
-            let labelRight = row.shortcut.isHidden
-                ? (row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad)
-                : row.shortcut.frame.minX - pad
-            row.label.frame = NSRect(x: labelX, y: (a.rowHeight - labelH) / 2,
-                                     width: max(0, labelRight - labelX), height: labelH)
-        }
+        let typed = !query.isEmpty
+        if placeholder.isHidden != typed { placeholder.isHidden = typed }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
-        if config.search.expanded { height = a.height }
-        else { height += (shown > 0 ? Double(shown) * a.rowHeight + pad : 0) + footerHeight }
+        let height = config.search.expanded ? a.height
+            : headerHeight + (shown > 0 ? Double(shown) * a.rowHeight + a.padding : 0) + footerHeight
         layoutFooter(height: height)
         layoutMenu(height: height)
 
@@ -718,36 +1118,77 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refresh() {
         let a = config.appearance
-        for (i, row) in rows.enumerated() where i < visibleCount {
-            let index = offset + i
-            let item = results[index]
-            if row.label.stringValue != item.title { row.label.stringValue = item.title }
-            // Running apps show their kind ("Application") in the accent color.
-            let running = item.quit != nil && item.isRunning()
-            row.kind.textColor = NSColor(running ? a.accent : a.dimmed)
-            let kindText = item.kind?.label ?? ""
-            if row.kind.stringValue != kindText { row.kind.stringValue = kindText }
-            row.kind.isHidden = item.kind == nil
-            row.kindStandalone = item.kind?.standalone ?? false
-            if row.shortcut.keys != item.shortcut ?? [] { row.shortcut.keys = item.shortcut ?? [] }
-            row.shortcut.isHidden = item.shortcut?.isEmpty ?? true
-            let image: NSImage?
-            if !a.showIcons {
-                image = nil
-            } else if let path = item.iconPath {
-                image = icon(for: path)
-            } else if let ready = item.image {
-                image = ready
-            } else {
-                image = item.symbol.map(symbolImage(_:))
-            }
-            if row.icon.image !== image { row.icon.image = image }
-            row.icon.isHidden = row.icon.image == nil || item.busy
-            row.spinner.isHidden = !item.busy
-            if item.busy { row.spinner.startAnimation(nil) } else { row.spinner.stopAnimation(nil) }
-            row.layer?.backgroundColor = index == selected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+        let shown = visibleCount
+        let scale = backingScaleFactor, points = Self.iconPoints(config), space = pixelSpace
+        // One column for the kind labels, as wide as the widest one showing, so key caps line up.
+        var kindColumn: CGFloat = 0
+        for i in 0..<shown {
+            if let kind = results[offset + i].kind, !kind.standalone { kindColumn = max(kindColumn, style.kindWidth(kind.label)) }
         }
-        layoutContents()
+        var wanted: [RowContent] = []
+        wanted.reserveCapacity(shown)
+        let ownKindLimit = ((a.width - a.padding * 2) * 0.55).rounded()
+        for i in 0..<shown {
+            let item = results[offset + i]
+            var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
+            if let kind = item.kind {
+                content.kind = kind.label
+                content.kindAccent = item.quit != nil && item.isRunning()
+                content.kindWidth = kind.standalone ? min(style.kindWidth(kind.label), ownKindLimit) : kindColumn
+            }
+            if !a.showIcons {
+                content.image = nil
+            } else if let path = item.iconPath {
+                content.image = IconCache.shared.icon(for: path, points: points, scale: scale, space: space)
+            } else if let ready = item.image {
+                content.image = pixels(of: ready)
+            } else {
+                content.image = item.symbol.flatMap(symbolImage(_:))
+            }
+            wanted.append(content)
+        }
+        if (0..<shown).contains(where: { rows[$0].content != wanted[$0] }) { place(wanted) }
+        for (i, row) in rows.enumerated() where row.isHidden != (i >= shown) { row.isHidden = i >= shown }
+        let selectedRow = selected - offset
+        if selectedRow >= 0 && selectedRow < shown {
+            let frame = rows[selectedRow].frame
+            if selectionView.frame != frame { selectionView.frame = frame }
+            if selectionView.isHidden { selectionView.isHidden = false }
+        } else if !selectionView.isHidden {
+            selectionView.isHidden = true
+        }
+        layoutContents(shown: shown)
+    }
+
+    /// Puts the wanted contents on screen drawing as little as possible. A row already showing what a
+    /// slot wants is moved there as it is, so scrolling by a row, or typing a letter that keeps most of
+    /// the list, slides drawn rows about and draws only the new ones.
+    private func place(_ wanted: [RowContent]) {
+        var slots = [RowView?](repeating: nil, count: rows.count)
+        var taken = [Bool](repeating: false, count: rows.count)
+        for i in wanted.indices where rows[i].content == wanted[i] {
+            slots[i] = rows[i]
+            taken[i] = true
+        }
+        for i in wanted.indices where slots[i] == nil {
+            guard let j = rows.indices.first(where: { !taken[$0] && rows[$0].content == wanted[i] }) else { continue }
+            slots[i] = rows[j]
+            taken[j] = true
+        }
+        // Whatever is left is drawn afresh, on the rows nothing claimed.
+        var spare = rows.indices.lazy.filter { !taken[$0] }.makeIterator()
+        for i in slots.indices where slots[i] == nil {
+            guard let j = spare.next() else { break }
+            slots[i] = rows[j]
+            taken[j] = true
+        }
+        rows = slots.compactMap { $0 }
+        let a = config.appearance
+        for (i, row) in rows.enumerated() {
+            let y = headerHeight + Double(i) * a.rowHeight
+            if row.frame.minY != y { row.setFrameOrigin(NSPoint(x: a.padding, y: y)) }
+            if i < wanted.count { row.show(wanted[i]) }
+        }
     }
 
     private var visibleCount: Int { min(rows.count, max(0, results.count - offset)) }
@@ -761,38 +1202,70 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Icon edge length in points, shared with the app delegate's preloading.
     static func iconPoints(_ config: Config) -> CGFloat { config.appearance.rowHeight * 0.75 }
 
-    private func icon(for path: String) -> NSImage {
-        IconCache.shared.icon(for: path, points: Self.iconPoints(config), scale: backingScaleFactor)
-    }
+    /// The color space rows are drawn in: the window's, so what they draw reaches the screen unconverted.
+    var pixelSpace: CGColorSpace { colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
 
-    /// An SF Symbol if the text names one, otherwise the text itself drawn centered.
-    private func symbolImage(_ symbol: String) -> NSImage {
+    /// An SF Symbol if the text names one, otherwise the text itself drawn centered. Either is drawn once
+    /// into pixels at the icon's size, so a row showing it copies them instead of filling the symbol's
+    /// outline again.
+    private func symbolImage(_ symbol: String) -> CGImage? {
         if let cached = symbolCache[symbol] { return cached }
         let size = Self.iconPoints(config)
         let color = NSColor(config.appearance.accent)
-        let image: NSImage
+        let source: NSImage
         if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
-            image = sf
+            source = sf
         } else {
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont(descriptor: font.fontDescriptor, size: size * 0.75) ?? font, .foregroundColor: color,
             ]
             let text = NSAttributedString(string: symbol, attributes: attrs)
-            image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            source = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
                 let t = text.size()
                 text.draw(at: NSPoint(x: rect.midX - t.width / 2, y: rect.midY - t.height / 2))
                 return true
             }
         }
+        let image = rasterized(source, points: size)
         symbolCache[symbol] = image
         return image
     }
 
+    /// A ready-made image as pixels; the image is kept with them so the same one is found again.
+    private func pixels(of image: NSImage) -> CGImage? {
+        if let hit = readyImages[ObjectIdentifier(image)] { return hit.pixels }
+        guard let made = rasterized(image, points: Self.iconPoints(config)) else { return nil }
+        if readyImages.count >= 256 { readyImages = [:] }
+        readyImages[ObjectIdentifier(image)] = (image, made)
+        return made
+    }
+
+    /// The image fitted to a square of `points`, keeping its proportions, as pixels for this window.
+    private func rasterized(_ source: NSImage, points: CGFloat) -> CGImage? {
+        let scale = backingScaleFactor, s = source.size
+        guard s.width > 0, s.height > 0 else { return nil }
+        return IconCache.bitmap(px: Int((points * scale).rounded()), space: pixelSpace) { ctx in
+            ctx.scaleBy(x: scale, y: scale)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            let k = min(points / s.width, points / s.height)
+            source.draw(in: NSRect(x: (points - s.width * k) / 2, y: (points - s.height * k) / 2, width: s.width * k, height: s.height * k))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    /// Another screen has another scale and color space: what was drawn for the last one is made again.
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        symbolCache = [:]
+        readyImages = [:]
+        if contentView != nil { refresh() }
+    }
+
     private func setPlaceholder() {
         let text = mode.placeholder.isEmpty ? config.appearance.placeholder : mode.placeholder
-        placeholder.stringValue = text
+        if placeholder.stringValue != text { placeholder.stringValue = text }
     }
 
     // MARK: Showing
@@ -803,18 +1276,22 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         self.mode = mode
         setPlaceholder()
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        field.stringValue = query
+        // A panel got ready while hidden already has this text, and its editor is left alone.
+        if self.query != query { field.stringValue = query }
+        self.query = query
         results = mode.search(query)
         selected = 0
         offset = 0
         scrollRemainder = 0
         overlay = .none
-        status.stringValue = ""
+        statusText = ""
         if let f = screen?.frame {
             // Same spot as Raycast: centered horizontally, top edge a fixed distance below the screen top.
-            let top = f.maxY - config.appearance.topOffset
-            setFrame(NSRect(x: (f.midX - config.appearance.width / 2).rounded(), y: top - 1,
-                            width: config.appearance.width, height: 1), display: false)
+            // Opening where it last was moves nothing, so the window keeps its size and its drawn contents.
+            let top = f.maxY - config.appearance.topOffset, width = config.appearance.width
+            let x = (f.midX - width / 2).rounded(), height = max(1, frame.height)
+            let target = NSRect(x: x, y: top - height, width: width, height: height)
+            if target != frame { setFrame(target, display: false) }
         }
         refresh()
         if !isVisible {
@@ -835,6 +1312,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             }
         }
     }
+
+    /// How many result rows have been drawn since launch, for --bench.
+    static var rowsDrawn: Int { RowView.draws }
 
     /// Told when the panel opens (true) and closes (false).
     var onVisibilityChange: (Bool) -> Void = { _ in }
@@ -936,6 +1416,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         return nil
     }
 
+    /// Moves the selection as the next and previous keybinds do.
+    func moveSelection(_ delta: Int) { move(delta) }
+
     private func move(_ delta: Int) {
         guard !results.isEmpty else { return }
         selected = (selected + delta + results.count) % results.count
@@ -1027,7 +1510,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func updateResults() {
         guard isVisible, overlay == .none else { return }
         let keep = selected
-        results = mode.search(field.stringValue)
+        query = field.stringValue
+        results = mode.search(query)
         selected = min(keep, max(0, results.count - 1))
         refresh()
     }
@@ -1035,7 +1519,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.
     func reloadResults() {
         let keep = selected
-        results = mode.search(field.stringValue)
+        query = field.stringValue
+        results = mode.search(query)
         selected = min(keep, max(0, results.count - 1))
         offset = min(offset, selected)
         refresh()
@@ -1053,7 +1538,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     func requery() {
-        results = mode.search(field.stringValue)
+        query = field.stringValue
+        results = mode.search(query)
         selected = 0
         offset = 0
         refresh()

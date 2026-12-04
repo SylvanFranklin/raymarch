@@ -72,6 +72,45 @@ import Testing
         #expect(AppIndex.search("zzz", in: apps, limit: 5).isEmpty)
         #expect(AppIndex.search("", in: apps, limit: 5).isEmpty)
     }
+
+    /// The prepared index ranks exactly as the generic ranking does, with and without boosts.
+    @Test func indexMatchesRank() {
+        let names = ["Safari", "System Settings", "Slack", "Activity Monitor", "Terminal", "Pokémon TCG", "Café",
+                     "App Store", "Reset-Tool", "disk_utility", "a.b", "X", "", "Über", "QuickTime Player", "Notes"]
+        let index = SearchIndex(names: names)
+        let boosts = names.indices.map { ($0 * 37) % 200 }
+        let queries = ["s", "S", " set ", "actmon", "zzz", "", "  ", "é", "caf", "café", "pok", "tcg", "tool", "b", ".b",
+                       "utility", "ü", "über", "uber", "x", "xx", "tm", "e", "a", "ti", "sys set", "\tnot", "player notes"]
+        for q in queries {
+            for boosted in [false, true] {
+                let want = Fuzzy.rank(q, Array(names.indices), limit: .max, name: { names[$0] },
+                                      boost: { boosted ? boosts[$0] : 0 })
+                let got = index.rank(q, boost: boosted ? boosts : [])
+                // Equal score and length may come out in either order from the generic sort.
+                func tiers(_ order: [Int]) -> [[Int]] {
+                    var groups: [[Int]] = [], last: (Int, Int)? = nil
+                    let lowered = q.trimmingCharacters(in: .whitespaces).lowercased()
+                    for i in order {
+                        let key = (Fuzzy.score(lowercased: lowered, names[i].lowercased())! + (boosted ? boosts[i] : 0),
+                                   names[i].utf8.count)
+                        if let last, last == key { groups[groups.count - 1].append(i) } else { groups.append([i]) }
+                        last = key
+                    }
+                    return groups.map { $0.sorted() }
+                }
+                #expect(tiers(got) == tiers(want), "query \(q.debugDescription) boosted \(boosted)")
+            }
+        }
+    }
+
+    @Test func asciiScoreMatchesCharacterScore() {
+        let names = ["safari", "system settings", "reset-tool", "disk_utility", "a.b", "activity monitor", "", "x", "aab aab"]
+        for q in ["s", "set", "tool", "utility", "b", "actmon", "", "x", "xx", "ab", "aa", "ba", "system settingsx", "m", " "] {
+            for c in names {
+                #expect(Fuzzy.score(lowercased: q, c) == Fuzzy.score(characters: q, c), "\(q) in \(c)")
+            }
+        }
+    }
 }
 
 @Suite struct ClipboardTests {

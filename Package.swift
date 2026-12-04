@@ -8,8 +8,14 @@ let package = Package(
         .executable(name: "raymarch", targets: ["Raymarch"]),
     ],
     targets: [
-        .target(name: "RaymarchCore"),
-        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore"]),
+        // Release builds optimize across the two modules, so the app's calls into the core are inlined
+        // and its generics specialized as if they were one.
+        .target(name: "RaymarchCore", swiftSettings: [
+            .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
+        ]),
+        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore"], swiftSettings: [
+            .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
+        ]),
         .testTarget(name: "RaymarchCoreTests", dependencies: ["RaymarchCore"]),
     ]
 )

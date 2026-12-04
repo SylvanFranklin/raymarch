@@ -3,13 +3,15 @@ FW := $(shell xcode-select -p)/Library/Developer/Frameworks
 TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpath -Xlinker $(FW) \
 	-Xlinker -rpath -Xlinker $(FW)/../usr/lib
 
-.PHONY: build run test check app install watch uninstall
+.PHONY: build run test bench check app install watch uninstall
 build:
 	swift build -c release
 run:
 	swift run -c release raymarch
 test:
 	swift test $(TESTFLAGS)
+bench:      # time searching, typing, moving the selection and opening, on your own apps
+	swift run -c release raymarch --bench
 check:
 	swift run raymarch --check
 app:        # build .build/Raymarch.app

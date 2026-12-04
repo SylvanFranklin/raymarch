@@ -13,12 +13,14 @@ public struct Modifiers: OptionSet, Hashable {
 public struct KeyCombo: Hashable, CustomStringConvertible {
     public let keyCode: UInt16
     public let modifiers: Modifiers
-    private let text: String
+    /// As written in the config; nil for a combo made from a key press, which is described on demand
+    /// so that handling a key allocates nothing.
+    private let text: String?
 
     public init(keyCode: UInt16, modifiers: Modifiers) {
         self.keyCode = keyCode
         self.modifiers = modifiers
-        self.text = "keycode \(keyCode)"
+        self.text = nil
     }
 
     public init(parsing string: String) throws {
@@ -41,7 +43,7 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
         text = string
     }
 
-    public var description: String { text }
+    public var description: String { text ?? "keycode \(keyCode)" }
 
     public static func == (a: KeyCombo, b: KeyCombo) -> Bool { a.keyCode == b.keyCode && a.modifiers == b.modifiers }
     public func hash(into h: inout Hasher) { h.combine(keyCode); h.combine(modifiers) }

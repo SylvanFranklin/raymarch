@@ -1,13 +1,24 @@
 import AppKit
+import ImageIO
+import os
 
 /// App icons rendered once at row size and kept in memory and on disk
 /// (~/Library/Caches/raymarch/icons), so opening the launcher never waits on
 /// NSWorkspace to load and scale full-size icons.
+///
+/// In memory an icon is plain pixels in the layout and color space the rows draw in, so putting one
+/// in a row is a copy: nothing is decoded, converted or scaled at draw time.
 final class IconCache: @unchecked Sendable {
     static let shared = IconCache()
 
-    private let lock = NSLock()
-    private var memory: [String: NSImage] = [:]
+    private struct Key: Hashable {
+        let path: String
+        let px: Int
+        /// Which color space the pixels are in; another display may have another.
+        let space: Int
+    }
+
+    private let memory = OSAllocatedUnfairLock<[Key: CGImage]>(uncheckedState: [:])
     private let dir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("raymarch/icons", isDirectory: true)
@@ -15,34 +26,51 @@ final class IconCache: @unchecked Sendable {
         return dir
     }()
 
-    /// The icon for a file at `points` size, rendered for `scale`. Safe to call from any thread.
-    func icon(for path: String, points: CGFloat, scale: CGFloat) -> NSImage {
+    /// The pixel layout shared by the icons and the rows they are drawn into.
+    static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
+    /// The icon for a file at `points` size, rendered for `scale` in `space`. Safe to call from any thread.
+    func icon(for path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
         let px = Int((points * scale).rounded())
-        let key = "\(path)#\(px)"
-        lock.lock()
-        if let hit = memory[key] { lock.unlock(); return hit }
-        lock.unlock()
+        let key = Key(path: path, px: px, space: Int(CFHash(space)))
+        if let hit = memory.withLockUnchecked({ $0[key] }) { return hit }
 
         let file = diskURL(path: path, px: px)
-        let image: NSImage
-        if let data = try? Data(contentsOf: file), let rep = NSBitmapImageRep(data: data) {
-            image = Self.wrap(rep, points: points)
-        } else if let rep = Self.render(path: path, px: px) {
-            try? rep.representation(using: .png, properties: [:])?.write(to: file)
-            image = Self.wrap(rep, points: points)
-        } else {
-            image = NSWorkspace.shared.icon(forFile: path)
+        let whole = CGRect(x: 0, y: 0, width: px, height: px)
+        var image: CGImage?
+        if let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+           let stored = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+            // Drawing it decodes the PNG and converts its colors now, on whichever thread asked.
+            image = Self.bitmap(px: px, space: space) { $0.draw(stored, in: whole) }
         }
-        lock.lock()
-        memory[key] = image
-        lock.unlock()
-        return image
+        if image == nil {
+            let source = NSWorkspace.shared.icon(forFile: path)
+            image = Self.bitmap(px: px, space: space) { ctx in
+                let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
+                graphics.imageInterpolation = .high
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = graphics
+                source.draw(in: whole)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            if let image, let out = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil) {
+                CGImageDestinationAddImage(out, image, nil)
+                CGImageDestinationFinalize(out)
+            }
+        }
+        guard let image else { return nil }
+        // Two threads may have made the same icon; everyone keeps the first so rows can compare by identity.
+        return memory.withLockUnchecked { m in
+            if let first = m[key] { return first }
+            m[key] = image
+            return image
+        }
     }
 
     /// Warms the cache for many files concurrently; call off the main thread.
-    func preload(_ paths: [String], points: CGFloat, scale: CGFloat) {
+    func preload(_ paths: [String], points: CGFloat, scale: CGFloat, space: CGColorSpace) {
         DispatchQueue.concurrentPerform(iterations: paths.count) { i in
-            _ = icon(for: paths[i], points: points, scale: scale)
+            _ = icon(for: paths[i], points: points, scale: scale, space: space)
         }
     }
 
@@ -54,23 +82,11 @@ final class IconCache: @unchecked Sendable {
         return dir.appendingPathComponent("\(name)-\(Int(mtime))-\(px).png")
     }
 
-    private static func render(path: String, px: Int) -> NSBitmapImageRep? {
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        let source = NSWorkspace.shared.icon(forFile: path)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = ctx
-        ctx.imageInterpolation = .high
-        source.draw(in: NSRect(x: 0, y: 0, width: px, height: px))
-        NSGraphicsContext.restoreGraphicsState()
-        return rep
-    }
-
-    private static func wrap(_ rep: NSBitmapImageRep, points: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: points, height: points))
-        image.addRepresentation(rep)
-        return image
+    /// A square of pixels drawn by `draw`, in the rows' pixel layout.
+    static func bitmap(px: Int, space: CGColorSpace, draw: (CGContext) -> Void) -> CGImage? {
+        guard px > 0, let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: space, bitmapInfo: bitmapInfo) else { return nil }
+        draw(ctx)
+        return ctx.makeImage()
     }
 }

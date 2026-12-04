@@ -47,7 +47,10 @@ public struct ClipboardHistory: Sendable {
     /// Records a copy, moving an existing identical entry to the front. Returns whether anything changed.
     @discardableResult
     public mutating func add(_ text: String, at date: Date = Date()) -> Bool {
-        guard !text.allSatisfy(\.isWhitespace), text.count <= Self.maxLength else { return false }
+        // Counting characters walks the whole text, so a huge copy is ruled out without reading past the limit.
+        let fits = text.utf8.count <= Self.maxLength
+            || text.index(text.startIndex, offsetBy: Self.maxLength + 1, limitedBy: text.endIndex) == nil
+        guard fits, !text.allSatisfy(\.isWhitespace) else { return false }
         if entries.first?.text == text { return false }
         entries.removeAll { $0.text == text }
         entries.insert(ClipEntry(text: text, date: date), at: 0)

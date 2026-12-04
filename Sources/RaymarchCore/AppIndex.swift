@@ -3,7 +3,15 @@ import Foundation
 public struct AppEntry: Hashable {
     public let name: String
     public let path: String
-    public init(name: String, path: String) { self.name = name; self.path = path }
+    public init(name: String, path: String) {
+        // Names and paths come from Foundation as bridged strings, which are slow to hash and compare;
+        // they are looked up on every redraw, so they are kept as native ones.
+        var name = name, path = path
+        name.makeContiguousUTF8()
+        path.makeContiguousUTF8()
+        self.name = name
+        self.path = path
+    }
 }
 
 public enum AppIndex {
@@ -73,6 +81,59 @@ public enum Fuzzy {
 
     /// `score` for a query and candidate that are already lowercased, so a search lowercases its query once.
     static func score(lowercased q: String, _ c: String) -> Int? {
+        // Nearly every name and query is ASCII, where bytes are characters and nothing needs allocating.
+        let fast: Int?? = q.utf8.withContiguousStorageIfAvailable { qb in
+            c.utf8.withContiguousStorageIfAvailable { cb -> Int?? in
+                isASCII(qb) && isASCII(cb) ? .some(score(ascii: qb, cb)) : nil
+            } ?? nil
+        } ?? nil
+        if let fast { return fast }
+        return score(characters: q, c)
+    }
+
+    @inline(__always)
+    static func isASCII(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
+        var or: UInt8 = 0
+        for x in b { or |= x }
+        return or < 0x80
+    }
+
+    /// The score for lowercased ASCII bytes; the same rules as `score(characters:)`.
+    @inline(__always)
+    static func score(ascii q: UnsafeBufferPointer<UInt8>, _ c: UnsafeBufferPointer<UInt8>) -> Int? {
+        let n = q.count, m = c.count
+        if n == 0 { return 0 }
+        if n > m { return nil }
+        // First occurrence as a substring: at the start, after a separator, or anywhere.
+        let first = q[0], lastStart = m - n
+        var i = 0
+        while i <= lastStart {
+            if c[i] == first {
+                var j = 1
+                while j < n && c[i + j] == q[j] { j += 1 }
+                if j == n {
+                    if i == 0 { return 3000 }
+                    let before = c[i - 1]
+                    return before == 0x20 || before == 0x2D || before == 0x5F || before == 0x2E ? 2000 : 1000
+                }
+            }
+            i += 1
+        }
+        // Subsequence: reward word-start hits, penalize gaps.
+        var qi = 0, score = 500, last = -1, idx = 0
+        while idx < m && qi < n {
+            if c[idx] == q[qi] {
+                if last >= 0 { score -= (idx - last - 1) * 3 }
+                if idx == 0 || c[idx - 1] == 0x20 { score += 10 }
+                last = idx
+                qi += 1
+            }
+            idx += 1
+        }
+        return qi == n ? max(score, 1) : nil
+    }
+
+    static func score(characters q: String, _ c: String) -> Int? {
         if q.isEmpty { return 0 }
         if c.hasPrefix(q) { return 3000 }
         if let r = c.range(of: q) {
@@ -89,5 +150,76 @@ public enum Fuzzy {
             qi = q.index(after: qi)
         }
         return qi == q.endIndex ? max(score, 1) : nil
+    }
+}
+
+/// A fixed list of names prepared for searching on every keystroke: lowercased once into one byte
+/// buffer, so ranking a query allocates only its result.
+public struct SearchIndex: Sendable {
+    public let count: Int
+    /// Every lowercased name, end to end; name `i` is `bytes[starts[i]..<starts[i + 1]]`.
+    private let bytes: [UInt8]
+    private let starts: [Int]
+    /// Length of each name as written, the tie-break between equal scores.
+    private let lengths: [Int]
+    /// Lowercased names that aren't ASCII, matched by character instead; "" for the rest.
+    private let lowered: [String]
+    private let ascii: [Bool]
+
+    public init(names: [String]) {
+        count = names.count
+        var bytes: [UInt8] = [], starts = [0], lengths: [Int] = [], lowered: [String] = [], ascii: [Bool] = []
+        for name in names {
+            let low = name.lowercased()
+            let isASCII = low.utf8.allSatisfy { $0 < 0x80 }
+            bytes.append(contentsOf: low.utf8)
+            starts.append(bytes.count)
+            lengths.append(min(name.utf8.count, 0xFFFFF))
+            lowered.append(isASCII ? "" : low)
+            ascii.append(isASCII)
+        }
+        (self.bytes, self.starts, self.lengths, self.lowered, self.ascii) = (bytes, starts, lengths, lowered, ascii)
+    }
+
+    /// Indices of the names matching the query, best first, exactly as `Fuzzy.rank` orders them (equal
+    /// score and length keep the list's order). `boost` is empty or holds one bonus per name.
+    public func rank(_ query: String, boost: [Int] = []) -> [Int] {
+        // Trim and lowercase an ASCII query in place; anything else goes through Foundation.
+        var q: [UInt8] = []
+        var qASCII = query.utf8.allSatisfy { $0 < 0x80 }
+        if qASCII {
+            q.reserveCapacity(query.utf8.count)
+            for b in query.utf8 { q.append(b >= 0x41 && b <= 0x5A ? b | 0x20 : b) }
+            while let l = q.last, l == 0x20 || l == 0x09 { q.removeLast() }
+            let lead = q.prefix { $0 == 0x20 || $0 == 0x09 }.count
+            if lead > 0 { q.removeFirst(lead) }
+        } else {
+            q = Array(query.trimmingCharacters(in: .whitespaces).lowercased().utf8)
+            qASCII = q.allSatisfy { $0 < 0x80 }
+        }
+        guard !q.isEmpty, count > 0 else { return [] }
+        let text = String(decoding: q, as: UTF8.self)
+        let boosted = boost.count == count
+        // One sortable word per hit: inverted score, then length, then position in the list.
+        var keys: [UInt64] = []
+        keys.reserveCapacity(count)
+        bytes.withUnsafeBufferPointer { all in
+            q.withUnsafeBufferPointer { qb in
+                for i in 0..<count {
+                    let s: Int?
+                    if ascii[i] {
+                        if !qASCII { continue } // a non-ASCII character can't occur in an ASCII name
+                        s = Fuzzy.score(ascii: qb, UnsafeBufferPointer(rebasing: all[starts[i]..<starts[i + 1]]))
+                    } else {
+                        s = Fuzzy.score(characters: text, lowered[i])
+                    }
+                    guard let s else { continue }
+                    let total = min(max(s + (boosted ? boost[i] : 0), 0), 0xFFFF)
+                    keys.append(UInt64(0xFFFF - total) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
+                }
+            }
+        }
+        keys.sort()
+        return keys.map { Int($0 & 0xFF_FFFF) }
     }
 }

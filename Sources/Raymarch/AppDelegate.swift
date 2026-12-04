@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didSet {
             appHotkeyIndex = [String: KeyCombo](config.appHotkeys.map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { first, _ in first })
+            catalogStore = nil
         }
     }
     /// [hotkeys.apps] keyed by lowercased app name, so each result row looks its hotkey up directly.
@@ -25,9 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private var clipboardHotKey: HotKey?
     private var panel: LauncherPanel!
-    private var apps: [AppEntry] = []
+    private var apps: [AppEntry] = [] {
+        didSet { catalogStore = nil }
+    }
     /// Reminder shortcuts per app path, imported from window manager configs plus [apps.shortcuts].
-    private var appShortcuts: [String: [String]] = [:]
+    private var appShortcuts: [String: [String]] = [:] {
+        didSet { catalogStore = nil }
+    }
     private let reminders = ReminderWatcher()
     private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
@@ -61,7 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.onVisibilityChange = { [weak self] visible in
             guard let self else { return }
-            if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop(); brew.clearFinished() }
+            if visible { reminders.combos = reminderCombos; reminders.start() } else {
+                reminders.stop()
+                brew.clearFinished()
+                // Once the close has settled, get the apps list drawn for the next opening.
+                DispatchQueue.main.async { [weak self] in self?.prewarm() }
+            }
         }
         // Talking to the login item service can take a while; it need not hold up the first open.
         let launchAtLogin = config.launchAtLogin
@@ -74,6 +84,141 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             snapshot(to: CommandLine.arguments[i + 1])
         }
+        if CommandLine.arguments.contains("--bench") { bench() }
+    }
+
+    /// Builds the rows a search would show, as displaying its results does.
+    private static func touch(_ results: PanelResults) {
+        for i in 0..<min(12, results.count) { _ = results[i] }
+    }
+
+    /// Times the hot paths (searching, a keystroke through to a committed frame, moving the selection,
+    /// opening) against the real app index, off screen and without taking focus, then quits. Times are
+    /// this thread's CPU time, which is the work Raymarch does itself; committing a frame also waits on
+    /// the window server, so wall time is shown beside it.
+    private func bench() {
+        Task { @MainActor in
+            while apps.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+            try? await Task.sleep(for: .milliseconds(1500)) // let the icon preload finish
+            func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1000 }
+            func wall() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1000 }
+            @MainActor func time(_ label: String, rounds: Int = 400, before: @MainActor () async -> Void = {},
+                                 _ body: @MainActor () -> Void) async {
+                for _ in 0..<20 { await before(); body() }
+                var cpus: [Double] = [], walls: [Double] = []
+                for _ in 0..<rounds {
+                    await before()
+                    let c = cpu(), w = wall()
+                    body()
+                    cpus.append(cpu() - c)
+                    walls.append(wall() - w)
+                }
+                cpus.sort()
+                walls.sort()
+                print(String(format: "%@ cpu %8.1f µs (p95 %8.1f)   wall %8.1f µs",
+                             label.padding(toLength: 40, withPad: " ", startingAt: 0),
+                             cpus[rounds / 2], cpus[rounds * 95 / 100], walls[rounds / 2]))
+            }
+            @MainActor func frame() { panel.displayIfNeeded(); CATransaction.flush() }
+            let queries = ["s", "sa", "saf", "safa", "c", "ch", "chr", "term", "sys set", "actmon", "zzzz", "x", ""]
+            print("apps indexed: \(apps.count), clipboard entries: \(clipboard.history.entries.count)")
+            let mode = appsMode, clip = clipboardMode
+            var i = 0
+            if let scenario = ProcessInfo.processInfo.environment["RAYMARCH_BENCH_LOOP"] {
+                // Runs one scenario for a few seconds, to look at with a profiler.
+                panel.preview(appsMode)
+                let end = Date().addingTimeInterval(6)
+                while Date() < end {
+                    if scenario == "open" {
+                        panel.dismiss(restoreFocus: false)
+                        try? await Task.sleep(for: .milliseconds(1))
+                        if reloadConfig() { applyConfig() }
+                        rescanIfNeeded()
+                        panel.preview(appsMode)
+                        frame()
+                        continue
+                    }
+                    for _ in 0..<50 {
+                        if scenario == "move" { panel.moveSelection(1) }
+                        else if scenario == "fresh" { panel.moveSelection(11) }
+                        else { panel.setQuery(i % 2 == 0 ? "s" : "term"); i += 1 }
+                        frame()
+                    }
+                }
+                NSApp.terminate(nil)
+                return
+            }
+            await time("search, 13 queries") { for q in queries { Self.touch(mode.search(q)) } }
+            await time("search \"\" (the whole list)") { Self.touch(mode.search("")) }
+            await time("search \"s\"") { Self.touch(mode.search("s")) }
+            await time("search \"actmon\"") { Self.touch(mode.search("actmon")) }
+            await time("clipboard search \"the\"") { Self.touch(clip.search("the")) }
+            panel.preview(appsMode)
+            await time("keystroke to frame, 13 queries in turn") {
+                panel.setQuery(queries[i % queries.count]); i += 1
+                frame()
+            }
+            await time("keystroke to frame, \"s\" <-> \"term\"") {
+                panel.setQuery(i % 2 == 0 ? "s" : "term"); i += 1
+                frame()
+            }
+            await time("keystroke to frame, same results") {
+                panel.setQuery(i % 2 == 0 ? "saf" : "safa"); i += 1
+                frame()
+            }
+            panel.setQuery("")
+            await time("move selection to frame") {
+                panel.moveSelection(1)
+                frame()
+            }
+            await time("page down to frame (every row new)") {
+                panel.moveSelection(11)
+                frame()
+            }
+            await time("open after close", rounds: 200, before: {
+                panel.dismiss(restoreFocus: false)
+                try? await Task.sleep(for: .milliseconds(2)) // let what a close schedules happen
+            }) {
+                if reloadConfig() { applyConfig() }
+                rescanIfNeeded()
+                panel.preview(appsMode)
+                frame()
+            }
+            await time("open after typing and close", rounds: 200, before: {
+                panel.setQuery("term")
+                frame()
+                panel.dismiss(restoreFocus: false)
+                try? await Task.sleep(for: .milliseconds(2))
+            }) {
+                if reloadConfig() { applyConfig() }
+                rescanIfNeeded()
+                panel.preview(appsMode)
+                frame()
+            }
+            panel.setQuery("term")
+            frame()
+            panel.dismiss(restoreFocus: false)
+            var drawn = LauncherPanel.rowsDrawn
+            try? await Task.sleep(for: .milliseconds(10))
+            print("rows drawn while hidden, after typing and closing: \(LauncherPanel.rowsDrawn - drawn)")
+            drawn = LauncherPanel.rowsDrawn
+            var t = cpu()
+            panel.preview(appsMode)
+            let t1 = cpu() - t
+            t = cpu()
+            panel.displayIfNeeded()
+            let t2 = cpu() - t
+            t = cpu()
+            CATransaction.flush()
+            print(String(format: "then opening draws \(LauncherPanel.rowsDrawn - drawn) rows: prepare %.0f, display %.0f, commit %.0f µs", t1, t2, cpu() - t))
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// Draws the apps list into the hidden panel, so the main hotkey has nothing left to do but show it.
+    private func prewarm() {
+        guard !panel.isVisible, !apps.isEmpty else { return }
+        panel.prewarm(appsMode)
     }
 
     /// Renders the open launcher to a PNG and quits; for checking the look without screen recording.
@@ -84,8 +229,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let query = args.firstIndex(of: "--query").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? ""
             panel.preview(startMode, query: query, actions: CommandLine.arguments.contains("--actions"),
                           record: CommandLine.arguments.contains("--record"))
+            // --scroll N moves the selection down N times first, to look at a scrolled list.
+            if let n = args.firstIndex(of: "--scroll").flatMap({ $0 + 1 < args.count ? Int(args[$0 + 1]) : nil }) {
+                for _ in 0..<n {
+                    panel.moveSelection(1)
+                    panel.displayIfNeeded()
+                    CATransaction.flush()
+                }
+            }
             try? await Task.sleep(for: .milliseconds(300))
-            if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
+                // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
+                panel.displayIfNeeded()
+                CATransaction.flush()
+                let scale = panel.backingScaleFactor
+                let width = Int(view.bounds.width * scale), height = Int(view.bounds.height * scale)
+                let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: panel.pixelSpace, bitmapInfo: IconCache.bitmapInfo)
+                ctx?.translateBy(x: 0, y: CGFloat(height))
+                ctx?.scaleBy(x: scale, y: -scale)
+                if let ctx { layer.render(in: ctx) }
+                let image = ctx?.makeImage()
+                if let image, let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(out, image, nil)
+                    CGImageDestinationFinalize(out)
+                }
+            } else if let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
             }
@@ -156,42 +325,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKey()
     }
 
+    /// Something the apps mode lists: an app or a built-in command.
+    private enum Hit {
+        case app(AppEntry)
+        case command(Command)
+    }
+
+    /// Everything the apps mode searches, prepared once per change to the apps or the config rather
+    /// than on every keystroke: the hits, their usage keys and a search index over their names.
+    private struct Catalog {
+        let hits: [Hit]
+        /// Usage keys, "app:<path>" or "command:<id>".
+        let keys: [String]
+        let index: SearchIndex
+        /// Usage bonus per hit, and the order of the list with nothing typed. Usage decays over days,
+        /// so these are worked out again only after a launch or once they are a minute old.
+        var boosts: [Int] = []
+        var unfiltered: [Int] = []
+        var rankedAt = Date.distantPast
+        /// The row for each hit, made the first time it is shown and kept until the catalog is rebuilt.
+        let rows = Rows()
+
+        final class Rows {
+            var made: [Int: PanelItem] = [:]
+        }
+    }
+    private var catalogStore: Catalog?
+
+    private func catalog(at now: Date) -> Catalog {
+        var c = catalogStore ?? {
+            let hits = commands.map(Hit.command) + apps.map(Hit.app)
+            return Catalog(hits: hits,
+                           keys: hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } },
+                           index: SearchIndex(names: hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }))
+        }()
+        if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
+            let ranked = config.search.rankByUsage
+            c.boosts = ranked ? c.keys.map { usage.boost($0, at: now) } : []
+            c.unfiltered = ranked ? usage.sorted(Array(c.hits.indices), at: now) { c.keys[$0] } : Array(c.hits.indices)
+            c.rankedAt = now
+            catalogStore = c
+        }
+        return c
+    }
+
+    /// Whether a query is only whitespace. Any visible ASCII character settles it without trimming.
+    private static func isBlank(_ q: String) -> Bool {
+        if q.utf8.contains(where: { $0 > 0x20 && $0 < 0x7F }) { return false }
+        return q.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     private var appsMode: PanelMode {
         PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
-            enum Hit { case app(AppEntry), command(Command) }
-            func name(_ h: Hit) -> String { switch h { case .app(let a): a.name; case .command(let c): c.title } }
-            func key(_ h: Hit) -> String { switch h { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
-            let ranked = config.search.rankByUsage
-            let now = Date()
-            let all = commands.map(Hit.command) + apps.map(Hit.app)
-            let found = q.trimmingCharacters(in: .whitespaces).isEmpty
-                ? (config.search.expanded ? (ranked ? usage.sorted(all, at: now, key: key) : all) : [])
-                : Fuzzy.rank(q, all, limit: .max, name: name) { ranked ? usage.boost(key($0), at: now) : 0 }
-            var items = found.map { hit -> PanelItem in
-                let used = { [unowned self] in recordLaunch(key(hit)) }
-                switch hit {
-                case .app(let entry):
-                    return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
-                                     shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
-                                     hotkeyTarget: .app(entry.name), restoresFocus: false,
-                                     quit: { Self.control(entry, $0) },
-                                     isRunning: { RunningApps.shared.isRunning(entry.path) }) {
-                        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
-                                                           configuration: NSWorkspace.OpenConfiguration())
-                        used()
-                    }
-                case .command(let c):
-                    return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                                     kind: .command, shortcut: hotkey(for: .command(c.id))?.symbols,
-                                     hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { used(); c.run() }
-                }
-            }
-            if let (action, args) = Brew.command(fromQuery: q) { items.insert(brewItem(action, args), at: 0) }
+            let catalog = catalog(at: Date())
+            let blank = Self.isBlank(q)
+            let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
+            var lead: [PanelItem] = []
+            if let (action, args) = Brew.command(fromQuery: q) { lead = [brewItem(action, args)] }
             // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
-            else if q.trimmingCharacters(in: .whitespaces).isEmpty {
-                items.insert(contentsOf: brew.recent.map { brewItem($0.action, $0.args) }, at: 0)
+            else if blank { lead = brew.recent.map { brewItem($0.action, $0.args) } }
+            return PanelResults(count: lead.count + found.count) { [unowned self] i in
+                if i < lead.count { return lead[i] }
+                let hit = found[i - lead.count]
+                if let row = catalog.rows.made[hit] { return row }
+                let row = item(for: catalog.hits[hit], key: catalog.keys[hit])
+                catalog.rows.made[hit] = row
+                return row
             }
-            return items
+        }
+    }
+
+    /// The row for an app or a command; `key` is what a launch is counted under.
+    private func item(for hit: Hit, key: String) -> PanelItem {
+        switch hit {
+        case .app(let entry):
+            return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
+                             shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path],
+                             hotkeyTarget: .app(entry.name), restoresFocus: false,
+                             quit: { Self.control(entry, $0) },
+                             isRunning: { RunningApps.shared.isRunning(entry.path) }) { [unowned self] in
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: entry.path),
+                                                   configuration: NSWorkspace.OpenConfiguration())
+                recordLaunch(key)
+            }
+        case .command(let c):
+            return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
+                             kind: .command, shortcut: hotkey(for: .command(c.id))?.symbols,
+                             hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { [unowned self] in
+                recordLaunch(key)
+                c.run()
+            }
         }
     }
 
@@ -234,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           kind: .color) { [unowned self] in colorPicker.copy(color) }
             }
             let all = [pick] + colors
-            return q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.title)
+            return PanelResults(Self.isBlank(q) ? all : Fuzzy.rank(q, all, limit: .max, name: \.title))
         } onClose: { [unowned self] in
             panel.present(appsMode)
         }
@@ -245,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dictionaryMode: PanelMode {
         PanelMode(name: "dictionary", placeholder: config.dictionary.placeholder) { [unowned self] q in
             let word = q.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !word.isEmpty else { return [] }
+            guard !word.isEmpty else { return .empty }
             let entry = dictionary.lookup(word, settings: config.dictionary)
             let open = PanelItem(title: "Open “\(word)” in Dictionary", iconPath: nil,
                                  symbol: config.commandSymbols["define_word"] ?? "book", kind: .command) {
@@ -264,7 +487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                           kind: .synonyms, action: copy(s.text))
             }
             let origin = entry.origin.map { [PanelItem(title: $0, iconPath: nil, kind: .origin, action: copy($0))] } ?? []
-            return senses + synonyms + origin + [open]
+            return PanelResults(senses + synonyms + origin + [open])
         } onClose: { [unowned self] in
             panel.present(appsMode)
         }
@@ -272,8 +495,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var clipboardMode: PanelMode {
         PanelMode(name: "clipboard", placeholder: config.clipboard.placeholder) { [unowned self] q in
-            clipboard.history.search(q, limit: .max).map { entry in
-                PanelItem(title: entry.preview, iconPath: nil) { [unowned self] in
+            let found = clipboard.history.search(q, limit: .max)
+            return PanelResults(count: found.count) { [unowned self] i in
+                let entry = found[i]
+                return PanelItem(title: entry.preview, iconPath: nil) { [unowned self] in
                     clipboard.copy(entry)
                     if config.clipboard.paste { pasteIntoFrontApp() }
                 }
@@ -315,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Counts a launch towards usage ranking and saves the stats.
     private func recordLaunch(_ key: String) {
         usage.record(key)
+        catalogStore?.rankedAt = .distantPast
         let snapshot = usage
         Self.ioQueue.async {
             do { try snapshot.save(to: UsageStats.storeURL) }
@@ -528,15 +754,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await MainActor.run {
                 if shortcuts != self.appShortcuts {
                     self.appShortcuts = shortcuts
-                    if found == self.apps, self.panel.mode.name == "apps" { self.panel.requery() }
+                    if found == self.apps {
+                        if self.panel.isVisible { if self.panel.mode.name == "apps" { self.panel.requery() } } else { self.prewarm() }
+                    }
                 }
                 guard found != self.apps else { return }
                 let points = LauncherPanel.iconPoints(self.config)
                 let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
                 let paths = found.map(\.path)
-                Task.detached(priority: .utility) { IconCache.shared.preload(paths, points: points, scale: scale) }
+                let space = self.panel.pixelSpace
+                Task.detached(priority: .utility) { IconCache.shared.preload(paths, points: points, scale: scale, space: space) }
                 self.apps = found
-                if self.panel.mode.name == "apps" { self.panel.requery() }
+                if self.panel.isVisible { if self.panel.mode.name == "apps" { self.panel.requery() } } else { self.prewarm() }
             }
         }
     }

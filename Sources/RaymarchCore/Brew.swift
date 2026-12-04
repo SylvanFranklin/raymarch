@@ -14,6 +14,8 @@ public enum Brew {
     /// The action and the words after it in a search, e.g. (.install, ["--cask", "firefox"]); nil when
     /// the query isn't a brew install/uninstall or names nothing yet. "remove" and "rm" mean uninstall.
     public static func command(fromQuery query: String) -> (action: Action, args: [String])? {
+        // Nearly every search is not a brew command: tell from its first letter, before splitting it up.
+        if let first = query.utf8.first(where: { $0 > 0x20 }), first < 0x80, first | 0x20 != UInt8(ascii: "b") { return nil }
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard words.count >= 3, words[0].lowercased() == "brew" else { return nil }
         let action: Action
