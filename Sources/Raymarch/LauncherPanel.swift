@@ -99,12 +99,12 @@ private final class Keycaps {
     }
 
     /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond, and shift uses
-    /// the larger shift arrow, since the font's ⇧ glyph is small and hard to read.
+    /// the SF shift arrow, since the font's ⇧ glyph is hard to read; it is scaled down to sit beside letters.
     private func symbol(for key: String) -> NSImage? {
         let name: String, scale: CGFloat, weight: NSFont.Weight
         switch key.lowercased() {
         case "hyper": (name, scale, weight) = ("diamond.fill", 0.85, .regular)
-        case "⇧": (name, scale, weight) = ("shift", 1.0, .semibold)
+        case "⇧": (name, scale, weight) = ("shift", 0.7, .medium)
         default: return nil
         }
         return NSImage(systemSymbolName: name, accessibilityDescription: key)?
