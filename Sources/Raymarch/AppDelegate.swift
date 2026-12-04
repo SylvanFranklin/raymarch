@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var configURL: URL?
     private var configModified: Date?
     private var hotKey: HotKey?
-    private var clipboardHotKey: HotKey?
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = [] {
         didSet { catalogStore = nil }
@@ -35,11 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didSet { catalogStore = nil }
     }
     private let reminders = ReminderWatcher()
-    private let clipboard = ClipboardMonitor()
     private let colorPicker = ColorPicker()
     private var colorHotKey: HotKey?
-    private var dictionaryHotKey: HotKey?
-    private let dictionary = Dictionary()
     private var usage = UsageStats()
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
     private var itemHotKeys: [HotKey] = []
@@ -74,7 +70,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Talking to the login item service can take a while; it need not hold up the first open.
         let launchAtLogin = config.launchAtLogin
         DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) }
-        clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
         registerHotKey()
         rescan()
@@ -119,8 +114,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             @MainActor func frame() { panel.displayIfNeeded(); CATransaction.flush() }
             let queries = ["s", "sa", "saf", "safa", "c", "ch", "chr", "term", "sys set", "actmon", "zzzz", "x", ""]
-            print("apps indexed: \(apps.count), clipboard entries: \(clipboard.history.entries.count)")
-            let mode = appsMode, clip = clipboardMode
+            print("apps indexed: \(apps.count), clipboard entries: \(clipboard.monitor.history.entries.count)")
+            let mode = appsMode, clip = clipboard.mode
             var i = 0
             if let scenario = ProcessInfo.processInfo.environment["RAYMARCH_BENCH_LOOP"] {
                 // Runs one scenario for a few seconds, to look at with a profiler.
@@ -264,39 +259,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
     private var startMode: PanelMode {
-        CommandLine.arguments.contains("--clipboard") ? clipboardMode : appsMode
+        CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
     // MARK: Commands
 
     private var commands: [Command] {
-        var list = [
+        let list = [
             Command(id: "pick_color", title: "Pick Color") { [unowned self] in colorPicker.pick() },
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
-            },
-            Command(id: "define_word", title: "Define Word") { [unowned self] in
-                toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
             Command(id: "sleep", title: "Sleep") { Power.sleep() },
             Command(id: "restart", title: "Restart") { Power.restart() },
             Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
         ]
-        if config.clipboard.enabled {
-            list.insert(Command(id: "clipboard_history", title: "Clipboard History") { [unowned self] in
-                toggle(clipboardMode, named: "clipboard")
-            }, at: 0)
-        }
         return list + activeExtensions.flatMap { $0.qualifiedCommands }
     }
 
     // MARK: Extensions
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
-    private lazy var allExtensions: [LauncherExtension] = {
-        let host = ExtensionHost(
-            present: { [unowned self] mode in toggle(mode, named: mode.name) },
+    private lazy var allExtensions: [LauncherExtension] = [
+        clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
+        DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
+        KeePassXCExtension(host: extensionHost), SpotifyExtension(),
+    ]
+    /// Kept by name for --bench and --clipboard.
+    private lazy var clipboard = ClipboardExtension(host: extensionHost)
+    private lazy var extensionHost: ExtensionHost = {
+        ExtensionHost(
+            present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
             root: { [unowned self] query in
                 if reloadConfig() { applyConfig() }
                 panel.present(appsMode, query: query, selectQuery: query.isEmpty)
@@ -305,8 +299,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback })
-        return [CalculatorExtension(host: host), BrewExtension(host: host), ScreenshotExtension(),
-                KeePassXCExtension(host: host), SpotifyExtension()]
     }()
     private var activeExtensions: [LauncherExtension] = []
 
@@ -317,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do { try ext.apply(settings); return true }
             catch { NSLog("raymarch: extension \(id) is off: \(error)"); return false }
         }
+        for ext in allExtensions where !activeExtensions.contains(where: { $0 === ext }) { ext.disable() }
     }
 
     /// Re-reads the config even if the file looks unchanged, and applies it.
@@ -330,7 +323,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyConfig() {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
-        clipboard.apply(config.clipboard)
         colorPicker.apply(config.colorPicker)
         registerHotKey()
     }
@@ -455,51 +447,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Type a word: definitions from the system dictionary, then synonyms from a thesaurus.
-    /// Choosing a row copies its text.
-    private var dictionaryMode: PanelMode {
-        PanelMode(name: "dictionary", placeholder: config.dictionary.placeholder) { [unowned self] q in
-            let word = q.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !word.isEmpty else { return .empty }
-            let entry = dictionary.lookup(word, settings: config.dictionary)
-            let open = PanelItem(title: "Open “\(word)” in Dictionary", iconPath: nil,
-                                 symbol: config.commandSymbols["define_word"] ?? "book", kind: .command) {
-                let encoded = word.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? word
-                if let url = URL(string: "dict://" + encoded) { NSWorkspace.shared.open(url) }
-            }
-            func copy(_ text: String) -> () -> Void {
-                { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
-            }
-            let senses = entry.senses.map { s in
-                PanelItem(title: s.partOfSpeech.map { "\($0) · \(s.text)" } ?? s.text, iconPath: nil,
-                          kind: .definition, action: copy(s.text))
-            }
-            let synonyms = entry.synonyms.map { s in
-                PanelItem(title: s.partOfSpeech.map { "\($0) · \(s.text)" } ?? s.text, iconPath: nil,
-                          kind: .synonyms, action: copy(s.text))
-            }
-            let origin = entry.origin.map { [PanelItem(title: $0, iconPath: nil, kind: .origin, action: copy($0))] } ?? []
-            return PanelResults(senses + synonyms + origin + [open])
-        } onClose: { [unowned self] in
-            panel.present(appsMode)
-        }
-    }
-
-    private var clipboardMode: PanelMode {
-        PanelMode(name: "clipboard", placeholder: config.clipboard.placeholder) { [unowned self] q in
-            let found = clipboard.history.search(q, limit: .max)
-            return PanelResults(count: found.count) { [unowned self] i in
-                let entry = found[i]
-                return PanelItem(title: entry.preview, iconPath: nil) { [unowned self] in
-                    clipboard.copy(entry)
-                    if config.clipboard.paste { pasteIntoFrontApp() }
-                }
-            }
-        } onClose: { [unowned self] in
-            panel.present(appsMode)
-        }
-    }
-
     /// Asks the app to quit (it may still prompt to save), kills it, or quits and reopens it.
     private static func control(_ app: AppEntry, _ how: AppControl) -> String {
         let instances = RunningApps.shared.instances(of: app.path)
@@ -600,7 +547,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .command(let id): label = commands.first { $0.id == id }?.title ?? id
         }
         if let combo {
-            let reserved = [config.hotkey, config.clipboard.hotkey] + [config.colorPicker.hotkey, config.dictionary.hotkey].compactMap { $0 }
+            let reserved = [config.hotkey] + [config.colorPicker.hotkey].compactMap { $0 }
             if reserved.contains(combo) { return "\(combo.symbols.joined()) is already a Raymarch shortcut" }
         }
         guard let url = configURL, var text = try? String(contentsOf: url, encoding: .utf8) else {
@@ -619,7 +566,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let key = config.appHotkeys.keys.first { $0.lowercased() == name.lowercased() } ?? name
             write("hotkeys.apps", key, combo?.configString)
         case .command(let id):
-            write("hotkeys.commands", id, combo?.configString)
+            // Removing a hotkey the defaults set writes "" over it, so the default doesn't come back.
+            let fallback = Config.standard.commandHotkeys[id] == nil ? nil : ""
+            write("hotkeys.commands", id, combo?.configString ?? fallback)
         }
         do {
             _ = try Config.parse(text)
@@ -633,9 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func unregisterHotKeys() {
         hotKey = nil
-        clipboardHotKey = nil
         colorHotKey = nil
-        dictionaryHotKey = nil
         itemHotKeys = []
     }
 
@@ -669,7 +616,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func registerHotKey() {
         registerItemHotKeys()
         hotKey = nil
-        clipboardHotKey = nil
         hotKey = HotKey(combo: config.hotkey) { [weak self] in
             guard let self else { return }
             // The main shortcut always closes an open panel, whatever it is showing.
@@ -685,27 +631,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if colorHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
         }
-        dictionaryHotKey = nil
-        if let combo = config.dictionary.hotkey {
-            dictionaryHotKey = HotKey(combo: combo) { [weak self] in
-                guard let self else { return }
-                toggle(dictionaryMode, named: "dictionary", query: SelectedText.word(allowCopy: !panel.isVisible))
-            }
-            if dictionaryHotKey == nil { NSLog("raymarch: could not register hotkey \(combo)") }
-        }
-        guard config.clipboard.enabled else { return }
-        clipboardHotKey = HotKey(combo: config.clipboard.hotkey) { [weak self] in
-            guard let self else { return }
-            toggle(clipboardMode, named: "clipboard")
-        }
-        if clipboardHotKey == nil { NSLog("raymarch: could not register hotkey \(config.clipboard.hotkey)") }
     }
 
     /// Reminder shortcuts that should close the panel: ones with a modifier (so typing a query never
     /// matches) that aren't Raymarch's own hotkeys.
     private var reminderCombos: Set<KeyCombo> {
-        let own: Set<KeyCombo> = [config.hotkey, config.clipboard.hotkey, config.colorPicker.hotkey,
-                                  config.dictionary.hotkey].compactMap { $0 }.reduce(into: []) { $0.insert($1) }
+        let own: Set<KeyCombo> = [config.hotkey, config.colorPicker.hotkey].compactMap { $0 }.reduce(into: []) { $0.insert($1) }
         return Set(appShortcuts.values.compactMap(ShortcutImport.combo(forKeys:)))
             .filter { !$0.modifiers.isEmpty && !own.contains($0) }
     }

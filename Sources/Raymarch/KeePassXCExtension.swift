@@ -45,10 +45,10 @@ final class KeePassXCExtension: LauncherExtension {
     private var name: String { (database as NSString).lastPathComponent }
 
     private func open() {
-        guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode); return }
+        guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode, ""); return }
         guard password(asking: true) != nil else { return }
         if case .loading = state {} else if stale { load() }
-        host.present(mode)
+        host.present(mode, "")
     }
 
     private var stale: Bool {

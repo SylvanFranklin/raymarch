@@ -18,14 +18,15 @@ final class Dictionary {
     private typealias GetName = @convention(c) (AnyObject) -> Unmanaged<CFString>?
     private var byName: [String: DCSDictionary?] = [:]
 
-    func lookup(_ word: String, settings: Config.Dictionary) -> Entry {
+    /// `definitions` and `thesaurus` name dictionaries (part of a name is enough); empty = the defaults.
+    func lookup(_ word: String, definitions: String, thesaurus: String) -> Entry {
         var entry = Entry()
-        let defs = settings.definitions.isEmpty ? nil : dictionary(named: settings.definitions)
-        if let text = define(word, in: settings.definitions.isEmpty ? nil : defs) {
+        let defs = definitions.isEmpty ? nil : dictionary(named: definitions)
+        if let text = define(word, in: definitions.isEmpty ? nil : defs) {
             entry.senses = DictionaryText.definitions(text)
             entry.origin = DictionaryText.origin(text)
         }
-        if let thesaurus = dictionary(named: settings.thesaurus.isEmpty ? "Thesaurus" : settings.thesaurus),
+        if let thesaurus = dictionary(named: thesaurus.isEmpty ? "Thesaurus" : thesaurus),
            let text = define(word, in: thesaurus) {
             entry.synonyms = DictionaryText.synonyms(text)
         }

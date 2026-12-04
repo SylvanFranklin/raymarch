@@ -146,10 +146,14 @@ import Testing
     }
 
     @Test func configSection() throws {
-        let c = try Config.parse("[clipboard]\nhotkey = \"cmd+shift+v\"\npaste = false")
-        #expect(c.clipboard.hotkey.modifiers == [.command, .shift])
-        #expect(!c.clipboard.paste)
-        #expect(c.clipboard.enabled && c.clipboard.maxItems == 200)
+        let c = try Config.parse("[extensions.clipboard]\npaste = false\n[hotkeys.commands]\n\"clipboard:history\" = \"cmd+shift+v\"")
+        #expect(c.commandHotkeys["clipboard:history"]?.modifiers == [.command, .shift])
+        let s = try ClipboardSettings(try #require(c.extensions["clipboard"]))
+        #expect(!s.paste && s.maxItems == 200)
+        #expect(c.extensions["clipboard"]?.enabled == true)
+        #expect(Config.standard.commandHotkeys["clipboard:history"]?.modifiers == [.option])
+        // An empty string turns a default hotkey off.
+        #expect(try Config.parse("[hotkeys.commands]\n\"clipboard:history\" = \"\"").commandHotkeys["clipboard:history"] == nil)
     }
 }
 
@@ -312,10 +316,10 @@ import Testing
 @Suite struct AccentTests {
     @Test func accentAndDefaultSymbols() throws {
         let c = Config.standard
-        #expect(c.commandSymbols["pick_color"] == "eyedropper" && c.commandSymbols["define_word"] == "book")
+        #expect(c.commandSymbols["pick_color"] == "eyedropper" && c.commandSymbols["dictionary:search"] == "book")
         let user = try Config.parse("[appearance]\naccent = \"#ff0000\"\n[commands.symbols]\npick_color = \"🎨\"")
         #expect(user.appearance.accent.r == 1 && user.commandSymbols["pick_color"] == "🎨")
-        #expect(user.commandSymbols["define_word"] == "book")
+        #expect(user.commandSymbols["dictionary:search"] == "book")
     }
 }
 

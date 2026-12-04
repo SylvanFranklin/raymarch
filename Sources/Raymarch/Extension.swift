@@ -33,6 +33,8 @@ protocol LauncherExtension: AnyObject {
     func lead(for query: String) -> [PanelItem]
     /// The launcher closed.
     func panelDidClose()
+    /// It was turned off (or its settings stopped parsing): stop anything it runs in the background.
+    func disable()
 }
 
 extension LauncherExtension {
@@ -47,13 +49,15 @@ extension LauncherExtension {
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
     func panelDidClose() {}
+    func disable() {}
 }
 
 /// What an extension may do to the launcher, handed to it by the app delegate.
 @MainActor
 struct ExtensionHost {
-    /// Shows a mode of the extension's own (its close key goes back to the root search).
-    let present: (PanelMode) -> Void
+    /// Shows a mode of the extension's own with this text typed, or closes the panel if that mode is
+    /// already showing. Its close key should go back to the root search.
+    let present: (PanelMode, _ query: String) -> Void
     /// Opens (or returns to) the root search with this text typed, the cursor at its end.
     let root: (_ query: String) -> Void
     /// Replaces the search text and searches again.

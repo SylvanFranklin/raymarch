@@ -83,30 +83,11 @@ public struct Config {
         public var scrollDown: [KeyCombo]
     }
 
-    public struct Dictionary {
-        /// nil when no global shortcut is set.
-        public var hotkey: KeyCombo?
-        /// Name (or part of it) of the dictionary for definitions; empty = the system default.
-        public var definitions: String
-        /// Name (or part of it) of the dictionary for synonyms; empty = the first thesaurus installed.
-        public var thesaurus: String
-        public var placeholder: String
-    }
-
     public struct ColorPicker {
         /// nil when no global shortcut is set.
         public var hotkey: KeyCombo?
         public var format: ColorFormat
         public var maxItems: Int
-        public var placeholder: String
-    }
-
-    public struct Clipboard {
-        public var enabled: Bool
-        public var hotkey: KeyCombo
-        public var maxItems: Int
-        public var persist: Bool
-        public var paste: Bool
         public var placeholder: String
     }
 
@@ -127,9 +108,7 @@ public struct Config {
     public var search: Search
     public var appearance: Appearance
     public var keybinds: Keybinds
-    public var clipboard: Clipboard
     public var colorPicker: ColorPicker
-    public var dictionary: Dictionary
     public var icon: Icon
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
@@ -215,19 +194,7 @@ public struct Config {
     [hotkeys.apps]
 
     [hotkeys.commands]
-
-    # Clipboard history: copied text is remembered and browsed from its own hotkey.
-    # Copies marked as concealed (e.g. by password managers) are never recorded.
-    [clipboard]
-    enabled = true
-    hotkey = "alt+v"
-    max_items = 200
-    # Keep history across restarts, in $XDG_DATA_HOME/raymarch/clipboard.json (~/.local/share by default).
-    persist = true
-    # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
-    # When false, or without permission, the entry is only copied.
-    paste = true
-    placeholder = "search clipboard"
+    "clipboard:history" = "alt+v"   # an empty string turns a default hotkey off
 
     # Color picker: "Pick Color" shows a magnifier; clicking copies the color under it.
     # Picked colors are kept in "Color History", in $XDG_DATA_HOME/raymarch/colors.json.
@@ -236,14 +203,6 @@ public struct Config {
     format = "hex"       # hex (#A7C080), rgb (rgb(167, 192, 128)) or hsl (hsl(83, 34%, 63%))
     max_items = 50
     placeholder = "search colors"
-
-    # Dictionary: "Define Word" looks up what you type in the macOS dictionaries.
-    # Names are as shown in Dictionary.app's settings; part of a name is enough.
-    [dictionary]
-    hotkey = ""          # e.g. "alt+d"; empty = only from the launcher
-    definitions = ""     # empty = the system default dictionary
-    thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
-    placeholder = "define a word"
 
     # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure.
     # It is drawn into the bundle when the app is built, so run make install after changing it.
@@ -260,15 +219,15 @@ public struct Config {
     # Symbols are drawn in appearance.accent. Commands without a symbol show "?".
     # Browse names in the SF Symbols app.
     [commands.symbols]
-    clipboard_history = "clipboard"
     reload_config = "arrow.clockwise"
     pick_color = "eyedropper"
     color_history = "paintpalette"
-    define_word = "book"
     sleep = "moon"
     restart = "restart"
     shut_down = "power"
     # Extension commands are named "<extension>:<command>", quoted as keys.
+    "clipboard:history" = "clipboard"
+    "dictionary:search" = "book"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "screenshot:screen" = "display"
@@ -280,6 +239,26 @@ public struct Config {
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
+    # Clipboard history: copied text is remembered; clipboard:history browses it.
+    # Copies marked as concealed (e.g. by password managers) are never recorded.
+    [extensions.clipboard]
+    enabled = true
+    max_items = 200
+    # Keep history across restarts, in $XDG_DATA_HOME/raymarch/clipboard.json (~/.local/share by default).
+    persist = true
+    # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
+    # When false, or without permission, the entry is only copied.
+    paste = true
+    placeholder = "search clipboard"
+
+    # Dictionary: dictionary:search looks up what you type, or the selected word, in the macOS dictionaries.
+    # Names are as shown in Dictionary.app's settings; part of a name is enough.
+    [extensions.dictionary]
+    enabled = true
+    definitions = ""     # empty = the system default dictionary
+    thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
+    placeholder = "define a word"
+
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
     enabled = true
@@ -415,16 +394,8 @@ public struct Config {
             scrollDown: try combos("scroll_down")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
-            try stringTable("hotkeys", key).mapValues(KeyCombo.init(parsing:))
+            try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
         }
-        clipboard = Clipboard(
-            enabled: try get("clipboard", "enabled", \.bool),
-            hotkey: try KeyCombo(parsing: try get("clipboard", "hotkey", \.string)),
-            maxItems: max(1, try get("clipboard", "max_items", \.int)),
-            persist: try get("clipboard", "persist", \.bool),
-            paste: try get("clipboard", "paste", \.bool),
-            placeholder: try get("clipboard", "placeholder", \.string)
-        )
         let colorHotkey = try get("color_picker", "hotkey", \.string)
         let formatName = try get("color_picker", "format", \.string)
         guard let format = ColorFormat(rawValue: formatName.lowercased()) else {
@@ -435,13 +406,6 @@ public struct Config {
             format: format,
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
-        )
-        let dictionaryHotkey = try get("dictionary", "hotkey", \.string)
-        dictionary = Dictionary(
-            hotkey: dictionaryHotkey.isEmpty ? nil : try KeyCombo(parsing: dictionaryHotkey),
-            definitions: try get("dictionary", "definitions", \.string),
-            thesaurus: try get("dictionary", "thesaurus", \.string),
-            placeholder: try get("dictionary", "placeholder", \.string)
         )
         func iconColor(_ k: String, _ fallback: RGBA) throws -> RGBA {
             let hex = try get("icon", k, \.string)
