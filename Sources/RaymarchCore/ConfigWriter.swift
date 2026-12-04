@@ -5,26 +5,77 @@ public enum ConfigWriter {
     /// Sets `key = "value"` in `[table]`, or removes the key when `value` is nil.
     /// A missing table is appended at the end of the file.
     public static func set(_ text: String, table: String, key: String, value: String?) -> String {
+        set(text, table: table, key: key, literal: value.map(quote))
+    }
+
+    /// Sets `key = literal`, where the literal is TOML as written (e.g. `true`, `16`, `["a", "b"]`), in
+    /// `[table]` (nil for the top of the file, before any table), or removes the key when `literal` is nil.
+    /// A value spread over several lines (a long array) is replaced whole.
+    public static func set(_ text: String, table: String?, key: String, literal: String?) -> String {
         var lines = text.components(separatedBy: "\n")
-        let header = "[\(table)]"
-        let line = value.map { "\(tomlKey(key)) = \(quote($0))" }
-        guard let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == header }) else {
-            guard let line else { return text }
-            var out = text
-            if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
-            return out + "\n\(header)\n\(line)\n"
+        let line = literal.map { "\(tomlKey(key)) = \($0)" }
+        let start: Int
+        if let table {
+            let header = "[\(table)]"
+            guard let h = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == header }) else {
+                guard let line else { return text }
+                var out = text
+                if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
+                return out + "\n\(header)\n\(line)\n"
+            }
+            start = h + 1
+        } else {
+            start = 0
         }
-        var end = h + 1
-        while end < lines.count, !lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("[") { end += 1 }
-        let section = (h + 1)..<end
-        if let i = section.first(where: { keyOf(lines[$0]) == key }) {
-            if let line { lines[i] = line } else { lines.remove(at: i) }
+        var end = start
+        while end < lines.count, !lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("[") || isValueLine(lines, end, start) { end += 1 }
+        // The section's entries, each with the lines it spans.
+        var entries: [(key: String, lines: Range<Int>)] = []
+        var i = start
+        while i < end {
+            if let (k, next) = entry(lines, at: i, before: end) { entries.append((k, i..<next)); i = next } else { i += 1 }
+        }
+        if let found = entries.first(where: { $0.key == key }) {
+            if let line { lines.replaceSubrange(found.lines, with: [line]) } else { lines.removeSubrange(found.lines) }
         } else if let line {
-            // After the table's last key, so comments introducing the next table stay with it.
-            let last = section.last(where: { keyOf(lines[$0]) != nil }) ?? h
-            lines.insert(line, at: last + 1)
+            // After the section's last key, so comments introducing the next table stay with it.
+            let at = entries.last.map { $0.lines.upperBound } ?? start
+            if table == nil && entries.isEmpty {
+                // At the top: after the opening comments, before the first table.
+                let firstTable = lines.firstIndex { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") } ?? lines.count
+                lines.insert(contentsOf: [line, ""], at: firstTable)
+            } else {
+                lines.insert(line, at: at)
+            }
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Whether line `i` is the continuation of a value that started above (e.g. an array element
+    /// starting with "["), rather than a table header.
+    private static func isValueLine(_ lines: [String], _ i: Int, _ start: Int) -> Bool {
+        var j = i - 1
+        while j >= start {
+            if let (_, next) = entry(lines, at: j, before: lines.count) { return next > i }
+            if lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[") { return false }
+            j -= 1
+        }
+        return false
+    }
+
+    /// The key set by the entry starting at line `i` and the line after it, joining lines while the
+    /// value is unfinished; nil for comments, blanks and headers.
+    static func entry(_ lines: [String], at i: Int, before end: Int) -> (String, Int)? {
+        let first = lines[i].trimmingCharacters(in: .whitespaces)
+        guard !first.isEmpty, !first.hasPrefix("#"), !first.hasPrefix("["), first.contains("=") else { return nil }
+        var text = lines[i]
+        var j = i + 1
+        while true {
+            if let k = keyOf(text) { return (k, j) }
+            guard j < min(end, i + 200) else { return nil }
+            text += "\n" + lines[j]
+            j += 1
+        }
     }
 
     /// The key a `key = value` line sets, or nil for comments, blanks and anything else.
@@ -38,7 +89,7 @@ public enum ConfigWriter {
         key.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil ? key : quote(key)
     }
 
-    static func quote(_ s: String) -> String {
+    public static func quote(_ s: String) -> String {
         "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 }

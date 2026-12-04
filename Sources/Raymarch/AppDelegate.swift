@@ -281,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
-        RaymarchExtension { [unowned self] in reloadNow() },
+        RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
         clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
         KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
