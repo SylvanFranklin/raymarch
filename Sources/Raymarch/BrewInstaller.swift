@@ -11,6 +11,8 @@ final class BrewInstaller {
     }
 
     private(set) var jobs: [String: State] = [:]
+    /// Started jobs, newest first, for listing them once the search text is cleared.
+    private(set) var recent: [(action: Brew.Action, args: [String])] = []
     /// Called on the main thread whenever a status changes.
     var onChange: () -> Void = {}
 
@@ -28,6 +30,8 @@ final class BrewInstaller {
     func run(_ action: Brew.Action, _ args: [String]) {
         let key = Self.key(action, args)
         if case .running = jobs[key] { return }
+        recent.removeAll { Self.key($0.action, $0.args) == key }
+        recent.insert((action, args), at: 0)
         guard let brew = Self.brewPath else { update(key, .failed("Homebrew not found")); return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: brew)
@@ -93,6 +97,15 @@ final class BrewInstaller {
             update(key, .done(telling ? last! : "\(action.past) \(name)"))
         } else {
             update(key, .failed(lastError[key] ?? "brew exited with status \(code)"))
+        }
+    }
+
+    /// Forgets finished jobs, e.g. when the launcher closes; running ones stay listed.
+    func clearFinished() {
+        recent.removeAll { item in
+            if case .running = jobs[Self.key(item.action, item.args)] { return false }
+            jobs[Self.key(item.action, item.args)] = nil
+            return true
         }
     }
 

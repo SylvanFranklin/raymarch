@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel.onVisibilityChange = { [weak self] visible in
             guard let self else { return }
-            if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop() }
+            if visible { reminders.combos = reminderCombos; reminders.start() } else { reminders.stop(); brew.clearFinished() }
         }
         LoginItem.sync(enabled: config.launchAtLogin)
         clipboard.apply(config.clipboard)
@@ -166,6 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if let (action, args) = Brew.command(fromQuery: q) { items.insert(brewItem(action, args), at: 0) }
+            // Started installs and uninstalls stay at the top once their text is cleared from the search bar.
+            else if q.trimmingCharacters(in: .whitespaces).isEmpty {
+                items.insert(contentsOf: brew.recent.map { brewItem($0.action, $0.args) }, at: 0)
+            }
             return items
         }
     }
@@ -173,21 +177,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The entry for a typed `brew install …` or `brew uninstall …`: runs it in place and shows its progress.
     private func brewItem(_ action: Brew.Action, _ args: [String]) -> PanelItem {
         let name = args.joined(separator: " ")
-        let run = { [unowned self] in brew.run(action, args) }
+        let run = { [unowned self] in
+            brew.run(action, args)
+            panel.setQuery("")
+        }
         switch brew.state(for: action, args) {
         case nil:
             return PanelItem(title: "\(action.verb) \(name)", iconPath: nil,
                              symbol: config.commandSymbols["brew_" + action.rawValue] ?? "shippingbox",
                              kind: ItemKind(label: "Homebrew"), keepsOpen: true, action: run)
         case .running(let status):
-            return PanelItem(title: "\(action.ongoing) \(name)", iconPath: nil, kind: ItemKind(label: status),
+            return PanelItem(title: "\(action.ongoing) \(name)", iconPath: nil, kind: ItemKind(label: status, standalone: true),
                              keepsOpen: true, busy: true) {}
         case .done(let status):
             return PanelItem(title: "\(action.past) \(name)", iconPath: nil, symbol: "checkmark.circle",
-                             kind: ItemKind(label: status), keepsOpen: true, action: run)
+                             kind: ItemKind(label: status, standalone: true), keepsOpen: true, action: run)
         case .failed(let status):
             return PanelItem(title: "Couldn't \(action.rawValue) \(name)", iconPath: nil, symbol: "xmark.octagon",
-                             kind: ItemKind(label: status), keepsOpen: true, action: run)
+                             kind: ItemKind(label: status, standalone: true), keepsOpen: true, action: run)
         }
     }
 

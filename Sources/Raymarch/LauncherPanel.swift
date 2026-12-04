@@ -26,6 +26,8 @@ private final class ResultRow: FlippedView {
     let kind = NSTextField(labelWithString: "")
     /// A shortcut that opens the item elsewhere, left of the kind.
     let shortcut = KeycapsView()
+    /// The kind is a status sized on its own (ItemKind.standalone).
+    var kindStandalone = false
     /// Shown in place of the icon while the item is busy, e.g. a brew install in progress.
     let spinner: NSProgressIndicator = {
         let s = NSProgressIndicator()
@@ -107,6 +109,8 @@ private final class KeycapsView: NSView {
 /// Each new source of results (files, snippets, extensions…) adds a constant here.
 struct ItemKind: Hashable {
     let label: String
+    /// A one-off message such as a brew status: sized on its own rather than widening the shared kind column.
+    var standalone = false
 
     static let application = ItemKind(label: "Application")
     static let command = ItemKind(label: "Command")
@@ -319,6 +323,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.kind.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
             row.kind.textColor = NSColor(a.dimmed)
             row.kind.alignment = .left
+            row.kind.lineBreakMode = .byTruncatingTail
             row.shortcut.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
             row.shortcut.textColor = NSColor(a.foreground)
             row.shortcut.borderColor = NSColor(a.dimmed)
@@ -628,7 +633,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
         let shown = visibleCount
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
-        let kindColumn = rows.prefix(shown).filter { !$0.kind.isHidden }
+        let kindColumn = rows.prefix(shown).filter { !$0.kind.isHidden && !$0.kindStandalone }
             .map { ceil($0.kind.intrinsicContentSize.width) }.max() ?? 0
         for (i, row) in rows.enumerated() {
             row.isHidden = i >= shown
@@ -641,7 +646,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             // A spinner stands in for the icon, so it keeps the icon's room.
             let labelX = row.icon.isHidden && row.spinner.isHidden ? pad / 2 : pad + iconSize
             let kindSize = row.kind.isHidden ? .zero : row.kind.intrinsicContentSize
-            let kindW = row.kind.isHidden ? 0 : kindColumn
+            let kindW = row.kind.isHidden ? 0
+                : row.kindStandalone ? min(ceil(kindSize.width), (row.frame.width * 0.55).rounded()) : kindColumn
             row.kind.frame = NSRect(x: row.frame.width - pad - kindW, y: (a.rowHeight - ceil(kindSize.height)) / 2,
                                     width: kindW, height: ceil(kindSize.height))
             let rightEdge = row.kind.isHidden ? row.frame.width - pad / 2 : row.kind.frame.minX - pad * 2
@@ -679,6 +685,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             row.kind.textColor = NSColor(running ? a.accent : a.dimmed)
             row.kind.stringValue = item.kind?.label ?? ""
             row.kind.isHidden = item.kind == nil
+            row.kindStandalone = item.kind?.standalone ?? false
             row.shortcut.keys = item.shortcut ?? []
             row.shortcut.isHidden = item.shortcut?.isEmpty ?? true
             if !a.showIcons {
@@ -990,6 +997,12 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func controlTextDidChange(_ obj: Notification) { requery() }
 
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
+    /// Replaces the search text and searches again, e.g. clearing a brew command once it starts.
+    func setQuery(_ query: String) {
+        field.stringValue = query
+        requery()
+    }
+
     func requery() {
         results = mode.search(field.stringValue)
         selected = 0
