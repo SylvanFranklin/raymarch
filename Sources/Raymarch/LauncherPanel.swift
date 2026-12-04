@@ -86,6 +86,8 @@ private final class Keycaps {
         let line: CTLine?
         let ascent: CGFloat
         let image: NSImage?
+        /// Where the symbol's drawn ink sits inside `size`, flipped (y down): symbols carry uneven padding.
+        var ink = NSRect.zero
     }
     private var caps: [String: Cap] = [:]
 
@@ -112,6 +114,25 @@ private final class Keycaps {
                 .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
     }
 
+    /// The bounds of the image's visible pixels, in its own points (y up); the whole image if it has none.
+    private static func inkBounds(_ image: NSImage) -> NSRect {
+        let scale: CGFloat = 4, w = Int(ceil(image.size.width * scale)), h = Int(ceil(image.size.height * scale))
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return NSRect(origin: .zero, size: image.size) }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return NSRect(origin: .zero, size: image.size) }
+        var minX = w, maxX = -1, minRow = h, maxRow = -1
+        for row in 0..<h { for x in 0..<w where data[row * w + x] > 40 {
+            minX = min(minX, x); maxX = max(maxX, x); minRow = min(minRow, row); maxRow = max(maxRow, row)
+        } }
+        guard maxX >= 0 else { return NSRect(origin: .zero, size: image.size) }
+        // Bitmap rows run top down in memory.
+        return NSRect(x: CGFloat(minX) / scale, y: CGFloat(h - 1 - maxRow) / scale,
+                      width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxRow - minRow + 1) / scale)
+    }
+
     private func cap(_ key: String) -> Cap {
         if let hit = caps[key] { return hit }
         let cap: Cap
@@ -119,7 +140,9 @@ private final class Keycaps {
             // The symbol's size, shrunk if needed to leave a 3pt margin inside its cap.
             let room = capHeight - 6, s = image.size
             let size = s.height > room ? NSSize(width: s.width * room / s.height, height: room) : s
-            cap = Cap(width: max(minWidth, ceil(size.width) + inset * 2), size: size, line: nil, ascent: 0, image: image)
+            let k = size.width / s.width, b = Self.inkBounds(image)
+            let ink = NSRect(x: b.minX * k, y: (s.height - b.maxY) * k, width: b.width * k, height: b.height * k)
+            cap = Cap(width: max(minWidth, ceil(size.width) + inset * 2), size: size, line: nil, ascent: 0, image: image, ink: ink)
         } else {
             let line = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, key as CFString, attributes))
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
@@ -153,7 +176,8 @@ private final class Keycaps {
                 let current = NSGraphicsContext.current
                 let wrap = current?.cgContext !== ctx
                 if wrap { NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true) }
-                image.draw(in: NSRect(x: (box.midX - c.size.width / 2).rounded(), y: (box.midY - c.size.height / 2).rounded(),
+                // Centre the ink, not the image's padded frame.
+                image.draw(in: NSRect(x: box.midX - c.ink.midX, y: box.midY - c.ink.midY,
                                       width: c.size.width, height: c.size.height),
                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 if wrap { NSGraphicsContext.current = current }
