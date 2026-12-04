@@ -14,8 +14,14 @@ swift build -c release --product raymarch
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/raymarch"
+
+# Draw the icon described by [icon] in the user's config.
+ICONSET=$(mktemp -d)/AppIcon.iconset
+"$BIN" --iconset "$ICONSET"
+iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$ICONSET"
+rm -rf "$(dirname "$ICONSET")"
 
 BUILD=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -27,6 +33,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleName</key><string>Raymarch</string>
   <key>CFBundleDisplayName</key><string>Raymarch</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleExecutable</key><string>raymarch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.$BUILD</string>

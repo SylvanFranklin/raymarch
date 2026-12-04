@@ -110,6 +110,17 @@ public struct Config {
         public var placeholder: String
     }
 
+    /// The app icon, drawn from a geometric template when the bundle is built.
+    public struct Icon: Equatable {
+        public enum Style: String, CaseIterable { case march, orbit, rings, prism, grid, chevron, sphere }
+        public enum Shape: String, CaseIterable { case squircle, circle, square }
+        public var style: Style
+        public var shape: Shape
+        public var background: RGBA
+        public var foreground: RGBA
+        public var accent: RGBA
+    }
+
     public var hotkey: KeyCombo
     /// Register the installed app as a login item; ignored when not running from an .app bundle.
     public var launchAtLogin: Bool
@@ -119,6 +130,7 @@ public struct Config {
     public var clipboard: Clipboard
     public var colorPicker: ColorPicker
     public var dictionary: Dictionary
+    public var icon: Icon
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
     /// Global hotkeys set for apps, keyed by app name as written.
@@ -230,6 +242,16 @@ public struct Config {
     definitions = ""     # empty = the system default dictionary
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
+
+    # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure.
+    # It is drawn into the bundle when the app is built, so run make install after changing it.
+    # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
+    [icon]
+    style = "march"      # march, orbit, rings, prism, grid, chevron or sphere
+    shape = "squircle"   # squircle, circle or square
+    background = ""      # empty = appearance.background
+    foreground = ""      # empty = appearance.foreground
+    accent = ""          # empty = appearance.accent
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
@@ -378,6 +400,24 @@ public struct Config {
             definitions: try get("dictionary", "definitions", \.string),
             thesaurus: try get("dictionary", "thesaurus", \.string),
             placeholder: try get("dictionary", "placeholder", \.string)
+        )
+        func iconColor(_ k: String, _ fallback: RGBA) throws -> RGBA {
+            let hex = try get("icon", k, \.string)
+            return hex.isEmpty ? fallback : try RGBA(hex: hex)
+        }
+        func choice<T: RawRepresentable & CaseIterable>(_ k: String, _: T.Type) throws -> T where T.RawValue == String {
+            let name = try get("icon", k, \.string)
+            guard let v = T(rawValue: name.lowercased()) else {
+                throw ConfigError("icon.\(k) must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")), not '\(name)'")
+            }
+            return v
+        }
+        icon = Icon(
+            style: try choice("style", Icon.Style.self),
+            shape: try choice("shape", Icon.Shape.self),
+            background: try iconColor("background", appearance.background),
+            foreground: try iconColor("foreground", appearance.foreground),
+            accent: try iconColor("accent", appearance.accent)
         )
         func stringTable(_ section: String, _ key: String) throws -> [String: String] {
             try get(section, key) { v -> [String: String]? in

@@ -1,0 +1,31 @@
+import Testing
+@testable import RaymarchCore
+
+@Suite struct IconConfigTests {
+    @Test func defaultsFollowAppearance() throws {
+        let c = Config.standard
+        #expect(c.icon.style == .march)
+        #expect(c.icon.shape == .squircle)
+        #expect(c.icon.background == c.appearance.background)
+        #expect(c.icon.accent == c.appearance.accent)
+    }
+
+    @Test func parsesOverrides() throws {
+        let c = try Config.parse("""
+        [appearance]
+        foreground = "#ffffff"
+        [icon]
+        style = "Orbit"
+        shape = "circle"
+        background = "#102030"
+        """)
+        #expect(c.icon.style == .orbit)
+        #expect(c.icon.shape == .circle)
+        #expect(c.icon.background == (try RGBA(hex: "#102030")))
+        #expect(c.icon.foreground == (try RGBA(hex: "#ffffff")))
+    }
+
+    @Test func rejectsUnknownStyle() {
+        #expect(throws: ConfigError.self) { try Config.parse("[icon]\nstyle = \"blob\"") }
+    }
+}

@@ -25,6 +25,9 @@ rm -rf "$DEST.old"
 [ -d "$DEST" ] && mv "$DEST" "$DEST.old"
 mv "$APP" "$DEST"
 rm -rf "$DEST.old"
+# Have Finder and Launch Services pick up a changed icon.
+touch "$DEST"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" 2>/dev/null || true
 
 open "$DEST"
 echo "installed $DEST ($(defaults read "$DEST/Contents/Info" CFBundleShortVersionString))"
