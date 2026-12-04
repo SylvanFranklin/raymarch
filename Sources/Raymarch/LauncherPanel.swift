@@ -788,6 +788,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let height: CGFloat
         let status: String
         let hints: [Hint]
+        let back: Bool
     }
     private var footerState: FooterState?
     /// The message in the footer.
@@ -815,6 +816,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private let footerLine = NSView()
     private let status = NSTextField(labelWithString: "")
     private let actionsLabel = NSTextField(labelWithString: "Actions")
+    /// Shown at the footer's left in sub-views such as clipboard history: the close key goes back up.
+    private let backKeys = KeycapsView()
+    private let backLabel = NSTextField(labelWithString: "Back")
     private let actionsKeys = KeycapsView()
     /// Commands from the actions menu shown in the footer, left of "Actions", as many as fit.
     private var footerHints: [(label: NSTextField, keys: KeycapsView, run: () -> Void)] = []
@@ -983,7 +987,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         actionsKeys.textColor = NSColor(a.foreground)
         actionsKeys.borderColor = NSColor(a.dimmed)
         actionsKeys.keys = config.keybinds.actions.first?.symbols ?? []
-        for v in [footerLine, status, actionsLabel, actionsKeys] { footer.addSubview(v) }
+        backLabel.font = smallFont(0.8)
+        backLabel.textColor = NSColor(a.dimmed)
+        backKeys.font = smallFont(0.7)
+        backKeys.textColor = NSColor(a.dimmed)
+        backKeys.borderColor = NSColor(a.dimmed)
+        backKeys.keys = config.keybinds.close.first?.symbols ?? ["esc"]
+        for v in [footerLine, status, actionsLabel, actionsKeys, backKeys, backLabel] { footer.addSubview(v) }
         footer.isHidden = !a.footer
         root.addSubview(footer)
         footerHeight = !a.footer ? 0
@@ -1034,7 +1044,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         // the selection mostly leaves the same ones: then the footer stays as it is and takes the new actions.
         let shownEntries = overlay == .none ? menuEntries.filter(\.inFooter) : []
         let state = FooterState(height: height, status: statusText,
-                                hints: shownEntries.map { FooterState.Hint(title: $0.title, keys: $0.keys) })
+                                hints: shownEntries.map { FooterState.Hint(title: $0.title, keys: $0.keys) },
+                                back: mode.onClose != nil)
         if state == footerState {
             for i in footerHints.indices { footerHints[i].run = shownEntries[i].run }
             return
@@ -1048,9 +1059,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let label = actionsLabel.intrinsicContentSize
         actionsLabel.frame = NSRect(x: actionsKeys.frame.minX - pad - ceil(label.width), y: ((fh - label.height) / 2).rounded(),
                                     width: ceil(label.width), height: ceil(label.height))
+        // In a sub-view the close key's caps and "Back" lead on the left.
+        var left = pad * 1.5
+        backKeys.isHidden = !state.back
+        backLabel.isHidden = !state.back
+        if state.back {
+            let ks = backKeys.intrinsicContentSize, ls = backLabel.intrinsicContentSize
+            backKeys.frame = NSRect(x: left, y: ((fh - ks.height) / 2).rounded(), width: ceil(ks.width), height: ceil(ks.height))
+            backLabel.frame = NSRect(x: backKeys.frame.maxX + pad, y: ((fh - ls.height) / 2).rounded(),
+                                     width: ceil(ls.width) + 2, height: ceil(ls.height))
+            left = backLabel.frame.maxX + pad * 2
+        }
         // A status message keeps the room it needs (up to half the footer); it truncates past that.
         let statusWidth = statusText.isEmpty ? 0 : min(ceil(status.intrinsicContentSize.width), a.width / 2)
-        let leftLimit = pad * 1.5 + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
+        let leftLimit = left + (statusWidth > 0 ? statusWidth + pad * 2 : 0)
         let available = actionsLabel.frame.minX - pad * 2 - leftLimit
         footerHints.forEach { $0.label.isHidden = true; $0.keys.isHidden = true }
         footerHints = []
@@ -1095,8 +1117,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             right = x - pad * 2
         }
         let sh = ceil(status.intrinsicContentSize.height)
-        status.frame = NSRect(x: pad * 1.5, y: ((fh - sh) / 2).rounded(),
-                              width: max(0, right - pad * 1.5), height: sh)
+        status.frame = NSRect(x: left, y: ((fh - sh) / 2).rounded(),
+                              width: max(0, right - left), height: sh)
     }
 
     private func layoutMenu(height: CGFloat) {
@@ -1682,6 +1704,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if case .recording = overlay { return }
         if footer.frame.contains(point) {
             let p = footer.convert(event.locationInWindow, from: nil)
+            if !backLabel.isHidden, backKeys.frame.union(backLabel.frame).contains(p), let back = mode.onClose {
+                back()
+                return
+            }
             if let hint = footerHints.first(where: { $0.label.frame.union($0.keys.frame).contains(p) }) {
                 hint.run()
                 return
