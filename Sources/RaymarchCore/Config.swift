@@ -278,7 +278,8 @@ public struct Config {
     min_length = 2                       # characters typed before files are searched
 
     # Rex: rex:agents lists the coding agents running in Rex's terminals, blocked ones first, and keeps
-    # the list current while open; Enter shows the agent in Rex. Agents that report their status to Rex
+    # the list current while open. Enter on an agent opens a prompt: type a message to send it, or with
+    # nothing typed, Enter shows the agent in Rex. Agents that report their status to Rex
     # are always found; ones that don't are found by the program names under agents.
     [extensions.rex]
     enabled = false

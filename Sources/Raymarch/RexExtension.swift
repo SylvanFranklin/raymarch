@@ -2,7 +2,8 @@ import AppKit
 import RaymarchCore
 
 /// rex:agents lists the coding agents running in Rex's terminals, the ones that need you first, and
-/// keeps the list current while it is open. Enter shows the agent's terminal in Rex. Agents are found
+/// keeps the list current while it is open. Enter on an agent opens a prompt: type a message and Enter
+/// sends it to the agent, or with nothing typed, shows the agent's terminal in Rex. Agents are found
 /// by what they report to Rex (working, blocked, idle) or, for ones that report nothing, by the
 /// program's name.
 @MainActor
@@ -37,9 +38,7 @@ final class RexExtension: LauncherExtension {
     var commands: [Command] {
         [Command(id: "agents", title: "agents", keepsOpen: true) { [unowned self] in
             if case .failed = state { state = .loading }
-            polling = true
-            load()
-            host.present(mode, "")
+            openList()
         }]
     }
 
@@ -87,7 +86,43 @@ final class RexExtension: LauncherExtension {
         default: "pause.circle"
         }
         return PanelItem(title: title(a), iconPath: nil, symbol: symbol,
-                         kind: ItemKind(label: a.state), restoresFocus: false) { [unowned self] in show(a.terminal) }
+                         kind: ItemKind(label: a.state), keepsOpen: true) { [unowned self] in
+            polling = false
+            host.present(messageMode(a), "")
+        }
+    }
+
+    /// Type a message for one agent: the first row sends it, the other shows the agent in Rex.
+    private func messageMode(_ a: RexAgents.Agent) -> PanelMode {
+        PanelMode(name: "rex-message", placeholder: "message \(a.app) in \(a.terminal.sessionLabel)", search: { [unowned self] q in
+            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            let showRow = PanelItem(title: "Show \(a.app) in Rex", iconPath: nil, symbol: "macwindow",
+                                 kind: ItemKind(label: a.state), restoresFocus: false) { [unowned self] in show(a.terminal) }
+            guard !text.isEmpty else { return PanelResults([showRow]) }
+            let sendRow = PanelItem(title: "Send to \(a.app): \(text)", iconPath: nil, symbol: "paperplane", keepsOpen: true) { [unowned self] in
+                send(text, to: a.terminal)
+                openList()
+            }
+            return PanelResults([sendRow, showRow])
+        }, onClose: { [unowned self] in openList() })
+    }
+
+    private func openList() {
+        polling = true
+        load()
+        host.present(mode, "")
+    }
+
+    /// Types the message into the agent's terminal, then presses Enter to submit it.
+    private func send(_ text: String, to t: RexAgents.Terminal) {
+        guard let cli else { return }
+        Task {
+            let typed = await Self.rex(cli, ["send", "-s", t.sessionID, "-b", t.blockID, text])
+            guard typed.ok else { NSLog("raymarch: rex send failed"); return }
+            // A moment for the agent's input box to take the text before Enter submits it.
+            try? await Task.sleep(for: .milliseconds(80))
+            _ = await Self.rex(cli, ["send-key", "-s", t.sessionID, "-b", t.blockID, "enter"])
+        }
     }
 
     // MARK: Talking to Rex
