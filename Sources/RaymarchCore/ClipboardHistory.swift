@@ -1,36 +1,100 @@
 import Foundation
 
+/// A copied image, kept as a PNG file in the history's image folder.
+public struct ClipImage: Codable, Hashable, Sendable {
+    /// File name inside the image folder: the PNG's content hash, so a copy made twice is stored once.
+    public let file: String
+    public let width: Int
+    public let height: Int
+    /// Size of the PNG.
+    public let bytes: Int
+
+    public init(file: String, width: Int, height: Int, bytes: Int) {
+        self.file = file
+        self.width = width
+        self.height = height
+        self.bytes = bytes
+    }
+}
+
 public struct ClipEntry: Codable, Hashable, Sendable {
+    /// The copied text; empty for an image.
     public let text: String
+    public let image: ClipImage?
     public var date: Date
+    /// The app that was in front when it was copied, and its bundle path for the icon.
+    public var source: String?
+    public var sourcePath: String?
     /// A single-line version of the text for display and matching; made once, not on every search.
+    /// "Image (W×H)" for an image.
     public let preview: String
     /// `preview` lowercased, for matching.
     let matchText: String
 
-    public init(text: String, date: Date) {
+    public init(text: String, date: Date, source: String? = nil, sourcePath: String? = nil) {
         self.text = text
+        image = nil
         self.date = date
+        self.source = source
+        self.sourcePath = sourcePath
         let collapsed = text.prefix(1000).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         preview = String(collapsed.prefix(300))
         matchText = preview.lowercased()
     }
 
-    private enum CodingKeys: String, CodingKey { case text, date }
+    public init(image: ClipImage, date: Date, source: String? = nil, sourcePath: String? = nil) {
+        text = ""
+        self.image = image
+        self.date = date
+        self.source = source
+        self.sourcePath = sourcePath
+        preview = "Image (\(image.width)×\(image.height))"
+        matchText = "image \(image.width)x\(image.height)"
+    }
+
+    /// What makes two entries the same copy: the text, or the image's content.
+    public var identity: String { image.map { "image:" + $0.file } ?? text }
+
+    /// Rows for the details pane, without the copy date (formatted by the app in the user's locale).
+    public var information: [(label: String, value: String)] {
+        var rows: [(String, String)] = []
+        if let source { rows.append(("Source", source)) }
+        if let image {
+            rows.append(("Type", "Image"))
+            rows.append(("Dimensions", "\(image.width) × \(image.height)"))
+            rows.append(("Size", ByteCountFormatter.string(fromByteCount: Int64(image.bytes), countStyle: .file)))
+        } else {
+            rows.append(("Type", "Text"))
+            rows.append(("Characters", String(text.count)))
+            rows.append(("Words", String(text.split(whereSeparator: \.isWhitespace).count)))
+        }
+        return rows
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, image, date, source, sourcePath = "source_path" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(text: try c.decode(String.self, forKey: .text), date: try c.decode(Date.self, forKey: .date))
+        let date = try c.decode(Date.self, forKey: .date)
+        let source = try c.decodeIfPresent(String.self, forKey: .source)
+        let path = try c.decodeIfPresent(String.self, forKey: .sourcePath)
+        if let image = try c.decodeIfPresent(ClipImage.self, forKey: .image) {
+            self.init(image: image, date: date, source: source, sourcePath: path)
+        } else {
+            self.init(text: try c.decode(String.self, forKey: .text), date: date, source: source, sourcePath: path)
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(text, forKey: .text)
+        if let image { try c.encode(image, forKey: .image) } else { try c.encode(text, forKey: .text) }
         try c.encode(date, forKey: .date)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(sourcePath, forKey: .sourcePath)
     }
 }
 
-/// Copied text, newest first, without duplicates.
+/// Copied text and images, newest first, without duplicates.
 public struct ClipboardHistory: Sendable {
     public private(set) var entries: [ClipEntry]
     public var limit: Int { didSet { trim() } }
@@ -44,21 +108,30 @@ public struct ClipboardHistory: Sendable {
         trim()
     }
 
-    /// Records a copy, moving an existing identical entry to the front. Returns whether anything changed.
+    /// Records copied text, moving an existing identical entry to the front. Returns whether anything changed.
     @discardableResult
-    public mutating func add(_ text: String, at date: Date = Date()) -> Bool {
+    public mutating func add(_ text: String, at date: Date = Date(), source: String? = nil, sourcePath: String? = nil) -> Bool {
         // Counting characters walks the whole text, so a huge copy is ruled out without reading past the limit.
         let fits = text.utf8.count <= Self.maxLength
             || text.index(text.startIndex, offsetBy: Self.maxLength + 1, limitedBy: text.endIndex) == nil
         guard fits, !text.allSatisfy(\.isWhitespace) else { return false }
-        if entries.first?.text == text { return false }
-        entries.removeAll { $0.text == text }
-        entries.insert(ClipEntry(text: text, date: date), at: 0)
+        return add(ClipEntry(text: text, date: date, source: source, sourcePath: sourcePath))
+    }
+
+    /// Records an entry, moving an existing copy of the same thing to the front. Returns whether anything changed.
+    @discardableResult
+    public mutating func add(_ entry: ClipEntry) -> Bool {
+        if entries.first?.identity == entry.identity { return false }
+        entries.removeAll { $0.identity == entry.identity }
+        entries.insert(entry, at: 0)
         trim()
         return true
     }
 
-    public mutating func remove(_ entry: ClipEntry) { entries.removeAll { $0.text == entry.text } }
+    public mutating func remove(_ entry: ClipEntry) { entries.removeAll { $0.identity == entry.identity } }
+
+    /// The image files the entries use; any other file in the image folder can go.
+    public var imageFiles: Set<String> { Set(entries.compactMap { $0.image?.file }) }
 
     public mutating func clear() { entries = [] }
 
@@ -94,6 +167,12 @@ public struct ClipboardHistory: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return ClipboardHistory(limit: limit, entries: try decoder.decode([ClipEntry].self, from: Data(contentsOf: url)))
+    }
+
+    /// Where copied images are kept: next to clipboard.json when the history is kept, else in a temporary folder.
+    public static func imageFolder(persist: Bool) -> URL {
+        persist ? storeURL.deletingLastPathComponent().appendingPathComponent("clipboard-images", isDirectory: true)
+            : FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-clipboard-images", isDirectory: true)
     }
 
     /// `$XDG_DATA_HOME/raymarch/clipboard.json`, defaulting to `~/.local/share`.

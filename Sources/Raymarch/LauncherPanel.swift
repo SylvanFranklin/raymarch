@@ -319,6 +319,12 @@ private final class RowView: NSView {
         NSRect(x: style.pad / 2, y: (style.rowHeight - style.iconSize) / 2, width: style.iconSize, height: style.iconSize)
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if widthChanged { stale = true; needsDisplay = true }
+    }
+
     func show(_ new: RowContent) {
         guard new != content else { return }
         let busyChanged = new.busy != content.busy
@@ -547,7 +553,22 @@ struct PanelItem {
     var isRunning: () -> Bool = { false }
     /// Show a spinner instead of the icon.
     var busy = false
+    /// What the detail pane shows while this is selected, in modes with one.
+    var detail: (() -> PanelDetail)? = nil
     let action: () -> Void
+}
+
+/// What the pane beside the list shows for the selected item, in modes that have one.
+struct PanelDetail {
+    enum Preview {
+        case text(String)
+        case image(URL)
+    }
+    /// Says when the pane shows something else, so moving to another row with the same detail does nothing.
+    let id: String
+    let preview: Preview
+    /// Label and value rows under "Information"; a value may have a file whose icon goes beside it.
+    var information: [(label: String, value: String, iconPath: String?)] = []
 }
 
 /// The results of a search. Rows are made only when they are shown, so a search that matches
@@ -588,6 +609,112 @@ struct PanelMode {
     let search: (String) -> PanelResults
     /// What the close keybind does; nil closes the panel. Sub-views use it to go back to the root.
     var onClose: (() -> Void)? = nil
+    /// The list takes the left part and the selected item's detail the rest.
+    var showsDetail = false
+}
+
+/// The selected item's preview above a table of information, beside the list. Coordinates are flipped.
+private final class DetailView: FlippedView {
+    private let divider = NSView()
+    private let text = NSTextField(wrappingLabelWithString: "")
+    private let image = NSImageView()
+    private let heading = NSTextField(labelWithString: "Information")
+    private var rows: [(stripe: NSView, label: NSTextField, value: NSTextField, icon: NSImageView)] = []
+    private var shown: String?
+    private var a: Config.Appearance!
+    private var font = NSFont.systemFont(ofSize: 12)
+
+    func style(_ a: Config.Appearance, font: NSFont) {
+        self.a = a
+        self.font = font
+        subviews.forEach { $0.removeFromSuperview() }
+        rows = []
+        shown = nil
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = NSColor(a.border).cgColor
+        text.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
+        text.textColor = NSColor(a.foreground)
+        text.lineBreakMode = .byCharWrapping
+        text.cell?.truncatesLastVisibleLine = true
+        image.imageScaling = .scaleProportionallyDown
+        image.imageAlignment = .alignCenter
+        heading.font = text.font
+        heading.textColor = NSColor(a.dimmed)
+        [divider, text, image, heading].forEach(addSubview)
+    }
+
+    func show(_ detail: PanelDetail?) {
+        guard detail?.id != shown || detail == nil else { return }
+        shown = detail?.id
+        guard let detail else { isHidden = true; return }
+        isHidden = false
+        let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
+        divider.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
+
+        // The table sits at the bottom, a row per fact, every other one striped.
+        let info = detail.information
+        while rows.count < info.count {
+            let stripe = NSView()
+            stripe.wantsLayer = true
+            stripe.layer?.backgroundColor = NSColor(a.selection).withAlphaComponent(0.45).cgColor
+            stripe.layer?.cornerRadius = min(6, a.cornerRadius)
+            let label = NSTextField(labelWithString: ""), value = NSTextField(labelWithString: "")
+            label.font = text.font
+            label.textColor = NSColor(a.dimmed)
+            value.font = text.font
+            value.textColor = NSColor(a.foreground)
+            value.alignment = .right
+            value.lineBreakMode = .byTruncatingHead
+            let icon = NSImageView()
+            [stripe, label, value, icon].forEach(addSubview)
+            rows.append((stripe, label, value, icon))
+        }
+        let tableTop = bounds.height - CGFloat(info.count) * rowH - pad
+        let labelH = ceil(heading.intrinsicContentSize.height)
+        heading.frame = NSRect(x: pad * 2, y: tableTop - labelH - pad / 2, width: width - pad * 3, height: labelH)
+        heading.isHidden = info.isEmpty
+        for (i, r) in rows.enumerated() {
+            let on = i < info.count
+            [r.stripe, r.label, r.value, r.icon].forEach { $0.isHidden = !on }
+            guard on else { continue }
+            let y = tableTop + CGFloat(i) * rowH, h = ceil(r.label.intrinsicContentSize.height)
+            r.stripe.frame = NSRect(x: pad, y: y, width: width - pad * 2, height: rowH)
+            r.stripe.isHidden = i % 2 == 1
+            r.label.stringValue = info[i].label
+            r.label.frame = NSRect(x: pad * 2, y: y + ((rowH - h) / 2).rounded(), width: (width - pad * 4) * 0.4, height: h)
+            r.value.stringValue = info[i].value
+            // A label clips its last glyph at its exact width, so it gets a little more.
+            let valueW = min(ceil(r.value.intrinsicContentSize.width) + 4, (width - pad * 4) * 0.6)
+            r.value.frame = NSRect(x: width - pad * 2 - valueW, y: r.label.frame.minY, width: valueW, height: h)
+            if let path = info[i].iconPath {
+                let s = (rowH * 0.6).rounded()
+                r.icon.image = NSWorkspace.shared.icon(forFile: path)
+                r.icon.frame = NSRect(x: r.value.frame.minX - s - pad / 2, y: y + (rowH - s) / 2, width: s, height: s)
+            } else {
+                r.icon.isHidden = true
+            }
+        }
+
+        // The preview fills what is left above.
+        let area = NSRect(x: pad * 2, y: pad, width: width - pad * 3,
+                          height: max(0, (info.isEmpty ? bounds.height : heading.frame.minY - pad) - pad * 2))
+        switch detail.preview {
+        case .text(let s):
+            image.isHidden = true
+            image.image = nil
+            text.isHidden = false
+            text.stringValue = String(s.prefix(4000))
+            let lineH = ceil((text.font?.ascender ?? 10) - (text.font?.descender ?? 0) + (text.font?.leading ?? 0)) + 1
+            text.maximumNumberOfLines = max(1, Int(area.height / lineH))
+            let fit = text.sizeThatFits(NSSize(width: area.width, height: .greatestFiniteMagnitude))
+            text.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: min(area.height, ceil(fit.height)))
+        case .image(let url):
+            text.isHidden = true
+            image.isHidden = false
+            image.image = NSImage(contentsOf: url)
+            image.frame = area
+        }
+    }
 }
 
 final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
@@ -633,6 +760,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var style: RowStyle!
     /// Sits behind the selected row. Moving the selection moves this and draws nothing.
     private let selectionView = NSView()
+    private let detailView = DetailView()
     private var results = PanelResults.empty
     /// The search text as last searched for. Asking the field for it makes it check with its editor each
     /// time, so everything but the search itself reads this.
@@ -818,6 +946,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             root.addSubview(row)
             return row
         }
+        detailView.removeFromSuperview()
+        detailView.style(a, font: font)
+        detailView.isHidden = true
+        root.addSubview(detailView)
         buildMenu(in: root, font: font)
         contentView = root
         refresh()
@@ -1155,7 +1287,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let typed = !query.isEmpty
         if placeholder.isHidden != typed { placeholder.isHidden = typed }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
-        let height = config.search.expanded ? a.height
+        let height = config.search.expanded || mode.showsDetail ? a.height
             : headerHeight + (shown > 0 ? Double(shown) * a.rowHeight + a.padding : 0) + footerHeight
         layoutFooter(height: height)
         layoutMenu(height: height)
@@ -1200,7 +1332,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             }
             wanted.append(content)
         }
-        if (0..<shown).contains(where: { rows[$0].content != wanted[$0] }) { place(wanted) }
+        if (0..<shown).contains(where: { rows[$0].content != wanted[$0] || rows[$0].frame.width != listWidth }) { place(wanted) }
         for (i, row) in rows.enumerated() where row.isHidden != (i >= shown) { row.isHidden = i >= shown }
         let selectedRow = selected - offset
         if selectedRow >= 0 && selectedRow < shown {
@@ -1211,6 +1343,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             selectionView.isHidden = true
         }
         layoutContents(shown: shown)
+        layoutDetail()
     }
 
     /// Puts the wanted contents on screen drawing as little as possible. A row already showing what a
@@ -1240,11 +1373,28 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         for (i, row) in rows.enumerated() {
             let y = headerHeight + Double(i) * a.rowHeight
             if row.frame.minY != y { row.setFrameOrigin(NSPoint(x: a.padding, y: y)) }
+            if row.frame.width != listWidth { row.setFrameSize(NSSize(width: listWidth, height: a.rowHeight)) }
             if i < wanted.count { row.show(wanted[i]) }
         }
     }
 
     private var visibleCount: Int { min(rows.count, max(0, results.count - offset)) }
+
+    /// Width of the result rows: the whole panel, or the left part beside a detail pane.
+    private var listWidth: CGFloat {
+        let a = config.appearance
+        return mode.showsDetail ? (a.width * 0.4).rounded() : a.width - a.padding * 2
+    }
+
+    /// Shows the selected item's detail beside the list, in modes that have one.
+    private func layoutDetail() {
+        guard mode.showsDetail, overlay == .none || overlay == .actions else { detailView.show(nil); return }
+        let a = config.appearance
+        let x = a.padding * 1.5 + listWidth
+        let frame = NSRect(x: x, y: headerHeight, width: a.width - x, height: a.height - headerHeight - footerHeight)
+        if detailView.frame != frame { detailView.frame = frame; detailView.show(nil) }
+        detailView.show(selected < results.count ? results[selected].detail?() : nil)
+    }
 
     /// How many rows fit below the search field within the configured height.
     private var rowCapacity: Int {

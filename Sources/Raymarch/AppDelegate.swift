@@ -298,7 +298,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setQuery: { [unowned self] in panel.setQuery($0) },
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
-            symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback })
+            symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
+            iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) })
     }()
     private var activeExtensions: [LauncherExtension] = []
 

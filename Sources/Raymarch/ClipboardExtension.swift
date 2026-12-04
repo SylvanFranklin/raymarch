@@ -26,18 +26,37 @@ final class ClipboardExtension: LauncherExtension {
         [Command(id: "history", title: "history") { [unowned self] in host.present(mode, "") }]
     }
 
+    /// Entries beside a detail pane: the text, or the image, above where and when it was copied.
     var mode: PanelMode {
-        PanelMode(name: "clipboard", placeholder: placeholder) { [unowned self] q in
+        PanelMode(name: "clipboard", placeholder: placeholder, search: { [unowned self] q in
             let found = monitor.history.search(q, limit: .max)
+            let points = (host.iconPoints)()
             return PanelResults(count: found.count) { [unowned self] i in
                 let entry = found[i]
-                return PanelItem(title: entry.preview, iconPath: nil) { [unowned self] in
+                let thumb = entry.image.flatMap { monitor.thumbnail($0, points: points) }
+                return PanelItem(title: entry.preview, iconPath: nil, symbol: thumb == nil ? "doc.text" : nil, image: thumb,
+                                 detail: { [unowned self] in detail(entry) }) { [unowned self] in
                     monitor.copy(entry)
                     if paste { host.paste() }
                 }
             }
-        } onClose: { [unowned self] in
+        }, onClose: { [unowned self] in
             host.root("")
-        }
+        }, showsDetail: true)
+    }
+
+    private static let copiedFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        f.doesRelativeDateFormatting = true
+        return f
+    }()
+
+    private func detail(_ entry: ClipEntry) -> PanelDetail {
+        let preview: PanelDetail.Preview = entry.image.map { .image(monitor.imageURL($0)) } ?? .text(entry.text)
+        var info = entry.information.map { (label: $0.label, value: $0.value, iconPath: $0.label == "Source" ? entry.sourcePath : nil) }
+        info.append(("Copied", Self.copiedFormat.string(from: entry.date), nil))
+        return PanelDetail(id: entry.identity + "\u{1}" + entry.date.description, preview: preview, information: info)
     }
 }

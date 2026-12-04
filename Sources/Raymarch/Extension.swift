@@ -68,4 +68,6 @@ struct ExtensionHost {
     let paste: () -> Void
     /// The symbol configured under [commands.symbols] for a qualified id, or the fallback.
     let symbol: (_ id: String, _ fallback: String) -> String
+    /// Edge length of a row's icon, in points, for making thumbnails.
+    let iconPoints: () -> CGFloat
 }

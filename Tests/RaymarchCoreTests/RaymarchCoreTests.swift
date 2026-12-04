@@ -145,6 +145,29 @@ import Testing
         #expect(try ClipboardHistory.load(from: url, limit: 1).entries.map(\.text) == ["two"])
     }
 
+    @Test func imagesDedupeByContentAndRoundTrip() throws {
+        var h = ClipboardHistory(limit: 5)
+        let img = ClipImage(file: "abc.png", width: 376, height: 744, bytes: 2048)
+        h.add("text", source: "Safari")
+        let added = h.add(ClipEntry(image: img, date: Date(), source: "Preview"))
+        let again = h.add(ClipEntry(image: img, date: Date()))
+        #expect(added && !again)
+        h.add("other")
+        h.add(ClipEntry(image: img, date: Date()))
+        #expect(h.entries.map(\.preview) == ["Image (376×744)", "other", "text"])
+        #expect(h.imageFiles == ["abc.png"])
+        #expect(h.search("image", limit: 5).first?.image == img)
+        #expect(h.entries[0].information.map(\.label) == ["Type", "Dimensions", "Size"])
+        #expect(h.entries[2].information.map(\.value) == ["Safari", "Text", "4", "1"])
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try h.save(to: url)
+        let back = try ClipboardHistory.load(from: url, limit: 5)
+        #expect(back.entries.map(\.identity) == h.entries.map(\.identity))
+        #expect(back.entries[2].source == "Safari")
+    }
+
     @Test func configSection() throws {
         let c = try Config.parse("[extensions.clipboard]\npaste = false\n[hotkeys.commands]\n\"clipboard:history\" = \"cmd+shift+v\"")
         #expect(c.commandHotkeys["clipboard:history"]?.modifiers == [.command, .shift])
