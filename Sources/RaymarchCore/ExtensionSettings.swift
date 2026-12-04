@@ -25,6 +25,14 @@ public struct ExtensionSettings: Equatable {
     public func int(_ key: String) throws -> Int { try get(key, "whole number", \.int) }
     public func double(_ key: String) throws -> Double { try get(key, "number", \.double) }
 
+    public func strings(_ key: String) throws -> [String] {
+        try get(key, "list of strings") { v -> [String]? in
+            guard let a = v.array else { return nil }
+            let s = a.compactMap(\.string)
+            return s.count == a.count ? s : nil
+        }
+    }
+
     /// A file path with "~" expanded; empty stays empty.
     public func path(_ key: String) throws -> String { (try string(key) as NSString).expandingTildeInPath }
 }

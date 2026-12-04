@@ -31,6 +31,8 @@ protocol LauncherExtension: AnyObject {
     /// Rows shown first for a query, e.g. a calculation's answer. Runs on every keystroke (and with an
     /// empty query when the launcher opens), so keep it cheap.
     func lead(for query: String) -> [PanelItem]
+    /// Rows shown after the apps and commands, e.g. matching files. Same rules as `lead`.
+    func trail(for query: String) -> [PanelItem]
     /// The launcher closed.
     func panelDidClose()
     /// It was turned off (or its settings stopped parsing): stop anything it runs in the background.
@@ -48,6 +50,7 @@ extension LauncherExtension {
     func apply(_ settings: ExtensionSettings) throws {}
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
+    func trail(for query: String) -> [PanelItem] { [] }
     func panelDidClose() {}
     func disable() {}
 }

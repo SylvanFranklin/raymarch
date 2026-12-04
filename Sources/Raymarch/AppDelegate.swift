@@ -284,7 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RaymarchExtension { [unowned self] in reloadNow() },
         clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
-        KeePassXCExtension(host: extensionHost), SpotifyExtension(),
+        KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
@@ -385,8 +385,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
             var lead = activeExtensions.flatMap { $0.lead(for: q) }
             if lead.isEmpty, let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
-            return PanelResults(count: lead.count + found.count) { [unowned self] i in
+            let trail = blank ? [] : activeExtensions.flatMap { $0.trail(for: q) }
+            return PanelResults(count: lead.count + found.count + trail.count) { [unowned self] i in
                 if i < lead.count { return lead[i] }
+                if i >= lead.count + found.count { return trail[i - lead.count - found.count] }
                 let hit = found[i - lead.count]
                 if let row = catalog.rows.made[hit] { return row }
                 let row = item(for: catalog.hits[hit], key: catalog.keys[hit])

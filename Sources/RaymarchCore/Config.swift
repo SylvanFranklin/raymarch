@@ -263,6 +263,15 @@ public struct Config {
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
 
+    # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
+    # matches the start of a word in the name, so "inv 24" finds "Invoice-2024.pdf".
+    [extensions.files]
+    enabled = true
+    paths = ["~"]                        # folders searched, with everything under them
+    exclude = ["Library", "node_modules"] # folders skipped wherever they are; hidden ones always are
+    max_results = 8
+    min_length = 2                       # characters typed before files are searched
+
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
     enabled = true
