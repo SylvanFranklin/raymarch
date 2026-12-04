@@ -11,7 +11,7 @@ import Testing
         #expect(expanded.doc.contains("list every app") && !expanded.isSet)
         #expect(s.first { $0.path == "appearance.font" }?.doc.contains("system font") == true)
         #expect(s.contains { $0.path == "hotkeys.apps.Safari" && $0.defaultValue == nil })
-        #expect(s.first { $0.path == "search.paths" }?.typeName == "list")
+        #expect(s.first { $0.path == "search.paths" }?.typeName == "list of text")
     }
 
     @Test func parsesTypedValues() {
@@ -20,6 +20,33 @@ import Testing
         #expect(SettingsCatalog.parse("big", like: .int(1)) == nil)
         #expect(SettingsCatalog.parse("[\"~\", \"/tmp\"]", like: .array([])) == .array([.string("~"), .string("/tmp")]))
         #expect(SettingsCatalog.literal(.array([.string("a"), .int(2)])) == "[\"a\", 2]")
+    }
+
+    @Test func describesKindsOfValues() throws {
+        let s = try SettingsCatalog.list(user: "")
+        func find(_ p: String) throws -> Setting { try #require(s.first { $0.path == p }) }
+        #expect(try find("appearance.actions_menu").choices == ["left", "right"])
+        #expect(try find("icon.style").choices?.contains("march") == true)
+        #expect(try find("search.paths").items?.contains("~/Applications") == true)
+        #expect(try find("appearance.accent").isColor && find("icon.accent").isColor)
+        #expect(try !find("appearance.font").isColor)
+        #expect(SettingsCatalog.display(.array([.string("a"), .string("b")])) == "a, b")
+        #expect(SettingsCatalog.display(.string("")) == "(empty)")
+        #expect(SettingsCatalog.editText(.string("")) == "")
+        // Every choice's default is one of its choices.
+        for (path, options) in SettingsCatalog.choices {
+            #expect(options.contains(try find(path).value.string ?? ""), "\(path)")
+        }
+    }
+
+    @Test func applyRejectsWhatWouldNotLoad() throws {
+        let s = try SettingsCatalog.list(user: "")
+        let accent = try #require(s.first { $0.path == "appearance.accent" })
+        #expect(throws: (any Error).self) { try SettingsCatalog.apply("", accent, literal: "\"#12\"") }
+        let text = try SettingsCatalog.apply("", accent, literal: "\"#112233\"")
+        #expect(try TOMLParser.parse(text)["appearance"]?["accent"] == .string("#112233"))
+        let menu = try #require(s.first { $0.path == "appearance.actions_menu" })
+        #expect(throws: (any Error).self) { try SettingsCatalog.apply("", menu, literal: "\"up\"") }
     }
 
     /// Writing any setting back, flipped or as it is, into a config like the defaults keeps it loading.

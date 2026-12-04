@@ -21,13 +21,30 @@ public struct Setting: Equatable {
 
     public var typeName: String {
         switch value {
-        case .bool: "boolean"
+        case .bool: "true or false"
         case .int: "whole number"
         case .double: "number"
-        case .string: "text"
-        case .array: "list"
+        case .string: choices != nil ? "one of a set" : isColor ? "color" : "text"
+        case .array: items != nil ? "list of text" : "list"
         case .table: "table"
         }
+    }
+
+    /// The values a text setting is limited to, e.g. left and right; nil when any text goes.
+    public var choices: [String]? { SettingsCatalog.choices[path] }
+
+    /// The entries of a list of text, edited one at a time; nil for other values.
+    public var items: [String]? {
+        guard let a = value.array else { return nil }
+        let s = a.compactMap(\.string)
+        return s.count == a.count ? s : nil
+    }
+
+    /// A #RRGGBB(AA) color, or one of the icon colors, which may be left empty.
+    public var isColor: Bool {
+        guard let s = value.string else { return false }
+        return table == ["icon"] && ["background", "foreground", "accent"].contains(key)
+            || s.hasPrefix("#") && (try? RGBA(hex: s)) != nil
     }
 }
 
@@ -120,10 +137,37 @@ public enum SettingsCatalog {
         }
     }
 
-    /// A value as shown and as offered for editing: text without its quotes, everything else as TOML.
+    /// Settings limited to a fixed set of values, by path.
+    static let choices: [String: [String]] = [
+        "appearance.actions_menu": ["left", "right"],
+        "color_picker.format": ColorFormat.allCases.map(\.rawValue),
+        "icon.style": Config.Icon.Style.allCases.map(\.rawValue),
+        "icon.shape": Config.Icon.Shape.allCases.map(\.rawValue),
+    ]
+
+    /// A value as shown in a list: text without its quotes ("(empty)" for none), a list of text as
+    /// its entries, everything else as TOML.
     public static func display(_ v: TOMLValue) -> String {
+        switch v {
+        case .string(let s): return s.isEmpty ? "(empty)" : s
+        case .array(let a) where a.allSatisfy({ $0.string != nil }):
+            return a.isEmpty ? "(none)" : a.compactMap(\.string).joined(separator: ", ")
+        default: return literal(v)
+        }
+    }
+
+    /// A value as offered for editing: text as it is, everything else as TOML.
+    public static func editText(_ v: TOMLValue) -> String {
         if case .string(let s) = v { return s }
         return literal(v)
+    }
+
+    /// The config text with the setting changed (nil literal: removed), if Raymarch still loads it;
+    /// otherwise throws why not, e.g. "invalid color '#12'".
+    public static func apply(_ text: String, _ s: Setting, literal: String?) throws -> String {
+        let out = ConfigWriter.set(text, table: s.header, key: s.key, literal: literal)
+        _ = try Config.parse(out)
+        return out
     }
 
     /// What typed text means for a setting that now holds `current`: text is taken as typed, other
