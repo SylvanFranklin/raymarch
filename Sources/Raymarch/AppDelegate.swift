@@ -292,6 +292,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             Command(id: "reload_config", title: "Reload Config", keepsOpen: true) { [unowned self] in reloadNow() },
             Command(id: "spotify_play_pause", title: "Spotify Play/Pause") { Spotify.playPause() },
+            Command(id: "sleep", title: "Sleep") { Power.sleep() },
+            Command(id: "restart", title: "Restart") { Power.restart() },
+            Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
             // Open the launcher on "brew install " / "brew uninstall "; the entry appears as you type a name.
             Command(id: "brew_install", title: "Brew Install", keepsOpen: true) { [unowned self] in
                 if reloadConfig() { applyConfig() }

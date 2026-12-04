@@ -267,6 +267,9 @@ public struct Config {
     brew_install = "shippingbox"
     brew_uninstall = "trash"
     spotify_play_pause = "playpause"
+    sleep = "moon"
+    restart = "restart"
+    shut_down = "power"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.
