@@ -46,9 +46,12 @@ final class RexExtension: LauncherExtension {
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
 
+    private var cli: String? { Self.findCLI(cliSetting) }
+
     /// The rex command: the configured one, one on the PATH, or the one inside Rex.app.
-    private var cli: String? {
-        if !cliSetting.isEmpty { return FileManager.default.isExecutableFile(atPath: cliSetting) ? cliSetting : nil }
+    static func findCLI(_ setting: String) -> String? {
+        if !setting.isEmpty { return FileManager.default.isExecutableFile(atPath: setting) ? setting : nil }
+        let home = NSHomeDirectory()
         let candidates = ["/opt/homebrew/bin/rex", "/usr/local/bin/rex", home + "/.local/bin/rex"]
         if let found = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) { return found }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.superlogical.rex") else { return nil }

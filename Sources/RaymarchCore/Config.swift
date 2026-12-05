@@ -264,6 +264,16 @@ public struct Config {
     # new value, written into this file.
     [extensions.raymarch]
     enabled = true
+    # raymarch:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
+    # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
+    # to show in the launcher.
+    self_modify_dir = ""                 # Raymarch's source; empty = where this build was made
+    self_modify_rex = ""                 # the rex command; empty = find it on the PATH or inside Rex.app
+    self_modify_command = "claude"       # the agent, run with your login shell's environment
+    self_modify_model = "claude-opus-5-5"
+    self_modify_effort = "medium"        # low, medium, high, xhigh or max; empty = the agent's default
+    self_modify_permission_mode = "auto" # acceptEdits, auto, bypassPermissions, …; empty = ask
+    self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's raymarch:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, then make install, which rebuilds Raymarch and restarts it. Commit in every git repository you change."
 
     # Clipboard history: copied text is remembered; clipboard:history browses it.
     # Copies marked as concealed (e.g. by password managers) are never recorded.

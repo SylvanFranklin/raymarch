@@ -7,6 +7,8 @@ import RaymarchCore
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
+/// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
+/// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
@@ -15,6 +17,18 @@ final class RaymarchExtension: LauncherExtension {
     /// The list an edit returns to, and what was typed in it.
     private var list = List.settings
     private var listQuery = ""
+    private var selfModify = SelfModify()
+    /// Why the last agent didn't start, shown in the prompt until something is typed.
+    private var selfModifyError: String?
+
+    /// The self_modify_* settings.
+    private struct SelfModify {
+        var dir = "", rex = "", command = "claude", model = "", effort = "", permissionMode = "", context = ""
+    }
+
+    /// Where this build's source was, three levels up from this file.
+    private static let builtFrom = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().path
 
     private enum List: String {
         case settings, keybinds
@@ -30,10 +44,74 @@ final class RaymarchExtension: LauncherExtension {
         self.reload = reload
     }
 
+    func apply(_ s: ExtensionSettings) throws {
+        selfModify = SelfModify(dir: try s.path("self_modify_dir"), rex: try s.path("self_modify_rex"),
+                                command: try s.string("self_modify_command"), model: try s.string("self_modify_model"),
+                                effort: try s.string("self_modify_effort"),
+                                permissionMode: try s.string("self_modify_permission_mode"),
+                                context: try s.string("self_modify_context"))
+    }
+
     var commands: [Command] {
-        [Command(id: "reload", title: "reload", keepsOpen: true) { [unowned self] in reload() },
+        [Command(id: "self_modify", title: "self_modify", keepsOpen: true) { [unowned self] in
+            selfModifyError = nil
+            host.present(selfModifyMode, "")
+         },
+         Command(id: "reload", title: "reload", keepsOpen: true) { [unowned self] in reload() },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
+    }
+
+    // MARK: Self modify
+
+    private var selfModifyMode: PanelMode {
+        PanelMode(name: "self-modify", placeholder: "what should change in raymarch?", search: { [unowned self] q in
+            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            var rows: [PanelItem] = []
+            if let e = selfModifyError {
+                if text.isEmpty { rows.append(message(e)) } else { selfModifyError = nil }
+            }
+            if text.isEmpty {
+                rows.append(message("Type a change; Enter starts \(selfModify.model) in Rex to make it"))
+            } else {
+                rows.append(PanelItem(title: "Change Raymarch: \(text)", iconPath: nil, symbol: "wand.and.stars",
+                                      kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
+                    startSelfModify(text)
+                })
+            }
+            return PanelResults(rows)
+        }, onClose: { [unowned self] in host.root("") })
+    }
+
+    /// Starts the agent in a new Rex session in Raymarch's source, then goes back to the root search,
+    /// where the agent shows while it works if the rex extension is on.
+    private func startSelfModify(_ task: String) {
+        let s = selfModify
+        let dir = s.dir.isEmpty ? Self.builtFrom : s.dir
+        guard FileManager.default.fileExists(atPath: dir + "/Package.swift") else {
+            return failSelfModify("Raymarch's source isn't at \(dir); set extensions.raymarch.self_modify_dir")
+        }
+        guard let rex = RexExtension.findCLI(s.rex) else {
+            return failSelfModify("Rex's command-line tool wasn't found; set extensions.raymarch.self_modify_rex")
+        }
+        let context = s.context + "\nRaymarch's source: \(dir). The user's config file: \(ConfigLocation.url.path)."
+        var agent = [s.command]
+        if !s.model.isEmpty { agent += ["--model", s.model] }
+        if !s.effort.isEmpty { agent += ["--effort", s.effort] }
+        if !s.permissionMode.isEmpty { agent += ["--permission-mode", s.permissionMode] }
+        agent += ["--append-system-prompt", context, task]
+        Task { [weak self] in
+            let r = await Subprocess.run(rex, ["new", "self-modify", "--cwd", dir, "--interactive", "--"] + agent, errors: true)
+            guard let self else { return }
+            if r.ok { host.root("") }
+            else { failSelfModify("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+
+    private func failSelfModify(_ why: String) {
+        NSLog("raymarch: self_modify: \(why)")
+        selfModifyError = why
+        host.present(selfModifyMode, "")
     }
 
     private func settings() -> [Setting] {
