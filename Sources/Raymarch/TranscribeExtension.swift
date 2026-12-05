@@ -12,10 +12,12 @@ final class TranscribeExtension: LauncherExtension {
 
     private let host: ExtensionHost
     private var cli = "", placeholder = "", device = ""
-    private var paste = true, sounds = true, keepOpen = true
+    private var paste = true, sounds = true, keepOpen = true, caretEffect = true
 
     private enum Recording { case idle, starting, recording, transcribing }
-    private var recording = Recording.idle
+    private var recording = Recording.idle { didSet { updateHalo() } }
+    /// The hexagon around the caret while recording and transcribing (caret_effect).
+    private lazy var halo = CaretHalo()
     /// `raymarch-transcribe serve`, kept running with the models loaded and the microphone set up, so
     /// recording starts as soon as the hotkey goes down. Started when the extension is applied.
     private var server: Process?
@@ -34,6 +36,8 @@ final class TranscribeExtension: LauncherExtension {
         paste = try s.bool("paste")
         sounds = try s.bool("sounds")
         keepOpen = try s.bool("keep_open")
+        caretEffect = try s.bool("caret_effect")
+        updateHalo()
         device = try s.string("device")
         placeholder = try s.string("placeholder")
         if let exe = executable, [exe, "serve", "--device", device] != serverArgs { stopServer() }
@@ -43,6 +47,7 @@ final class TranscribeExtension: LauncherExtension {
     func disable() {
         stopServer()
         recording = .idle
+        halo.hide()
     }
 
     func panelDidClose() { failure = nil }
@@ -186,6 +191,15 @@ final class TranscribeExtension: LauncherExtension {
         host.refresh("apps")
         NSLog("raymarch: transcribe: \(message)")
         play("Basso")
+    }
+
+    private func updateHalo() {
+        guard caretEffect else { halo.hide(); return }
+        switch recording {
+        case .starting, .recording: halo.show(busy: false)
+        case .transcribing: halo.show(busy: true)
+        case .idle: halo.hide()
+        }
     }
 
     private func play(_ sound: String) {
