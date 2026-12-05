@@ -402,6 +402,7 @@ public struct Config {
     cli = ""             # raymarch-transcribe; empty = ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
     sounds = true        # a sound when recording starts, stops and fails
+    keep_open = true     # transcribe:record leaves the launcher open if it shows; false closes it
     device = "builtin"   # the Mac's own microphone, so AirPods keep full quality; "default" = system input, or part of a device name
     placeholder = "search transcriptions"
 

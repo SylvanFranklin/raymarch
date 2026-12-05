@@ -12,7 +12,7 @@ final class TranscribeExtension: LauncherExtension {
 
     private let host: ExtensionHost
     private var cli = "", placeholder = "", device = ""
-    private var paste = true, sounds = true
+    private var paste = true, sounds = true, keepOpen = true
 
     private enum Recording { case idle, recording(Process), transcribing }
     private var recording = Recording.idle
@@ -28,6 +28,7 @@ final class TranscribeExtension: LauncherExtension {
         cli = try s.path("cli")
         paste = try s.bool("paste")
         sounds = try s.bool("sounds")
+        keepOpen = try s.bool("keep_open")
         device = try s.string("device")
         placeholder = try s.string("placeholder")
     }
@@ -40,7 +41,7 @@ final class TranscribeExtension: LauncherExtension {
     func panelDidClose() { failure = nil }
 
     var commands: [Command] {
-        [Command(id: "record", title: "record", release: { [unowned self] in release() }) { [unowned self] in toggle() },
+        [Command(id: "record", title: "record", keepsOpen: keepOpen, release: { [unowned self] in release() }) { [unowned self] in toggle() },
          Command(id: "history", title: "history") { [unowned self] in openHistory() },
          Command(id: "paste_last", title: "paste_last") { [unowned self] in pasteLast() }]
     }
@@ -108,16 +109,19 @@ final class TranscribeExtension: LauncherExtension {
         failure = nil
         recording = .recording(p)
         play("Tink")
+        host.refresh("apps")
     }
 
     private func stop(_ p: Process) {
         recording = .transcribing
         play("Pop")
         p.interrupt()
+        host.refresh("apps")
     }
 
     private func finish(ok: Bool, data: Data, errors: String) {
         recording = .idle
+        host.refresh("apps")
         guard ok, let entry = Transcripts.recorded(data) else {
             let why = errors.split(separator: "\n").last { $0.hasPrefix("raymarch-transcribe:") }
             fail(why.map(String.init) ?? "transcription failed")
@@ -131,6 +135,7 @@ final class TranscribeExtension: LauncherExtension {
     private func fail(_ message: String) {
         recording = .idle
         failure = message
+        host.refresh("apps")
         NSLog("raymarch: transcribe: \(message)")
         play("Basso")
     }
