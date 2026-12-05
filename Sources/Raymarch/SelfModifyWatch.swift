@@ -84,7 +84,8 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
 
     /// Says how the agent ended and what it last reported, from what it told Rex.
     private func post(_ run: SelfModifyRuns.Run, _ agent: RexAgents.Agent?) {
-        let n = SelfModifyRuns.notice(run, state: agent?.state ?? "done", message: agent?.message, doing: agent?.title)
+        let n = SelfModifyRuns.notice(run, state: agent?.state ?? "done", message: agent?.message, doing: agent?.title,
+                                       session: agent?.terminal.sessionLabel)
         NSLog("raymarch: self_modify: \(n.title): \(run.task): \(n.body)")
         guard notify, canNotify else { return }
         let content = UNMutableNotificationContent()
