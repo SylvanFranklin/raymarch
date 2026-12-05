@@ -853,7 +853,19 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         // Raymarch becomes the frontmost app while the panel is open. Dictation apps such as Hex send
         // their paste (⌘V) to the frontmost app, which would otherwise be the one behind the panel.
         // Closing hands focus back to that app.
-        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        // macOS lets an app take activation only cooperatively, which a hotkey doesn't count as, so
+        // Accessibility makes Raymarch frontmost when plain activation is refused.
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            if AXIsProcessTrusted() {
+                let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+                AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let front = NSWorkspace.shared.frontmostApplication
+                NSLog("raymarch: frontmost after opening: \(front?.localizedName ?? "none")")
+            }
+        }
         makeFirstResponder(field)
         if selectQuery { field.currentEditor()?.selectAll(nil) }
         else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
