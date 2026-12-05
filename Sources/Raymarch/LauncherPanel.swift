@@ -77,6 +77,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
     private var keyMonitor: Any?
+    /// True while ⌘ alone is held: the first nine rows show ⌘1 to ⌘9, which open them.
+    private var showNumbers = false
     /// Trackpad scroll distance not yet turned into whole rows.
     private var scrollRemainder: CGFloat = 0
     /// Symbols and ready-made images (color swatches) as pixels at icon size, made once each.
@@ -651,7 +653,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
             content.working = item.working
-            if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
+            let numbered = showNumbers && overlay == .none && i < 9
+            if numbered { content.keys = ["⌘", "\(i + 1)"] }
+            if a.showIcons, !numbered, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = IconCache.shared.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
             }
             if let kind = item.kind {
@@ -826,6 +830,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         scrollRemainder = 0
         overlay = .none
         statusText = ""
+        showNumbers = false
         if let f = screen?.frame {
             // Same spot as Raycast: centered horizontally, top edge a fixed distance below the screen top.
             // Opening where it last was moves nothing, so the window keeps its size and its drawn contents.
@@ -847,7 +852,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
         (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
         if keyMonitor == nil {
-            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] e in
                 guard let self else { return e }
                 return self.handle(e)
             }
@@ -880,6 +885,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        showNumbers = false
         orderOut(nil)
         if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
         previousApp = nil
@@ -913,6 +919,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func handle(_ event: NSEvent) -> NSEvent? {
         guard isKeyWindow else { return event }
+        if event.type == .flagsChanged {
+            let on = Modifiers(event.modifierFlags) == .command
+            if on != showNumbers { showNumbers = on; refresh() }
+            return event
+        }
         let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
         let k = config.keybinds
         switch overlay {
@@ -954,8 +965,19 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.previous.contains(combo) { move(-1) }
         else if k.launch.contains(combo) { launchSelected() }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
+        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command { launchRow(n - 1) }
         else { return event }
         return nil
+    }
+
+    /// Key codes of the digits 1 to 9, to the digit.
+    private static let digits: [UInt16: Int] = Swift.Dictionary(uniqueKeysWithValues: (1...9).map { (KeyCombo.keyCodes["\($0)"]!, $0) })
+
+    /// Opens the row at `index` among those on screen, as ⌘1 to ⌘9 do.
+    private func launchRow(_ index: Int) {
+        guard index < visibleCount else { return }
+        selected = offset + index
+        launchSelected()
     }
 
     /// Moves the selection as the next and previous keybinds do.
