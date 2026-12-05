@@ -91,6 +91,8 @@ public struct Config {
         public var toggleAgents: [KeyCombo]
         /// Show the selected item in the app it lives in, e.g. a coding agent in Rex or Herdr.
         public var openInApp: [KeyCombo]
+        /// In an agent's terminal preview, close the agent's pane in the app it runs in (Rex).
+        public var closeAgent: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -203,6 +205,7 @@ public struct Config {
     scroll_down = ["ctrl+d"]            # down a third of the rows on screen; in an agent's terminal, forward half of it
     toggle_agents = ["ctrl+a"]          # show or hide coding agents (rex, herdr) in the root search
     open_in_app = ["cmd+return"]        # show the selected agent in rex or herdr
+    close_agent = ["cmd+return"]        # in an agent's terminal preview, close its pane in rex (before open_in_app)
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -514,7 +517,8 @@ public struct Config {
             scrollUp: try combos("scroll_up"),
             scrollDown: try combos("scroll_down"),
             toggleAgents: try combos("toggle_agents"),
-            openInApp: try combos("open_in_app")
+            openInApp: try combos("open_in_app"),
+            closeAgent: try combos("close_agent")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))

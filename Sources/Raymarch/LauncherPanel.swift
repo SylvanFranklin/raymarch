@@ -514,6 +514,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
+        if let close = item.closeAgent {
+            entries.append(MenuEntry(title: close.title, keys: config.keybinds.closeAgent.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                close.run()
+            })
+        }
         if let open = item.openInApp {
             entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in
@@ -999,6 +1006,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.scrollDown.contains(combo) { if !scrollTerminalPage(-1) { scrollThird(1) } }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
+        else if k.closeAgent.contains(combo), selected < results.count, let close = results[selected].closeAgent {
+            close.run()
+        }
         else if k.openInApp.contains(combo), selected < results.count, let open = results[selected].openInApp {
             dismiss(restoreFocus: false)
             open.run()

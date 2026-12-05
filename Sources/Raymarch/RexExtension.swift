@@ -38,7 +38,8 @@ final class RexExtension: LauncherExtension {
             let colors = colors
             return { await Self.output(cli, a.terminal, colors: colors) }
         },
-        opened: { SelfModifyWatch.shared.opened($0.terminal.sessionID) }))
+        opened: { SelfModifyWatch.shared.opened($0.terminal.sessionID) },
+        close: { [unowned self] in close($0.terminal) }))
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -91,6 +92,15 @@ final class RexExtension: LauncherExtension {
             // A moment for the agent's input box to take the text before Enter submits it.
             try? await Task.sleep(for: .milliseconds(80))
             _ = await Self.rex(cli, ["send-key", "-s", t.sessionID, "-b", t.blockID, "enter"])
+        }
+    }
+
+    /// Closes the agent's pane, which ends the agent.
+    private func close(_ t: RexAgents.Terminal) {
+        guard let cli else { return }
+        Task {
+            let r = await Self.rex(cli, ["block", "close", "-s", t.sessionID, t.blockID])
+            if !r.ok { NSLog("raymarch: rex block close failed") }
         }
     }
 
