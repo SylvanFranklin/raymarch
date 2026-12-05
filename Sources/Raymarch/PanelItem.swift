@@ -56,6 +56,8 @@ struct PanelItem {
     var working = false
     /// What the detail pane shows while this is selected, in modes with one.
     var detail: (() -> PanelDetail)? = nil
+    /// What the open_in_app keybind (⌘↩) does, and its name in the footer: shows the item in the app it lives in.
+    var openInApp: (title: String, run: () -> Void)? = nil
     let action: () -> Void
 }
 
@@ -63,6 +65,8 @@ struct PanelItem {
 struct PanelDetail {
     enum Preview {
         case text(String)
+        /// A terminal's text in a fixed-width font, its last lines showing, each cut at the pane's edge.
+        case terminal(String)
         case image(URL)
     }
     /// Says when the pane shows something else, so moving to another row with the same detail does nothing.

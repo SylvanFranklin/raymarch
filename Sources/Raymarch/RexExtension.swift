@@ -26,7 +26,11 @@ final class RexExtension: LauncherExtension {
             return { await Self.agents(cli, known: known) }
         },
         send: { [unowned self] in send($0, to: $1.terminal) },
-        show: { [unowned self] in show($0.terminal) }))
+        show: { [unowned self] in show($0.terminal) },
+        read: { [unowned self] a in
+            guard let cli else { return nil }
+            return { await Self.output(cli, a.terminal) }
+        }))
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -100,6 +104,30 @@ final class RexExtension: LauncherExtension {
             (RexAgents.rank($0.state), $0.terminal.sessionLabel, $0.terminal.blockID)
                 < (RexAgents.rank($1.state), $1.terminal.sessionLabel, $1.terminal.blockID)
         }
+    }
+
+    /// The end of the terminal's screen and scrollback as text: the whole of it when short, otherwise
+    /// its last part, read from where Rex keeps the long result.
+    nonisolated private static func output(_ cli: String, _ t: RexAgents.Terminal) async -> String? {
+        @Sendable func call(_ method: String, _ args: String) async -> [String: Any]? {
+            let r = await rex(cli, ["api", "call", "-s", t.sessionID, "block.method",
+                                    #"{"block_id":"\#(t.blockID)","method":"\#(method)","args":\#(args)}"#])
+            return r.ok ? try? JSONSerialization.jsonObject(with: r.data) as? [String: Any] : nil
+        }
+        let tail = 24_000
+        guard let first = await call("format", #"{"trim":true,"max_bytes":\#(tail)}"#) else { return nil }
+        guard let id = first["id"] as? Int, let total = first["total"] as? Int, total > tail else { return first["content"] as? String }
+        // A part can come back shorter than asked, so read on until the end.
+        var offset = total - tail, text = ""
+        while offset < total {
+            guard let part = await call("blob_read", #"{"id":\#(id),"offset":\#(offset),"max_bytes":65536}"#),
+                  let data = part["data"] as? String, !data.isEmpty else { return nil }
+            text += data
+            offset += data.utf8.count
+            if part["eof"] as? Bool == true { break }
+        }
+        // Starting partway through, the first line is cut: leave it out.
+        return String(text.drop { $0 != "\n" }.dropFirst())
     }
 
     /// Brings Rex forward on the agent's session, tab and pane.

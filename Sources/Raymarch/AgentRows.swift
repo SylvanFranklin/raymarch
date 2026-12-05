@@ -13,10 +13,12 @@ enum AgentRows {
         didSet { UserDefaults.standard.set(hidden, forKey: "agentsHidden") }
     }
 
-    static func item(title: String, harness: String, status: String, action: @escaping () -> Void) -> PanelItem {
+    static func item(title: String, harness: String, status: String, openInApp: (title: String, run: () -> Void),
+                     action: @escaping () -> Void) -> PanelItem {
         var item = PanelItem(title: title, iconPath: nil, symbol: symbol(status), image: HarnessLogo.image(for: harness),
                              kind: ItemKind(label: status), keepsOpen: true, action: action)
         item.working = isWorking(status)
+        item.openInApp = openInApp
         return item
     }
 
@@ -46,8 +48,9 @@ struct AgentLabel {
 
 /// The agents running in one app (Rex, Herdr) as the launcher shows them: rows of the root search or a
 /// list behind "<id>:agents", the ones that need you first, kept current while the launcher is open.
-/// Enter on an agent opens a prompt: type a message and Enter sends it to the agent, or with nothing
-/// typed, shows the agent in its app. An extension supplies only what differs, as a `Source`.
+/// Enter on an agent opens a prompt beside the agent's terminal as it is now: type a message and Enter
+/// sends it to the agent, or with nothing typed, shows the agent in its app. ⌘↩ shows it in its app
+/// from either place. An extension supplies only what differs, as a `Source`.
 @MainActor
 final class AgentList<Agent: Sendable> {
     struct Source {
@@ -64,6 +67,8 @@ final class AgentList<Agent: Sendable> {
         let send: (_ text: String, Agent) -> Void
         /// Brings the app forward on the agent.
         let show: (Agent) -> Void
+        /// The work of reading the agent's terminal as text, run off the main thread; nil when it can't be read.
+        let read: (Agent) -> (@Sendable () async -> String?)?
     }
 
     /// Seconds between fetches while the launcher shows the agents.
@@ -102,7 +107,49 @@ final class AgentList<Agent: Sendable> {
     }
 
     /// Stops fetching: the launcher closed, or the extension was turned off.
-    func stop() { polling = false }
+    func stop() {
+        polling = false
+        stopOutput()
+    }
+
+    /// The terminal text of the agent whose prompt is open, as last read; nil until the first read.
+    private var output: String?
+    /// Counts the prompts opened; a reading loop ends once it is no longer the newest.
+    private var watching = 0
+    private var messageModeName: String { source.id + "-message" }
+
+    /// Reads the agent's terminal every second while its prompt is open, showing each change.
+    private func watchOutput(_ agent: Agent) {
+        watching += 1
+        let mine = watching
+        output = nil
+        guard let read = source.read(agent) else { output = "This terminal can't be read"; return }
+        Task { [weak self] in
+            while true {
+                let text = await read()
+                guard let self, watching == mine else { return }
+                let shown = text ?? "This terminal can't be read"
+                if shown != output { output = shown; host.refresh(messageModeName) }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func stopOutput() { watching += 1 }
+
+    private func outputDetail() -> PanelDetail {
+        let text = output ?? "Reading the terminal…"
+        return PanelDetail(id: "agent-output \(watching) \(text.hashValue)", preview: .terminal(text))
+    }
+
+    /// The open_in_app keybind's action for an agent.
+    private func openInApp(_ agent: Agent) -> (title: String, run: () -> Void) {
+        ("Show in \(source.name)", { [unowned self] in
+            polling = false
+            stopOutput()
+            source.show(agent)
+        })
+    }
 
     var commands: [Command] {
         inRoot ? [] : [Command(id: "agents", title: "agents", keepsOpen: true) { [unowned self] in
@@ -145,32 +192,37 @@ final class AgentList<Agent: Sendable> {
 
     private func item(_ found: Loaded, _ i: Int) -> PanelItem {
         let agent = found.agents[i], label = found.labels[i]
-        return AgentRows.item(title: label.title, harness: label.app, status: label.status) { [unowned self] in
+        return AgentRows.item(title: label.title, harness: label.app, status: label.status, openInApp: openInApp(agent)) {
+            [unowned self] in
             polling = false
             host.present(messageMode(agent, label), "")
+            watchOutput(agent)
         }
     }
 
     /// Type a message for one agent: the first row sends it, the other shows the agent in its app.
     private func messageMode(_ agent: Agent, _ label: AgentLabel) -> PanelMode {
-        PanelMode(name: source.id + "-message", placeholder: "message \(label.app) in \(label.place)", search: { [unowned self] q in
+        PanelMode(name: messageModeName, placeholder: "message \(label.app) in \(label.place)", search: { [unowned self] q in
             let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
-            let showRow = PanelItem(title: "Show \(label.app) in \(source.name)", iconPath: nil, symbol: "macwindow",
-                                    kind: ItemKind(label: label.status), restoresFocus: false) { [unowned self] in
-                polling = false
-                source.show(agent)
-            }
+            let open = openInApp(agent)
+            var showRow = PanelItem(title: "Show \(label.app) in \(source.name)", iconPath: nil, symbol: "macwindow",
+                                    kind: ItemKind(label: label.status), restoresFocus: false,
+                                    detail: { [unowned self] in outputDetail() }, action: open.run)
+            showRow.openInApp = open
             guard !text.isEmpty else { return PanelResults([showRow]) }
-            let sendRow = PanelItem(title: "Send to \(label.app): \(text)", iconPath: nil, symbol: "paperplane", keepsOpen: true) { [unowned self] in
+            var sendRow = PanelItem(title: "Send to \(label.app): \(text)", iconPath: nil, symbol: "paperplane", keepsOpen: true,
+                                    detail: { [unowned self] in outputDetail() }) { [unowned self] in
                 source.send(text, agent)
                 back()
             }
+            sendRow.openInApp = open
             return PanelResults([sendRow, showRow])
-        }, onClose: { [unowned self] in back() })
+        }, onClose: { [unowned self] in back() }, showsDetail: true)
     }
 
     /// Back to where the agent was chosen: the root search, or the list.
     private func back() {
+        stopOutput()
         if inRoot { host.root("") } else { openList() }
     }
 

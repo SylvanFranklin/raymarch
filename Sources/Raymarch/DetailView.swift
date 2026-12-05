@@ -5,6 +5,7 @@ import RaymarchCore
 final class DetailView: FlippedView {
     private let divider = NSView()
     private let text = NSTextField(wrappingLabelWithString: "")
+    private let terminal = NSTextField(labelWithString: "")
     private let image = NSImageView()
     private let heading = NSTextField(labelWithString: "Information")
     private var rows: [(stripe: NSView, label: NSTextField, value: NSTextField, icon: NSImageView)] = []
@@ -28,7 +29,12 @@ final class DetailView: FlippedView {
         image.imageAlignment = .alignCenter
         heading.font = text.font
         heading.textColor = NSColor(a.dimmed)
-        [divider, text, image, heading].forEach(addSubview)
+        terminal.font = NSFont.monospacedSystemFont(ofSize: (a.fontSize * 0.7).rounded(), weight: .regular)
+        terminal.textColor = NSColor(a.foreground)
+        terminal.lineBreakMode = .byClipping
+        terminal.cell?.wraps = false
+        terminal.maximumNumberOfLines = 0
+        [divider, text, terminal, image, heading].forEach(addSubview)
     }
 
     func show(_ detail: PanelDetail?) {
@@ -87,9 +93,22 @@ final class DetailView: FlippedView {
         let area = NSRect(x: pad * 2, y: pad, width: width - pad * 3,
                           height: max(0, (info.isEmpty ? bounds.height : heading.frame.minY - pad) - pad * 2))
         switch detail.preview {
+        case .terminal(let s):
+            image.isHidden = true
+            image.image = nil
+            text.isHidden = true
+            terminal.isHidden = false
+            let f = terminal.font!
+            let lineH = ceil(f.ascender - f.descender + f.leading)
+            var lines = s.split(separator: "\n", omittingEmptySubsequences: false)
+            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
+            terminal.stringValue = lines.suffix(max(1, Int(area.height / lineH) - 1)).joined(separator: "\n")
+            let h = min(area.height, ceil(terminal.intrinsicContentSize.height))
+            terminal.frame = NSRect(x: area.minX, y: area.maxY - h, width: area.width, height: h)
         case .text(let s):
             image.isHidden = true
             image.image = nil
+            terminal.isHidden = true
             text.isHidden = false
             text.stringValue = String(s.prefix(4000))
             let lineH = ceil((text.font?.ascender ?? 10) - (text.font?.descender ?? 0) + (text.font?.leading ?? 0)) + 1
@@ -98,6 +117,7 @@ final class DetailView: FlippedView {
             text.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: min(area.height, ceil(fit.height)))
         case .image(let url):
             text.isHidden = true
+            terminal.isHidden = true
             image.isHidden = false
             image.image = NSImage(contentsOf: url)
             image.frame = area

@@ -495,6 +495,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
+        if let open = item.openInApp {
+            entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? []) {
+                [unowned self] in
+                overlay = .none
+                dismiss(restoreFocus: false)
+                open.run()
+            })
+        }
         if item.quit != nil, item.isRunning() {
             entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in control(.quit)
@@ -952,6 +960,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.scrollDown.contains(combo) { scrollThird(1) }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
+        else if k.openInApp.contains(combo), selected < results.count, let open = results[selected].openInApp {
+            dismiss(restoreFocus: false)
+            open.run()
+        }
         else if k.launch.contains(combo) { launchSelected() }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
         else if let n = Self.digits[combo.keyCode], combo.modifiers == .command { launchRow(n - 1) }

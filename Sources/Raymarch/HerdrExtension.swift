@@ -25,7 +25,14 @@ final class HerdrExtension: LauncherExtension {
             return { await Self.agents(cli) }
         },
         send: { [unowned self] in send($0, to: $1) },
-        show: { [unowned self] in show($0) }))
+        show: { [unowned self] in show($0) },
+        read: { [unowned self] a in
+            guard let cli else { return nil }
+            return {
+                let r = await Subprocess.run(cli, ["read", a.address])
+                return r.ok ? String(decoding: r.data, as: UTF8.self) : nil
+            }
+        }))
 
     init(host: ExtensionHost) { self.host = host }
 
