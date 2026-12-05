@@ -16,6 +16,10 @@ final class BrewInstaller {
     /// Called on the main thread whenever a status changes.
     var onChange: () -> Void = {}
 
+    /// Every line each job printed, oldest first, kept until the job is forgotten.
+    private(set) var logs: [String: [String]] = [:]
+    private static let logLimit = 5000
+
     private var pending: [String: String] = [:]
     private var lastError: [String: String] = [:]
 
@@ -27,12 +31,25 @@ final class BrewInstaller {
 
     func state(for action: Brew.Action, _ args: [String]) -> State? { jobs[Self.key(action, args)] }
 
+    func log(for action: Brew.Action, _ args: [String]) -> [String] { logs[Self.key(action, args)] ?? [] }
+
+    private func append(_ line: String, to key: String) {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return }
+        logs[key, default: []].append(line)
+        if logs[key]!.count > Self.logLimit { logs[key]!.removeFirst(logs[key]!.count - Self.logLimit) }
+    }
+
     func run(_ action: Brew.Action, _ args: [String]) {
         let key = Self.key(action, args)
         if case .running = jobs[key] { return }
         recent.removeAll { Self.key($0.action, $0.args) == key }
         recent.insert((action, args), at: 0)
-        guard let brew = Self.brewPath else { update(key, .failed("Homebrew not found")); return }
+        guard let brew = Self.brewPath else {
+            logs[key] = ["$ brew " + key, "Homebrew not found in /opt/homebrew/bin or /usr/local/bin"]
+            update(key, .failed("Homebrew not found"))
+            return
+        }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: brew)
         process.arguments = [action.rawValue] + args
@@ -66,8 +83,12 @@ final class BrewInstaller {
         }
         pending[key] = ""
         lastError[key] = nil
+        logs[key] = ["$ brew " + key]
         update(key, .running("Starting…"))
-        do { try process.run() } catch { update(key, .failed("Couldn't run brew: \(error.localizedDescription)")) }
+        do { try process.run() } catch {
+            append("Couldn't run brew: \(error.localizedDescription)", to: key)
+            update(key, .failed("Couldn't run brew: \(error.localizedDescription)"))
+        }
     }
 
     private func consume(_ data: Data, for key: String) {
@@ -78,6 +99,7 @@ final class BrewInstaller {
         pending[key] = text
         var latest: String?
         for line in lines {
+            append(line, to: key)
             if Brew.isError(line), let s = Brew.status(forLine: line) { lastError[key] = s }
             if let s = Brew.status(forLine: line) { latest = s }
         }
@@ -85,6 +107,8 @@ final class BrewInstaller {
     }
 
     private func finish(_ key: String, code: Int32, action: Brew.Action, args: [String]) {
+        if let tail = pending[key] { append(tail, to: key) }
+        append(code == 0 ? "[exited 0]" : "[exited with status \(code)]", to: key)
         if let tail = pending[key], let s = Brew.status(forLine: tail) {
             if Brew.isError(tail) { lastError[key] = s }
             if case .running = jobs[key] { jobs[key] = .running(s) }
@@ -105,6 +129,7 @@ final class BrewInstaller {
         recent.removeAll { item in
             if case .running = jobs[Self.key(item.action, item.args)] { return false }
             jobs[Self.key(item.action, item.args)] = nil
+            logs[Self.key(item.action, item.args)] = nil
             return true
         }
     }
