@@ -1,0 +1,33 @@
+#!/bin/sh
+# Publishes a GitHub release of Raymarch.app and points the Homebrew tap's cask at it.
+#   scripts/release.sh
+# Needs a clean, pushed main and the gh CLI. The release is built with the default icon (not your
+# config's) and signed ad hoc, so no personal certificate ends up in a public download.
+set -eu
+cd "$(dirname "$0")/.."
+
+TAP=${TAP:-SylvanFranklin/homebrew-raymarch}
+[ -z "$(git status --porcelain)" ] || { echo "release: commit your changes first" >&2; exit 1; }
+git push -q origin HEAD
+
+OUT=.build/release-app
+EMPTY=$(mktemp -d)
+APP=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=- scripts/bundle.sh "$OUT" | tail -n 1)
+rm -rf "$EMPTY"
+VERSION=$(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString)
+ZIP="$OUT/Raymarch-$VERSION.zip"
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
+
+gh release create "v$VERSION" "$ZIP" --target "$(git rev-parse HEAD)" --title "Raymarch $VERSION" \
+  --notes "brew install --cask sylvanfranklin/raymarch/raymarch"
+
+# Point the cask at the new release.
+WORK=$(mktemp -d)
+gh repo clone "$TAP" "$WORK" -- -q
+sed -i '' -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" "$WORK/Casks/raymarch.rb"
+git -C "$WORK" commit -qam "raymarch $VERSION"
+git -C "$WORK" push -q
+rm -rf "$WORK"
+echo "released $VERSION ($SHA)"

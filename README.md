@@ -17,6 +17,14 @@ Medians from `make bench` on an Apple silicon Mac with 111 apps
 
 Run `make bench` to measure against your own apps and PR the result.
 
+## Install
+
+```sh
+brew install --cask sylvanfranklin/raymarch/raymarch
+```
+
+Apple Silicon, macOS 13 or later. `make release` publishes a new version to the tap.
+
 ## Usage
 
 ```sh
