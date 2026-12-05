@@ -49,6 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = LauncherPanel(config: config)
         panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
         panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
+        panel.onToggleAgents = { [unowned self] in
+            AgentRows.hidden.toggle()
+            if panel.mode.name == AgentRows.rootMode { panel.updateResults() }
+            return AgentRows.hidden ? "Agents hidden" : "Agents shown"
+        }
         panel.hotkeyFor = { [unowned self] in hotkey(for: $0) }
         panel.onRecording = { [unowned self] recording in
             // Pause every global hotkey while recording so the keys reach the recorder.

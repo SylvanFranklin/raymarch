@@ -8,6 +8,10 @@ enum AgentRows {
     static let herdrID = "dev.herdr.app"
     /// The mode name of the root search, refreshed when agents change while it shows them.
     static let rootMode = "apps"
+    /// Agents are left out of the root search, by the toggle_agents keybind; remembered across launches.
+    static var hidden = UserDefaults.standard.bool(forKey: "agentsHidden") {
+        didSet { UserDefaults.standard.set(hidden, forKey: "agentsHidden") }
+    }
 
     static func item(title: String, harness: String, status: String, action: @escaping () -> Void) -> PanelItem {
         var item = PanelItem(title: title, iconPath: nil, symbol: symbol(status), image: HarnessLogo.image(for: harness),
@@ -110,7 +114,7 @@ final class AgentList<Agent: Sendable> {
     /// Agents in the root search, kept current while the launcher is open: the ones matching what is
     /// typed, and before anything is typed, only the working ones.
     func lead(for query: String) -> [PanelItem] {
-        guard inRoot else { return [] }
+        guard inRoot, !AgentRows.hidden else { return [] }
         if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty

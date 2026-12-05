@@ -107,6 +107,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Hotkey plumbing, provided by the app delegate. Setting and removing return a message for the footer.
     var onSetHotkey: (HotkeyTarget, KeyCombo) -> String = { _, _ in "" }
     var onRemoveHotkey: (HotkeyTarget) -> String = { _ in "" }
+    /// The toggle_agents keybind: shows or hides coding agents in the root search; returns a footer message.
+    var onToggleAgents: () -> String = { "" }
     var hotkeyFor: (HotkeyTarget) -> KeyCombo? = { _ in nil }
     /// Called with true when recording starts, so global hotkeys can be paused, and false when it ends.
     var onRecording: (Bool) -> Void = { _ in }
@@ -945,6 +947,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.zoomIn.contains(combo) { setZoom(1) }
         else if k.zoomOut.contains(combo) { setZoom(-1) }
         else if k.zoomReset.contains(combo) { setZoom(0) }
+        else if k.toggleAgents.contains(combo) { showStatus(onToggleAgents()) }
         else if k.scrollUp.contains(combo) { scrollThird(-1) }
         else if k.scrollDown.contains(combo) { scrollThird(1) }
         else if k.next.contains(combo) { move(1) }

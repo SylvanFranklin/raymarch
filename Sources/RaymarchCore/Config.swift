@@ -83,6 +83,8 @@ public struct Config {
         /// Move the list and the selection up or down by a third of the rows on screen.
         public var scrollUp: [KeyCombo]
         public var scrollDown: [KeyCombo]
+        /// Show or hide coding agents (Rex, Herdr) in the root search.
+        public var toggleAgents: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -191,6 +193,7 @@ public struct Config {
     zoom_reset = ["cmd+0"]              # back to the sizes under [appearance]
     scroll_up = ["ctrl+u"]              # up a third of the rows on screen
     scroll_down = ["ctrl+d"]            # down a third of the rows on screen
+    toggle_agents = ["ctrl+a"]          # show or hide coding agents (rex, herdr) in the root search
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -464,7 +467,8 @@ public struct Config {
             zoomOut: try combos("zoom_out"),
             zoomReset: try combos("zoom_reset"),
             scrollUp: try combos("scroll_up"),
-            scrollDown: try combos("scroll_down")
+            scrollDown: try combos("scroll_down"),
+            toggleAgents: try combos("toggle_agents")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
