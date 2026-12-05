@@ -50,6 +50,7 @@ final class RexExtension: LauncherExtension {
         list.inRoot = try s.bool("in_root")
         colors = try s.bool("colors")
         SelfModifyWatch.shared.show = { [unowned self] in host.root("") }
+        SelfModifyWatch.shared.showAgent = { [unowned self] in show($0.terminal) }
         SelfModifyWatch.shared.fetch = { [unowned self] sessions in
             guard let cli else { return nil }
             let known = known
@@ -61,6 +62,7 @@ final class RexExtension: LauncherExtension {
     func disable() {
         list.stop()
         SelfModifyWatch.shared.fetch = nil
+        SelfModifyWatch.shared.showAgent = nil
     }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
