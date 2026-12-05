@@ -4,8 +4,8 @@ import UserNotifications
 
 /// Follows the agents raymarch:self_modify started, while Raymarch runs and across its restarts: every
 /// few seconds it reads their state from Rex, and when one finishes, posts a notification
-/// (self_modify_notify) whose click opens the launcher, where the finished agent leads the root search
-/// until you open it. Needs the rex extension, which gives it the way to read agents.
+/// (self_modify_notify) whose click brings Rex forward on the agent's pane (self_modify_notify_opens_agent),
+/// or else opens the launcher, where the finished agent leads the root search until you open it. Needs the rex extension, which gives it the way to read agents.
 @MainActor
 final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
     static let shared = SelfModifyWatch()
@@ -14,10 +14,13 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
     private(set) var runs = UserDefaults.standard.data(forKey: SelfModifyWatch.key)
         .flatMap { try? JSONDecoder().decode(SelfModifyRuns.self, from: $0) } ?? SelfModifyRuns()
     var notify = true
+    var opensAgent = true
     /// The work of reading the agents in some sessions; set by the rex extension while it is on.
     var fetch: ((Set<String>) -> (@Sendable () async -> [RexAgents.Agent]?)?)? { didSet { watch() } }
     /// Opens the launcher, for a click on the notification.
     var show: () -> Void = {}
+    /// Brings Rex forward on an agent's pane; set by the rex extension.
+    var showAgent: ((RexAgents.Agent) -> Void)?
     private var polling = false
 
     /// Notifications need a bundle; `swift run` has none.
@@ -93,6 +96,8 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
         content.subtitle = n.subtitle
         content.body = n.body
         content.sound = .default
+        content.threadIdentifier = "self-modify"
+        content.userInfo = ["session": run.session]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "self-modify-" + run.session,
                                                                      content: content, trigger: nil)) { error in
             if let error { NSLog("raymarch: notification: \(error)") }
@@ -101,8 +106,20 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler done: @escaping () -> Void) {
-        Task { @MainActor in SelfModifyWatch.shared.show() }
+        let session = response.notification.request.content.userInfo["session"] as? String
+        Task { @MainActor in await SelfModifyWatch.shared.clicked(session) }
         done()
+    }
+
+    /// Shows the agent the notification was about, or the launcher when it can't be found.
+    private func clicked(_ session: String?) async {
+        if opensAgent, let session, let showAgent, let work = fetch?([session]),
+           let agent = await work()?.first(where: { $0.terminal.sessionID == session }) {
+            showAgent(agent)
+            opened(session)
+        } else {
+            show()
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

@@ -22,6 +22,8 @@ final class RaymarchExtension: LauncherExtension {
     private var selfModify = SelfModify()
     /// Why the last agent didn't start, shown in the prompt until something is typed.
     private var selfModifyError: String?
+    /// Whether raymarch:settings and raymarch:keybinds are listed.
+    private var showSettings = true, showKeybinds = true
 
     /// The self_modify_* settings.
     private struct SelfModify {
@@ -53,10 +55,13 @@ final class RaymarchExtension: LauncherExtension {
                                 permissionMode: try s.string("self_modify_permission_mode"),
                                 context: try s.string("self_modify_context"))
         SelfModifyWatch.shared.notify = try s.bool("self_modify_notify")
+        SelfModifyWatch.shared.opensAgent = try s.bool("self_modify_notify_opens_agent")
+        showSettings = try s.bool("settings")
+        showKeybinds = try s.bool("keybinds")
     }
 
     var commands: [Command] {
-        [Command(id: "self_modify", title: "self_modify", keepsOpen: true) { [unowned self] in
+        var all = [Command(id: "self_modify", title: "self_modify", keepsOpen: true) { [unowned self] in
             selfModifyError = nil
             host.present(selfModifyMode, "")
          },
@@ -64,6 +69,8 @@ final class RaymarchExtension: LauncherExtension {
          Command(id: "restart", title: "restart") { Self.restartApp() },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
+        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
+        return all
     }
 
     /// Quits, then opens Raymarch again once this process has exited.
