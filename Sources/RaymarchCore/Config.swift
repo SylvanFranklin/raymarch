@@ -31,6 +31,8 @@ public struct Config {
         public var expanded: Bool
         /// Order results by how often and recently they were launched.
         public var rankByUsage: Bool
+        /// With text typed, matching agents come after apps, commands, settings and files.
+        public var agentsLast: Bool
     }
 
     public struct Appearance {
@@ -159,6 +161,9 @@ public struct Config {
     expanded = true
     # Put frequently and recently launched apps and commands first.
     rank_by_usage = true
+    # With text typed, list matching agents (rex, herdr) after apps, commands, settings and files;
+    # false = before them. With nothing typed they stay at the top.
+    agents_last = true
 
     # Colors are #RRGGBB or #RRGGBBAA.
     [appearance]
@@ -470,7 +475,8 @@ public struct Config {
             paths: try strings("search", "paths"),
             maxDepth: try get("search", "max_depth", \.int),
             expanded: try get("search", "expanded", \.bool),
-            rankByUsage: try get("search", "rank_by_usage", \.bool)
+            rankByUsage: try get("search", "rank_by_usage", \.bool),
+            agentsLast: try get("search", "agents_last", \.bool)
         )
         appearance = Appearance(
             width: try num("width"),
