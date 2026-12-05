@@ -332,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyConfig() {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
+        AgentRows.typedLast = config.search.agentsLast
         colorPicker.apply(config.colorPicker)
         registerHotKey()
     }
@@ -393,7 +394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
             var lead = activeExtensions.flatMap { $0.lead(for: q) }
             if lead.isEmpty, let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
-            let trail = blank ? [] : activeExtensions.flatMap { $0.trail(for: q) }
+            let trail = blank ? [] : activeExtensions.flatMap { $0.trail(for: q) } + activeExtensions.flatMap { $0.last(for: q) }
             return PanelResults(count: lead.count + found.count + trail.count) { [unowned self] i in
                 if i < lead.count { return lead[i] }
                 if i >= lead.count + found.count { return trail[i - lead.count - found.count] }

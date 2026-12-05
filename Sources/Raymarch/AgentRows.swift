@@ -12,6 +12,8 @@ enum AgentRows {
     static var hidden = UserDefaults.standard.bool(forKey: "agentsHidden") {
         didSet { UserDefaults.standard.set(hidden, forKey: "agentsHidden") }
     }
+    /// With text typed, agents follow the other results (search.agents_last).
+    static var typedLast = true
 
     /// A self_modify agent shows in the self_modify color; a finished one says so and asks you to look.
     static func item(title: String, harness: String, status: String, selfModify: Bool = false, finished: String? = nil,
@@ -175,6 +177,19 @@ final class AgentList<Agent: Sendable> {
     /// typed, and before anything is typed, finished self_modify agents first, then the working ones.
     func lead(for query: String) -> [PanelItem] {
         guard inRoot, !AgentRows.hidden else { return [] }
+        let typed = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        if typed && AgentRows.typedLast { return [] }
+        return rows(for: query)
+    }
+
+    /// Agents matching typed text, after everything else in the root search (search.agents_last).
+    func last(for query: String) -> [PanelItem] {
+        guard inRoot, !AgentRows.hidden, AgentRows.typedLast,
+              !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return rows(for: query)
+    }
+
+    private func rows(for query: String) -> [PanelItem] {
         if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty

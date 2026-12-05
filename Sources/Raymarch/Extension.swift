@@ -35,6 +35,8 @@ protocol LauncherExtension: AnyObject {
     func lead(for query: String) -> [PanelItem]
     /// Rows shown after the apps and commands, e.g. matching files. Same rules as `lead`.
     func trail(for query: String) -> [PanelItem]
+    /// Rows shown after every trail, e.g. agents matching the query (search.agents_last). Same rules as `lead`.
+    func last(for query: String) -> [PanelItem]
     /// The launcher closed.
     func panelDidClose()
     /// It was turned off (or its settings stopped parsing): stop anything it runs in the background.
@@ -53,6 +55,7 @@ extension LauncherExtension {
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
     func trail(for query: String) -> [PanelItem] { [] }
+    func last(for query: String) -> [PanelItem] { [] }
     func panelDidClose() {}
     func disable() {}
 }

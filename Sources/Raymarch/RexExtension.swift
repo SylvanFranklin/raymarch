@@ -64,6 +64,7 @@ final class RexExtension: LauncherExtension {
     }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
+    func last(for query: String) -> [PanelItem] { list.last(for: query) }
 
     private var cli: String? { Self.findCLI(cliSetting) }
 

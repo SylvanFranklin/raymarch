@@ -38,6 +38,7 @@ import Testing
         #expect(try c.hotkey == KeyCombo(parsing: "option+space"))
         #expect(c.appearance.width == 750 && c.appearance.height == 474)
         #expect(c.search.expanded)
+        #expect(c.search.agentsLast)
         #expect(c.appearance.font == "Menlo")
     }
 

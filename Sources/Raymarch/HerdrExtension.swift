@@ -47,6 +47,7 @@ final class HerdrExtension: LauncherExtension {
     func disable() { list.stop() }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
+    func last(for query: String) -> [PanelItem] { list.last(for: query) }
 
     private func find(_ setting: String, _ names: [String]) -> String? {
         if !setting.isEmpty { return FileManager.default.isExecutableFile(atPath: setting) ? setting : nil }
