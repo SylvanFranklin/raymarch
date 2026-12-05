@@ -1,7 +1,7 @@
 import AppKit
 import RaymarchCore
 
-/// Raymarch's own commands: raymarch:reload re-reads the config even if the file looks unchanged;
+/// Raymarch's own commands: raymarch:restart quits Raymarch and opens it again;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
 /// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list. Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
@@ -57,9 +57,21 @@ final class RaymarchExtension: LauncherExtension {
             selfModifyError = nil
             host.present(selfModifyMode, "")
          },
-         Command(id: "reload", title: "reload", keepsOpen: true) { [unowned self] in reload() },
+         Command(id: "restart", title: "restart") { Self.restartApp() },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
+    }
+
+    /// Quits, then opens Raymarch again once this process has exited.
+    private static func restartApp() {
+        let bundle = Bundle.main.bundlePath
+        let target = bundle.hasSuffix(".app") ? bundle : Bundle.main.executablePath ?? bundle
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; open \"$2\"", "sh",
+                       String(ProcessInfo.processInfo.processIdentifier), target]
+        do { try p.run() } catch { NSLog("raymarch: restart: \(error)"); return }
+        NSApp.terminate(nil)
     }
 
     // MARK: Self modify

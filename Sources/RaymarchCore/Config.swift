@@ -230,11 +230,11 @@ public struct Config {
     [commands.symbols]
     pick_color = "eyedropper"
     color_history = "paintpalette"
-    sleep = "moon"
-    restart = "restart"
-    shut_down = "power"
-    # Extension commands are named "<extension>:<command>", quoted as keys.
-    "raymarch:reload" = "arrow.clockwise"
+    # Extension commands, and the macos: ones, are named "<name>:<command>", quoted as keys.
+    "macos:sleep" = "moon"
+    "macos:restart" = "restart"
+    "macos:shut_down" = "power"
+    "raymarch:restart" = "arrow.clockwise"
     "clipboard:history" = "clipboard"
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
@@ -259,7 +259,7 @@ public struct Config {
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
-    # Raymarch itself: raymarch:reload re-reads this file even if it looks unchanged, and raymarch:settings
+    # Raymarch itself: raymarch:restart quits Raymarch and opens it again, and raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
     # new value, written into this file.
     [extensions.raymarch]

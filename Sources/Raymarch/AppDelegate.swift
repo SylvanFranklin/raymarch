@@ -275,9 +275,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },
-            Command(id: "sleep", title: "Sleep") { Power.sleep() },
-            Command(id: "restart", title: "Restart") { Power.restart() },
-            Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
+            Command(id: "macos:sleep", title: "macos:sleep") { Power.sleep() },
+            Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
+            Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
         ]
         return list + activeExtensions.flatMap { $0.qualifiedCommands }
     }
