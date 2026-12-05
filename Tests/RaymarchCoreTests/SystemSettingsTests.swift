@@ -43,4 +43,39 @@ import Testing
         #expect(all.contains { $0.title == "Wallpaper" && $0.anchor == nil })
         #expect(all.contains { $0.anchor != nil })
     }
+
+    /// The rules the index implements, applied one entry at a time.
+    private func plainSearch(_ query: String, in entries: [SystemSettings.Entry]) -> [SystemSettings.Entry] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return [] }
+        let words = q.split(separator: " ").map(String.init)
+        var hits: [(entry: SystemSettings.Entry, score: Int, at: Int)] = []
+        for (at, e) in entries.enumerated() {
+            var best = Fuzzy.score(q, e.title).map { $0 + (e.anchor == nil ? 100 : 0) } ?? -1
+            if best < 1000 {
+                if e.keywords.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(q) }) {
+                    best = max(best, 800)
+                } else if e.anchor != nil, words.count > 1 || q.count >= 3 {
+                    let text = (e.title + " " + e.pane + " " + e.keywords).lowercased()
+                    if words.allSatisfy({ text.contains($0) }) { best = max(best, 600) }
+                }
+            }
+            if best > 0 { hits.append((e, best, at)) }
+        }
+        hits.sort {
+            $0.score != $1.score ? $0.score > $1.score
+                : $0.entry.title.count != $1.entry.title.count ? $0.entry.title.count < $1.entry.title.count : $0.at < $1.at
+        }
+        return hits.map(\.entry)
+    }
+
+    @Test func indexMatchesThePlainRules() {
+        let installed = SystemSettings.load(languages: ["en"])
+        let queries = ["mouse", "pointer", "mouse scroll", "wallp", "wi", "wifi", "dark mode", "tap", "tap, click", "key rep",
+                       "displays", "night", "blue", "sound output", "vpn", "é", "Trackpad ", "a", "zzzz", "s c r", "lock screen"]
+        for all in [entries, installed] {
+            let index = SystemSettings.Index(all)
+            for q in queries { #expect(index.search(q, limit: .max) == plainSearch(q, in: all), "\(q)") }
+        }
+    }
 }

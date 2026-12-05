@@ -81,27 +81,58 @@ public enum SystemSettings {
         return out
     }
 
-    /// Entries for a query, best first: by name (panes before their options), then by the pane's name
-    /// or a keyword, then by every word of the query appearing somewhere in the entry.
+    /// Entries for a query, best first; see `Index.search`. Anything searching on every keystroke should
+    /// build the `Index` once instead.
     public static func search(_ query: String, in entries: [Entry], limit: Int) -> [Entry] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return [] }
-        let words = q.split(separator: " ").map(String.init)
-        var hits: [(entry: Entry, score: Int)] = []
-        for e in entries {
-            var best = Fuzzy.score(q, e.title).map { $0 + (e.anchor == nil ? 100 : 0) } ?? -1
-            if best < 1000 {
-                if e.keywords.split(separator: ",").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix(q) }) {
-                    best = max(best, 800)
-                } else if e.anchor != nil, words.count > 1 || q.count >= 3 {
-                    let text = (e.title + " " + e.pane + " " + e.keywords).lowercased()
-                    if words.allSatisfy({ text.contains($0) }) { best = max(best, 600) }
-                }
-            }
-            if best > 0 { hits.append((e, best)) }
+        Index(entries).search(query, limit: limit)
+    }
+
+    /// The entries prepared for searching on every keystroke: everything a query is compared with is
+    /// lowercased and laid out once, so a search allocates little more than its result.
+    public struct Index: Sendable {
+        public let entries: [Entry]
+        private let titles: SearchIndex
+        /// Characters in each title, the tie-break between equal scores.
+        private let titleLengths: [Int]
+        /// Each entry's keywords, trimmed, each led by a newline: "\ntap\nclick".
+        private let keywords: Corpus
+        /// Title, pane and keywords of each option; empty for a pane, which is found by its name alone.
+        private let text: Corpus
+
+        public init(_ entries: [Entry]) {
+            self.entries = entries
+            titles = SearchIndex(names: entries.map(\.title))
+            titleLengths = entries.map(\.title.count)
+            keywords = Corpus(entries.map {
+                $0.keywords.split(separator: ",").map { "\n" + $0.trimmingCharacters(in: .whitespaces) }.joined()
+            })
+            text = Corpus(entries.map { $0.anchor == nil ? "" : ($0.title + " " + $0.pane + " " + $0.keywords).lowercased() })
         }
-        hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.title.count < $1.entry.title.count }
-        return hits.prefix(limit).map(\.entry)
+
+        /// Entries for a query, best first: by name (panes before their options), then by a keyword
+        /// starting with the query, then by every word of the query appearing somewhere in the option.
+        public func search(_ query: String, limit: Int) -> [Entry] {
+            let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+            guard !q.isEmpty else { return [] }
+            var best = [Int](repeating: -1, count: entries.count)
+            titles.matches(q) { i, score in best[i] = score + (entries[i].anchor == nil ? 100 : 0) }
+            // A substring of the name (1000 and up) outranks whatever the keywords and words could add.
+            keywords.each(containing: "\n" + q) { i in if best[i] < 800 { best[i] = 800 } }
+            let words = q.split(separator: " ")
+            if words.count > 1 || q.count >= 3 {
+                // matched[i] counts the leading words found in entry i.
+                var matched = [Int](repeating: 0, count: entries.count)
+                for (n, word) in words.enumerated() {
+                    text.each(containing: word) { i in if matched[i] == n { matched[i] = n + 1 } }
+                }
+                for i in entries.indices where matched[i] == words.count && best[i] < 600 { best[i] = 600 }
+            }
+            let hits = entries.indices.filter { best[$0] > 0 }.sorted {
+                best[$0] != best[$1] ? best[$0] > best[$1]
+                    : titleLengths[$0] != titleLengths[$1] ? titleLengths[$0] < titleLengths[$1] : $0 < $1
+            }
+            return hits.prefix(limit).map { entries[$0] }
+        }
     }
 
     private static func localized(_ table: [String: Any], _ languages: [String]) -> [String: Any]? {

@@ -13,7 +13,7 @@ final class SystemSettingsExtension: LauncherExtension {
     private var maxResults = 3
     private var minLength = 2
     /// Read once, off the main thread, the first time the extension is turned on.
-    private var entries: [SystemSettings.Entry]?
+    private var index: SystemSettings.Index?
     private var loading = false
 
     init(host: ExtensionHost) { self.host = host }
@@ -30,16 +30,16 @@ final class SystemSettingsExtension: LauncherExtension {
     }
 
     func trail(for query: String) -> [PanelItem] {
-        guard inSearch, let entries, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
-        return SystemSettings.search(query, in: entries, limit: maxResults).map(item)
+        guard inSearch, let index, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
+        return index.search(query, limit: maxResults).map(item)
     }
 
     private var mode: PanelMode {
         PanelMode(name: Self.modeName, placeholder: "search system settings", search: { [unowned self] q in
-            guard let entries else { return PanelResults([PanelItem(title: "Reading System Settings…", iconPath: nil, busy: true) {}]) }
+            guard let index else { return PanelResults([PanelItem(title: "Reading System Settings…", iconPath: nil, busy: true) {}]) }
             let text = q.trimmingCharacters(in: .whitespaces)
             // With nothing typed, list the panes.
-            let shown = text.isEmpty ? entries.filter { $0.anchor == nil } : SystemSettings.search(text, in: entries, limit: 200)
+            let shown = text.isEmpty ? index.entries.filter { $0.anchor == nil } : index.search(text, limit: 200)
             return PanelResults(shown.map(item))
         }, onClose: { [unowned self] in host.root("") })
     }
@@ -52,13 +52,13 @@ final class SystemSettingsExtension: LauncherExtension {
     }
 
     private func load() {
-        guard entries == nil, !loading else { return }
+        guard index == nil, !loading else { return }
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = SystemSettings.load()
+            let found = SystemSettings.Index(SystemSettings.load())
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.entries = found
+                    self.index = found
                     self.loading = false
                     self.host.refresh(Self.modeName)
                     self.host.refresh("apps")

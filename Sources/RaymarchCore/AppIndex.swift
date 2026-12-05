@@ -184,6 +184,21 @@ public struct SearchIndex: Sendable {
     /// Indices of the names matching the query, best first, exactly as `Fuzzy.rank` orders them (equal
     /// score and length keep the list's order). `boost` is empty or holds one bonus per name.
     public func rank(_ query: String, boost: [Int] = []) -> [Int] {
+        let boosted = boost.count == count
+        // One sortable word per hit: inverted score, then length, then position in the list.
+        var keys: [UInt64] = []
+        keys.reserveCapacity(count)
+        matches(query) { i, s in
+            let total = min(max(s + (boosted ? boost[i] : 0), 0), 0xFFFF)
+            keys.append(UInt64(0xFFFF - total) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
+        }
+        keys.sort()
+        return keys.map { Int($0 & 0xFF_FFFF) }
+    }
+
+    /// Calls `hit` with the position and `Fuzzy.score` of every name matching the query, in list order.
+    @inline(__always)
+    func matches(_ query: String, _ hit: (_ index: Int, _ score: Int) -> Void) {
         // Trim and lowercase an ASCII query in place; anything else goes through Foundation.
         var q: [UInt8] = []
         var qASCII = query.utf8.allSatisfy { $0 < 0x80 }
@@ -197,12 +212,8 @@ public struct SearchIndex: Sendable {
             q = Array(query.trimmingCharacters(in: .whitespaces).lowercased().utf8)
             qASCII = q.allSatisfy { $0 < 0x80 }
         }
-        guard !q.isEmpty, count > 0 else { return [] }
+        guard !q.isEmpty, count > 0 else { return }
         let text = String(decoding: q, as: UTF8.self)
-        let boosted = boost.count == count
-        // One sortable word per hit: inverted score, then length, then position in the list.
-        var keys: [UInt64] = []
-        keys.reserveCapacity(count)
         bytes.withUnsafeBufferPointer { all in
             q.withUnsafeBufferPointer { qb in
                 for i in 0..<count {
@@ -213,13 +224,41 @@ public struct SearchIndex: Sendable {
                     } else {
                         s = Fuzzy.score(characters: text, lowered[i])
                     }
-                    guard let s else { continue }
-                    let total = min(max(s + (boosted ? boost[i] : 0), 0), 0xFFFF)
-                    keys.append(UInt64(0xFFFF - total) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
+                    if let s { hit(i, s) }
                 }
             }
         }
-        keys.sort()
-        return keys.map { Int($0 & 0xFF_FFFF) }
+    }
+}
+
+/// Lowercased texts end to end, so finding the ones that contain a substring is one pass over one buffer.
+struct Corpus: Sendable {
+    private let bytes: [UInt8]
+    /// Text `i` is `bytes[ends[i - 1]..<ends[i]]`.
+    private let ends: [Int]
+
+    init(_ texts: [String]) {
+        var bytes: [UInt8] = [], ends: [Int] = []
+        for t in texts {
+            bytes.append(contentsOf: t.utf8)
+            ends.append(bytes.count)
+        }
+        (self.bytes, self.ends) = (bytes, ends)
+    }
+
+    /// Calls `found` with the position of each text containing `needle`, in order, once each.
+    func each(containing needle: some StringProtocol, _ found: (Int) -> Void) {
+        let needle = Array(needle.utf8)
+        guard !needle.isEmpty, needle.count <= bytes.count else { return }
+        bytes.withUnsafeBytes { hay in
+            var from = 0, i = 0
+            while from + needle.count <= hay.count,
+                  let hit = memmem(hay.baseAddress! + from, hay.count - from, needle, needle.count) {
+                let at = hay.baseAddress!.distance(to: UnsafeRawPointer(hit))
+                while ends[i] <= at { i += 1 }
+                // A match running past the end of its text belongs to none.
+                if at + needle.count <= ends[i] { found(i); from = ends[i] } else { from = at + 1 }
+            }
+        }
     }
 }

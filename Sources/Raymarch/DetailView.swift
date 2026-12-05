@@ -1,0 +1,106 @@
+import AppKit
+import RaymarchCore
+
+/// The selected item's preview above a table of information, beside the list. Coordinates are flipped.
+final class DetailView: FlippedView {
+    private let divider = NSView()
+    private let text = NSTextField(wrappingLabelWithString: "")
+    private let image = NSImageView()
+    private let heading = NSTextField(labelWithString: "Information")
+    private var rows: [(stripe: NSView, label: NSTextField, value: NSTextField, icon: NSImageView)] = []
+    private var shown: String?
+    private var a: Config.Appearance!
+    private var font = NSFont.systemFont(ofSize: 12)
+
+    func style(_ a: Config.Appearance, font: NSFont) {
+        self.a = a
+        self.font = font
+        subviews.forEach { $0.removeFromSuperview() }
+        rows = []
+        shown = nil
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = NSColor(a.border).cgColor
+        text.font = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
+        text.textColor = NSColor(a.foreground)
+        text.lineBreakMode = .byCharWrapping
+        text.cell?.truncatesLastVisibleLine = true
+        image.imageScaling = .scaleProportionallyDown
+        image.imageAlignment = .alignCenter
+        heading.font = text.font
+        heading.textColor = NSColor(a.dimmed)
+        [divider, text, image, heading].forEach(addSubview)
+    }
+
+    func show(_ detail: PanelDetail?) {
+        guard detail?.id != shown || detail == nil else { return }
+        shown = detail?.id
+        guard let detail else { isHidden = true; return }
+        isHidden = false
+        let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
+        divider.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
+
+        // The table sits at the bottom, a row per fact, every other one striped.
+        let info = detail.information
+        while rows.count < info.count {
+            let stripe = NSView()
+            stripe.wantsLayer = true
+            stripe.layer?.backgroundColor = NSColor(a.selection).withAlphaComponent(0.45).cgColor
+            stripe.layer?.cornerRadius = min(6, a.cornerRadius)
+            let label = NSTextField(labelWithString: ""), value = NSTextField(labelWithString: "")
+            label.font = text.font
+            label.textColor = NSColor(a.dimmed)
+            value.font = text.font
+            value.textColor = NSColor(a.foreground)
+            value.alignment = .right
+            value.lineBreakMode = .byTruncatingHead
+            let icon = NSImageView()
+            [stripe, label, value, icon].forEach(addSubview)
+            rows.append((stripe, label, value, icon))
+        }
+        let tableTop = bounds.height - CGFloat(info.count) * rowH - pad
+        let labelH = ceil(heading.intrinsicContentSize.height)
+        heading.frame = NSRect(x: pad * 2, y: tableTop - labelH - pad / 2, width: width - pad * 3, height: labelH)
+        heading.isHidden = info.isEmpty
+        for (i, r) in rows.enumerated() {
+            let on = i < info.count
+            [r.stripe, r.label, r.value, r.icon].forEach { $0.isHidden = !on }
+            guard on else { continue }
+            let y = tableTop + CGFloat(i) * rowH, h = ceil(r.label.intrinsicContentSize.height)
+            r.stripe.frame = NSRect(x: pad, y: y, width: width - pad * 2, height: rowH)
+            r.stripe.isHidden = i % 2 == 1
+            r.label.stringValue = info[i].label
+            r.label.frame = NSRect(x: pad * 2, y: y + ((rowH - h) / 2).rounded(), width: (width - pad * 4) * 0.4, height: h)
+            r.value.stringValue = info[i].value
+            // A label clips its last glyph at its exact width, so it gets a little more.
+            let valueW = min(ceil(r.value.intrinsicContentSize.width) + 4, (width - pad * 4) * 0.6)
+            r.value.frame = NSRect(x: width - pad * 2 - valueW, y: r.label.frame.minY, width: valueW, height: h)
+            if let path = info[i].iconPath {
+                let s = (rowH * 0.6).rounded()
+                r.icon.image = NSWorkspace.shared.icon(forFile: path)
+                r.icon.frame = NSRect(x: r.value.frame.minX - s - pad / 2, y: y + (rowH - s) / 2, width: s, height: s)
+            } else {
+                r.icon.isHidden = true
+            }
+        }
+
+        // The preview fills what is left above.
+        let area = NSRect(x: pad * 2, y: pad, width: width - pad * 3,
+                          height: max(0, (info.isEmpty ? bounds.height : heading.frame.minY - pad) - pad * 2))
+        switch detail.preview {
+        case .text(let s):
+            image.isHidden = true
+            image.image = nil
+            text.isHidden = false
+            text.stringValue = String(s.prefix(4000))
+            let lineH = ceil((text.font?.ascender ?? 10) - (text.font?.descender ?? 0) + (text.font?.leading ?? 0)) + 1
+            text.maximumNumberOfLines = max(1, Int(area.height / lineH))
+            let fit = text.sizeThatFits(NSSize(width: area.width, height: .greatestFiniteMagnitude))
+            text.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: min(area.height, ceil(fit.height)))
+        case .image(let url):
+            text.isHidden = true
+            image.isHidden = false
+            image.image = NSImage(contentsOf: url)
+            image.frame = area
+        }
+    }
+}
