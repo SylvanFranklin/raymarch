@@ -233,6 +233,7 @@ public struct Config {
     "rex:agents" = "sparkles"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
+    "brew:upgrade" = "arrow.triangle.2.circlepath"
     "screenshot:screen" = "display"
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
@@ -295,7 +296,7 @@ public struct Config {
     enabled = true
 
     # Homebrew: brew:install and brew:uninstall open the search on "brew install " / "brew uninstall ";
-    # type a name and choose the entry to run it in place.
+    # type a name and choose the entry to run it in place. brew:upgrade upgrades every outdated formula and cask.
     [extensions.brew]
     enabled = true
 

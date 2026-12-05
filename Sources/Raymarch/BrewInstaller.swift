@@ -1,7 +1,7 @@
 import Foundation
 import RaymarchCore
 
-/// Runs `brew install` / `brew uninstall` in the background and keeps a short status per install for the launcher.
+/// Runs `brew install` / `brew uninstall` / `brew upgrade` in the background and keeps a short status per install for the launcher.
 @MainActor
 final class BrewInstaller {
     enum State: Equatable {
@@ -92,8 +92,8 @@ final class BrewInstaller {
         pending[key] = nil
         let last: String? = if case .running(let s) = jobs[key] { s } else { nil }
         if code == 0 {
-            let name = args.joined(separator: " ")
-            let telling = last.map { $0.hasPrefix("Installed") || $0.hasPrefix("Removed") || $0.contains("already installed") } ?? false
+            let name = args.isEmpty ? "everything" : args.joined(separator: " ")
+            let telling = action != .upgrade && last.map { $0.hasPrefix("Installed") || $0.hasPrefix("Removed") || $0.contains("already installed") } ?? false
             update(key, .done(telling ? last! : "\(action.past) \(name)"))
         } else {
             update(key, .failed(lastError[key] ?? "brew exited with status \(code)"))

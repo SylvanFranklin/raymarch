@@ -3,7 +3,8 @@ import RaymarchCore
 
 /// brew:install and brew:uninstall open the launcher on "brew install " / "brew uninstall "; typing a
 /// name shows an entry that runs it in place and shows its progress. Started jobs stay listed at the
-/// top of the empty search until the launcher closes.
+/// top of the empty search until the launcher closes. brew:upgrade upgrades every outdated formula
+/// and cask at once and shows its progress the same way.
 @MainActor
 final class BrewExtension: LauncherExtension {
     static let id = "brew"
@@ -17,7 +18,11 @@ final class BrewExtension: LauncherExtension {
 
     var commands: [Command] {
         [Command(id: "install", title: "install", keepsOpen: true) { [unowned self] in host.root("brew install ") },
-         Command(id: "uninstall", title: "uninstall", keepsOpen: true) { [unowned self] in host.root("brew uninstall ") }]
+         Command(id: "uninstall", title: "uninstall", keepsOpen: true) { [unowned self] in host.root("brew uninstall ") },
+         Command(id: "upgrade", title: "upgrade all", keepsOpen: true) { [unowned self] in
+             brew.run(.upgrade, [])
+             host.root("")
+         }]
     }
 
     func lead(for query: String) -> [PanelItem] {
@@ -29,7 +34,7 @@ final class BrewExtension: LauncherExtension {
     func panelDidClose() { brew.clearFinished() }
 
     private func item(_ action: Brew.Action, _ args: [String]) -> PanelItem {
-        let name = args.joined(separator: " ")
+        let name = args.isEmpty ? "everything" : args.joined(separator: " ")
         let run = { [unowned self] in
             brew.run(action, args)
             host.setQuery("")

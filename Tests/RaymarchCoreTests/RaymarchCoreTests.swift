@@ -409,8 +409,11 @@ import Testing
         #expect(Brew.command(fromQuery: "brew install ") == nil)
         #expect(Brew.command(fromQuery: "brew uninstall wget")?.action == .uninstall)
         #expect(Brew.command(fromQuery: "brew rm wget")?.action == .uninstall)
-        #expect(Brew.command(fromQuery: "brew upgrade wget") == nil)
+        #expect(Brew.command(fromQuery: "brew upgrade")?.action == .upgrade)
+        #expect(Brew.command(fromQuery: "brew upgrade wget")?.args == ["wget"])
+        #expect(Brew.command(fromQuery: "brew outdated") == nil)
         #expect(Brew.Action.uninstall.ongoing == "Uninstalling" && Brew.Action.install.past == "Installed")
+        #expect(Brew.Action.upgrade.ongoing == "Upgrading" && Brew.Action.upgrade.past == "Upgraded")
     }
 
     @Test func statusLines() {
