@@ -1,0 +1,69 @@
+import AppKit
+import RaymarchCore
+
+/// system_settings:search searches the panes of System Settings and the options inside them (the same
+/// ones System Settings' own search finds) and opens the one chosen. With in_search on, the best
+/// matches also show in the main search, after apps and commands.
+@MainActor
+final class SystemSettingsExtension: LauncherExtension {
+    static let id = "system_settings"
+    private static let modeName = "system-settings"
+    private let host: ExtensionHost
+    private var inSearch = true
+    private var maxResults = 3
+    private var minLength = 2
+    /// Read once, off the main thread, the first time the extension is turned on.
+    private var entries: [SystemSettings.Entry]?
+    private var loading = false
+
+    init(host: ExtensionHost) { self.host = host }
+
+    func apply(_ s: ExtensionSettings) throws {
+        inSearch = try s.bool("in_search")
+        maxResults = max(1, try s.int("max_results"))
+        minLength = max(1, try s.int("min_length"))
+        load()
+    }
+
+    var commands: [Command] {
+        [Command(id: "search", title: "search") { [unowned self] in host.present(mode, "") }]
+    }
+
+    func trail(for query: String) -> [PanelItem] {
+        guard inSearch, let entries, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
+        return SystemSettings.search(query, in: entries, limit: maxResults).map(item)
+    }
+
+    private var mode: PanelMode {
+        PanelMode(name: Self.modeName, placeholder: "search system settings", search: { [unowned self] q in
+            guard let entries else { return PanelResults([PanelItem(title: "Reading System Settings…", iconPath: nil, busy: true) {}]) }
+            let text = q.trimmingCharacters(in: .whitespaces)
+            // With nothing typed, list the panes.
+            let shown = text.isEmpty ? entries.filter { $0.anchor == nil } : SystemSettings.search(text, in: entries, limit: 200)
+            return PanelResults(shown.map(item))
+        }, onClose: { [unowned self] in host.root("") })
+    }
+
+    private func item(_ e: SystemSettings.Entry) -> PanelItem {
+        PanelItem(title: e.title, iconPath: nil, symbol: e.symbol ?? "gearshape",
+                  kind: ItemKind(label: e.anchor == nil ? "System Settings" : e.pane), restoresFocus: false) {
+            if let url = e.url { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    private func load() {
+        guard entries == nil, !loading else { return }
+        loading = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = SystemSettings.load()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.entries = found
+                    self.loading = false
+                    self.host.refresh(Self.modeName)
+                    self.host.refresh("apps")
+                }
+            }
+        }
+    }
+}

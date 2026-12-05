@@ -287,6 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost),
+        SystemSettingsExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)

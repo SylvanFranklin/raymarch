@@ -9,6 +9,8 @@ import Testing
         #expect(c.extensions["keepassxc"]?.enabled == false)
         #expect(c.extensions["spotify"]?.enabled == false)
         #expect(c.extensions["brew"]?.enabled == true)
+        #expect(c.extensions["system_settings"]?.enabled == false)
+        #expect(try c.extensions["system_settings"]?.int("max_results") == 3)
         #expect(c.extensions["screenshot"]?.enabled == true)
         #expect(c.extensions["files"]?.enabled == true)
         #expect(try c.extensions["files"]?.strings("exclude") == ["Library", "node_modules"])

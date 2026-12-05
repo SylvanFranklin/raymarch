@@ -249,9 +249,13 @@ private struct RowContent: Equatable {
     var image: CGImage?
     /// A spinner stands in for the icon, e.g. while a brew install is in progress.
     var busy = false
+    /// An icon left of `image`, e.g. the app a coding agent runs in.
+    var source: CGImage?
+    /// Title in the working color after a turning ring.
+    var working = false
 
     static func == (a: RowContent, b: RowContent) -> Bool {
-        a.image === b.image && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+        a.image === b.image && a.source === b.source && a.working == b.working && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
             && a.title == b.title && a.kind == b.kind && a.keys == b.keys
     }
 }
@@ -260,7 +264,10 @@ private struct RowContent: Equatable {
 private final class RowStyle {
     let rowHeight: CGFloat, pad: CGFloat, iconSize: CGFloat
     let lines = LineCache()
-    let title: Int, kind: Int, kindAccent: Int
+    let title: Int, kind: Int, kindAccent: Int, working: Int
+    let workingColor: CGColor
+    /// Side of the working ring, the size Herdr draws it beside its text.
+    let ringSize: CGFloat
     /// Where each text's baseline sits below the top of the row.
     let titleBaseline: CGFloat, kindBaseline: CGFloat
     let caps: Keycaps
@@ -275,6 +282,9 @@ private final class RowStyle {
         title = lines.addStyle(font: font, color: NSColor(a.foreground))
         kind = lines.addStyle(font: kindFont, color: NSColor(a.dimmed))
         kindAccent = lines.addStyle(font: kindFont, color: NSColor(a.accent))
+        working = lines.addStyle(font: font, color: NSColor(a.working))
+        workingColor = NSColor(a.working).cgColor
+        ringSize = (a.fontSize * 0.75).rounded()
         titleBaseline = Self.baseline(font, lineHeight: titleHeight, in: a.rowHeight)
         kindBaseline = Self.baseline(kindFont, lineHeight: LauncherPanel.lineHeight(kindFont), in: a.rowHeight)
         caps = Keycaps(font: keyFont, textColor: NSColor(a.foreground), borderColor: NSColor(a.dimmed))
@@ -300,6 +310,8 @@ private final class RowView: NSView {
     /// The key caps and kind, as a layer of their own against the right edge.
     private var right: CALayer?
     private var spinner: NSProgressIndicator?
+    /// The working ring, turning while `content.working`.
+    private var ring: CALayer?
     /// How many rows have been drawn since launch, for --bench.
     nonisolated(unsafe) static var draws = 0
 
@@ -359,6 +371,9 @@ private final class RowView: NSView {
     private struct Layout {
         var titleX: CGFloat = 0
         var title: CTLine?
+        /// Where the main icon goes; the source icon, if any, takes the icon square left of it.
+        var iconX: CGFloat = 0
+        var ringX: CGFloat = 0
         /// Width of the left patch: up to the end of the title.
         var leftWidth: CGFloat = 0
         var kind: CTLine?
@@ -373,7 +388,12 @@ private final class RowView: NSView {
     private func layout(scale: CGFloat) -> Layout {
         let c = content, pad = style.pad, width = bounds.width
         var l = Layout()
-        l.titleX = c.image == nil && !c.busy ? pad / 2 : pad + style.iconSize
+        l.iconX = c.source == nil ? 0 : style.iconSize + pad / 4
+        l.titleX = c.image == nil && !c.busy ? pad / 2 + l.iconX : pad + style.iconSize + l.iconX
+        if c.working {
+            l.ringX = l.titleX + 2
+            l.titleX += style.ringSize + pad * 0.75
+        }
         var capsRight = width - pad / 2, titleRight = capsRight
         l.rightX = width
         if !c.kind.isEmpty {
@@ -396,7 +416,7 @@ private final class RowView: NSView {
             }
         }
         // A label keeps 2pt clear on each side of its text.
-        let title = style.lines.line(c.title, style: style.title, fitting: max(0, titleRight - l.titleX - 4))
+        let title = style.lines.line(c.title, style: c.working ? style.working : style.title, fitting: max(0, titleRight - l.titleX - 4))
         l.title = title.line
         // Patches start and end on whole pixels, so the same pixels come out wherever a patch is put.
         l.rightX = max(0, (l.rightX * scale).rounded(.down) / scale - 1)
@@ -406,23 +426,74 @@ private final class RowView: NSView {
 
     private func drawLeft(_ l: Layout, in ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        if let source = content.source { drawIcon(source, in: iconFrame, ctx: ctx, scale: scale, ontoClear: ontoClear) }
         if let image = content.image, !content.busy {
-            // Centered in the icon's square on whole pixels and at its own size, so it is copied as it is.
-            let frame = iconFrame
-            let w = CGFloat(image.width) / scale, h = CGFloat(image.height) / scale
-            let x = ((frame.midX - w / 2) * scale).rounded() / scale, y = ((frame.midY - h / 2) * scale).rounded() / scale
-            ctx.saveGState()
-            ctx.translateBy(x: x, y: y + h)
-            ctx.scaleBy(x: 1, y: -1)
-            // With nothing under the row yet, the icon's pixels replace what is there instead of blending over it.
-            if ontoClear { ctx.setBlendMode(.copy) }
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            ctx.restoreGState()
+            drawIcon(image, in: iconFrame.offsetBy(dx: l.iconX, dy: 0), ctx: ctx, scale: scale, ontoClear: ontoClear)
         }
         if let title = l.title {
             ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
             CTLineDraw(title, ctx)
         }
+    }
+
+    /// Centered in the icon's square on whole pixels and at its own size, so it is copied as it is.
+    private func drawIcon(_ image: CGImage, in frame: NSRect, ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
+        let w = CGFloat(image.width) / scale, h = CGFloat(image.height) / scale
+        let x = ((frame.midX - w / 2) * scale).rounded() / scale, y = ((frame.midY - h / 2) * scale).rounded() / scale
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y + h)
+        ctx.scaleBy(x: 1, y: -1)
+        // With nothing under the row yet, the icon's pixels replace what is there instead of blending over it.
+        if ontoClear { ctx.setBlendMode(.copy) }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.restoreGState()
+    }
+
+    /// Herdr's working spinner: a faint ring with a bright quarter of it, turning once every 900 ms.
+    private func placeRing(_ l: Layout) {
+        guard content.working, let layer else {
+            ring?.removeFromSuperlayer()
+            ring = nil
+            return
+        }
+        let s = style.ringSize
+        let frame = CGRect(x: l.ringX, y: ((style.rowHeight - s) / 2).rounded(), width: s, height: s)
+        if let ring {
+            if ring.frame != frame { CATransaction.begin(); CATransaction.setDisableActions(true); ring.frame = frame; CATransaction.commit() }
+            return
+        }
+        let made = CALayer()
+        made.actions = ["position": NSNull(), "bounds": NSNull()]
+        made.frame = frame
+        // The artwork is Herdr's 24-point spinner.svg, scaled to the ring's size.
+        let k = s / 24, center = CGPoint(x: s / 2, y: s / 2), radius = 9.4 * k
+        func stroke(_ path: CGPath, alpha: CGFloat) -> CAShapeLayer {
+            let shape = CAShapeLayer()
+            shape.frame = CGRect(x: 0, y: 0, width: s, height: s)
+            shape.path = path
+            shape.fillColor = nil
+            shape.strokeColor = style.workingColor.copy(alpha: style.workingColor.alpha * alpha)
+            shape.lineWidth = 3.2 * k
+            shape.lineCap = .round
+            shape.contentsScale = window?.backingScaleFactor ?? 2
+            return shape
+        }
+        made.addSublayer(stroke(CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil), alpha: 0.24))
+        let arc = CGMutablePath()
+        arc.addArc(center: center, radius: radius, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        made.addSublayer(stroke(arc, alpha: 1))
+        layer.addSublayer(made)
+        // Clockwise on screen whichever way the layers above run their y axis.
+        var flipped = false
+        var up: CALayer? = layer
+        while let l = up { if l.isGeometryFlipped { flipped.toggle() }; up = l.superlayer }
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.byValue = (flipped ? 1 : -1) * 2 * Double.pi
+        spin.duration = 0.9
+        spin.repeatCount = .infinity
+        spin.isRemovedOnCompletion = false
+        made.add(spin, forKey: "spin")
+        ring = made
     }
 
     private func drawRight(_ l: Layout, in ctx: CGContext) {
@@ -454,6 +525,7 @@ private final class RowView: NSView {
         let l = layout(scale: scale)
         Self.draws += 1
         stale = false
+        placeRing(l)
 
         // The left patch is the view's own layer's contents.
         layer.contentsScale = scale
@@ -572,6 +644,10 @@ struct PanelItem {
     var isRunning: () -> Bool = { false }
     /// Show a spinner instead of the icon.
     var busy = false
+    /// A file whose icon goes left of the row's own, e.g. the app a coding agent runs in.
+    var sourceIconPath: String? = nil
+    /// A coding agent at work: the title in the working color after a turning ring, as Herdr shows it.
+    var working = false
     /// What the detail pane shows while this is selected, in modes with one.
     var detail: (() -> PanelDetail)? = nil
     let action: () -> Void
@@ -1359,6 +1435,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         for i in 0..<shown {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
+            content.working = item.working
+            if a.showIcons, let source = item.sourceIconPath {
+                content.source = IconCache.shared.icon(for: source, points: points, scale: scale, space: space)
+            }
             if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = IconCache.shared.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
             }

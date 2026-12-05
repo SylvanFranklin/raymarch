@@ -47,6 +47,8 @@ public struct Config {
         public var dimmed: RGBA
         /// Color of UI accents; for now the command symbols.
         public var accent: RGBA
+        /// Title and spinner of an agent that is working, as Herdr shows one.
+        public var working: RGBA
         public var selection: RGBA
         public var border: RGBA
         public var borderWidth: Double
@@ -163,6 +165,7 @@ public struct Config {
     foreground = "#d3c6aa"
     dimmed = "#859289"
     accent = "#a7c080"   # UI accents, currently the command symbols
+    working = "#dbbc7f"  # title and spinner of a coding agent that is working (rex, herdr)
     selection = "#4d4c43"
     border = "#343f44"
     border_width = 1
@@ -235,6 +238,7 @@ public struct Config {
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
+    "system_settings:search" = "gearshape.2"
     "screenshot:screen" = "display"
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
@@ -293,6 +297,7 @@ public struct Config {
     agents = ["claude", "codex", "gemini", "opencode", "aider", "amp", "cursor-agent", "goose", "crush"]
     cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
     refresh = 2          # seconds between updates while the list is open
+    in_root = true       # agents are rows at the top of the root search, in place of rex:agents
 
     # Herdr: herdr:agents lists the coding agents running in Herdr, the ones that need you first. Enter on
     # one opens a prompt: type a message to send it, or press Enter on nothing to show the agent in Herdr.
@@ -301,6 +306,7 @@ public struct Config {
     cli = ""             # herdr-core; empty = hc or herdr-core in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     app_cli = ""         # herdr-app, which focuses the agent in the window; empty = found the same way
     refresh = 2          # seconds between updates while the list is open
+    in_root = true       # agents are rows at the top of the root search, in place of herdr:agents
 
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.
@@ -310,6 +316,14 @@ public struct Config {
     # type a name and choose the entry to run it in place. brew:upgrade upgrades every outdated formula and cask.
     [extensions.brew]
     enabled = true
+
+    # System Settings: system_settings:search searches the panes of System Settings and the options in
+    # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.
+    [extensions.system_settings]
+    enabled = false
+    in_search = true     # also show the best matches in the main search, after apps and commands
+    max_results = 3      # how many the main search shows
+    min_length = 2       # characters typed before the main search shows any
 
     # Screenshots to the clipboard: screenshot:screen (every display), screenshot:area (drag a region)
     # and screenshot:ocr (drag a region, copy its text). Needs Screen Recording permission.
@@ -420,6 +434,7 @@ public struct Config {
             foreground: try color("foreground"),
             dimmed: try color("dimmed"),
             accent: try color("accent"),
+            working: try color("working"),
             selection: try color("selection"),
             border: try color("border"),
             borderWidth: try num("border_width"),

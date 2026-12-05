@@ -14,6 +14,8 @@ final class RexExtension: LauncherExtension {
     private var known: Set<String> = []
     private var cliSetting = ""
     private var interval = 2.0
+    /// Agents are rows of the root search instead of a list behind rex:agents.
+    private var inRoot = true
 
     private enum State {
         case loading
@@ -30,13 +32,14 @@ final class RexExtension: LauncherExtension {
         known = Set(try s.strings("agents").map { $0.lowercased() })
         cliSetting = try s.path("cli")
         interval = max(0.5, try s.double("refresh"))
+        inRoot = try s.bool("in_root")
     }
 
     func panelDidClose() { polling = false }
     func disable() { polling = false }
 
     var commands: [Command] {
-        [Command(id: "agents", title: "agents", keepsOpen: true) { [unowned self] in
+        inRoot ? [] : [Command(id: "agents", title: "agents", keepsOpen: true) { [unowned self] in
             if case .failed = state { state = .loading }
             openList()
         }]
@@ -50,6 +53,19 @@ final class RexExtension: LauncherExtension {
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.superlogical.rex") else { return nil }
         let bundled = app.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex").path
         return FileManager.default.isExecutableFile(atPath: bundled) ? bundled : nil
+    }
+
+    /// Agents in the root search, kept current while the launcher is open.
+    func lead(for query: String) -> [PanelItem] {
+        guard inRoot else { return [] }
+        if !polling { polling = true; load() }
+        guard case .loaded(let agents) = state else { return [] }
+        return AgentRows.matching(query, agents, title: title).map(item)
+    }
+
+    /// Back to where the agent was chosen: the root search, or the list.
+    private func back() {
+        if inRoot { host.root("") } else { openList() }
     }
 
     private var mode: PanelMode {
@@ -80,14 +96,7 @@ final class RexExtension: LauncherExtension {
     }
 
     private func item(_ a: RexAgents.Agent) -> PanelItem {
-        let symbol = switch a.state {
-        case "blocked": "exclamationmark.bubble"
-        case "working", "running": "ellipsis.circle"
-        case "done": "checkmark.circle"
-        default: "pause.circle"
-        }
-        return PanelItem(title: title(a), iconPath: nil, symbol: symbol, image: HarnessLogo.image(for: a.app),
-                         kind: ItemKind(label: a.state), keepsOpen: true) { [unowned self] in
+        AgentRows.item(title: title(a), harness: a.app, status: a.state, host: AgentRows.rexID) { [unowned self] in
             polling = false
             host.present(messageMode(a), "")
         }
@@ -102,10 +111,10 @@ final class RexExtension: LauncherExtension {
             guard !text.isEmpty else { return PanelResults([showRow]) }
             let sendRow = PanelItem(title: "Send to \(a.app): \(text)", iconPath: nil, symbol: "paperplane", keepsOpen: true) { [unowned self] in
                 send(text, to: a.terminal)
-                openList()
+                back()
             }
             return PanelResults([sendRow, showRow])
-        }, onClose: { [unowned self] in openList() })
+        }, onClose: { [unowned self] in back() })
     }
 
     private func openList() {
@@ -195,6 +204,7 @@ final class RexExtension: LauncherExtension {
             loading = false
             state = found.map(State.loaded) ?? .failed("Rex isn't running")
             host.refresh(Self.modeName)
+            if inRoot { host.refresh(AgentRows.rootMode) }
             // Keep the list current while it is open.
             guard polling else { return }
             try? await Task.sleep(for: .seconds(interval))
