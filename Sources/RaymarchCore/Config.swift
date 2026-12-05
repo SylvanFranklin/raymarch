@@ -297,7 +297,7 @@ public struct Config {
     agents = ["claude", "codex", "gemini", "opencode", "aider", "amp", "cursor-agent", "goose", "crush"]
     cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
     refresh = 2          # seconds between updates while the list is open
-    in_root = true       # agents are rows at the top of the root search, in place of rex:agents
+    in_root = true       # agents are rows at the top of the root search (only working ones until you type), in place of rex:agents
 
     # Herdr: herdr:agents lists the coding agents running in Herdr, the ones that need you first. Enter on
     # one opens a prompt: type a message to send it, or press Enter on nothing to show the agent in Herdr.
@@ -306,7 +306,7 @@ public struct Config {
     cli = ""             # herdr-core; empty = hc or herdr-core in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     app_cli = ""         # herdr-app, which focuses the agent in the window; empty = found the same way
     refresh = 2          # seconds between updates while the list is open
-    in_root = true       # agents are rows at the top of the root search, in place of herdr:agents
+    in_root = true       # agents are rows at the top of the root search (only working ones until you type), in place of herdr:agents
 
     [extensions.calculator]
     # Typed arithmetic such as 2 * (3 + 4) ^ 2 shows its answer as the first row; Enter copies it.

@@ -249,13 +249,11 @@ private struct RowContent: Equatable {
     var image: CGImage?
     /// A spinner stands in for the icon, e.g. while a brew install is in progress.
     var busy = false
-    /// An icon left of `image`, e.g. the app a coding agent runs in.
-    var source: CGImage?
     /// Title in the working color after a turning ring.
     var working = false
 
     static func == (a: RowContent, b: RowContent) -> Bool {
-        a.image === b.image && a.source === b.source && a.working == b.working && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+        a.image === b.image && a.working == b.working && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
             && a.title == b.title && a.kind == b.kind && a.keys == b.keys
     }
 }
@@ -371,8 +369,6 @@ private final class RowView: NSView {
     private struct Layout {
         var titleX: CGFloat = 0
         var title: CTLine?
-        /// Where the main icon goes; the source icon, if any, takes the icon square left of it.
-        var iconX: CGFloat = 0
         var ringX: CGFloat = 0
         /// Width of the left patch: up to the end of the title.
         var leftWidth: CGFloat = 0
@@ -388,8 +384,7 @@ private final class RowView: NSView {
     private func layout(scale: CGFloat) -> Layout {
         let c = content, pad = style.pad, width = bounds.width
         var l = Layout()
-        l.iconX = c.source == nil ? 0 : style.iconSize + pad / 4
-        l.titleX = c.image == nil && !c.busy ? pad / 2 + l.iconX : pad + style.iconSize + l.iconX
+        l.titleX = c.image == nil && !c.busy ? pad / 2 : pad + style.iconSize
         if c.working {
             l.ringX = l.titleX + 2
             l.titleX += style.ringSize + pad * 0.75
@@ -426,9 +421,8 @@ private final class RowView: NSView {
 
     private func drawLeft(_ l: Layout, in ctx: CGContext, scale: CGFloat, ontoClear: Bool) {
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        if let source = content.source { drawIcon(source, in: iconFrame, ctx: ctx, scale: scale, ontoClear: ontoClear) }
         if let image = content.image, !content.busy {
-            drawIcon(image, in: iconFrame.offsetBy(dx: l.iconX, dy: 0), ctx: ctx, scale: scale, ontoClear: ontoClear)
+            drawIcon(image, in: iconFrame, ctx: ctx, scale: scale, ontoClear: ontoClear)
         }
         if let title = l.title {
             ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
@@ -644,8 +638,6 @@ struct PanelItem {
     var isRunning: () -> Bool = { false }
     /// Show a spinner instead of the icon.
     var busy = false
-    /// A file whose icon goes left of the row's own, e.g. the app a coding agent runs in.
-    var sourceIconPath: String? = nil
     /// A coding agent at work: the title in the working color after a turning ring, as Herdr shows it.
     var working = false
     /// What the detail pane shows while this is selected, in modes with one.
@@ -1436,9 +1428,6 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
             content.working = item.working
-            if a.showIcons, let source = item.sourceIconPath {
-                content.source = IconCache.shared.icon(for: source, points: points, scale: scale, space: space)
-            }
             if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = IconCache.shared.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
             }

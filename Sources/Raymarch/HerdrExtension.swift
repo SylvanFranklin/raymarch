@@ -58,7 +58,7 @@ final class HerdrExtension: LauncherExtension {
         guard inRoot else { return [] }
         if !polling { polling = true; load() }
         guard case .loaded(let agents) = state else { return [] }
-        return AgentRows.matching(query, agents, title: title).map(item)
+        return AgentRows.matching(query, agents, title: title, status: \.status).map(item)
     }
 
     /// Back to where the agent was chosen: the root search, or the list.
@@ -95,7 +95,7 @@ final class HerdrExtension: LauncherExtension {
     }
 
     private func item(_ a: HerdrAgents.Agent) -> PanelItem {
-        AgentRows.item(title: title(a), harness: a.app, status: a.status, host: AgentRows.herdrID) { [unowned self] in
+        AgentRows.item(title: title(a), harness: a.app, status: a.status) { [unowned self] in
             polling = false
             host.present(messageMode(a), "")
         }

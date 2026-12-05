@@ -60,7 +60,7 @@ final class RexExtension: LauncherExtension {
         guard inRoot else { return [] }
         if !polling { polling = true; load() }
         guard case .loaded(let agents) = state else { return [] }
-        return AgentRows.matching(query, agents, title: title).map(item)
+        return AgentRows.matching(query, agents, title: title, status: \.state).map(item)
     }
 
     /// Back to where the agent was chosen: the root search, or the list.
@@ -96,7 +96,7 @@ final class RexExtension: LauncherExtension {
     }
 
     private func item(_ a: RexAgents.Agent) -> PanelItem {
-        AgentRows.item(title: title(a), harness: a.app, status: a.state, host: AgentRows.rexID) { [unowned self] in
+        AgentRows.item(title: title(a), harness: a.app, status: a.state) { [unowned self] in
             polling = false
             host.present(messageMode(a), "")
         }
