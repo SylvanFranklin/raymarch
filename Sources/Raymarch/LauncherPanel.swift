@@ -760,7 +760,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             source = sf
         } else {
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont(descriptor: font.fontDescriptor, size: size * 0.75) ?? font, .foregroundColor: color,
+                .font: NSFont.systemFont(ofSize: size * 0.75), .foregroundColor: color,
             ]
             let text = NSAttributedString(string: symbol, attributes: attrs)
             source = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in

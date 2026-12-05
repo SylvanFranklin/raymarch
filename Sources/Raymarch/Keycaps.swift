@@ -23,7 +23,9 @@ final class Keycaps {
     }
     private var caps: [String: Cap] = [:]
 
+    /// Keys are drawn in the system font (SF), whose ⌘ ⌥ ⌃ glyphs match the SF Symbols beside them.
     init(font: NSFont, textColor: NSColor, borderColor: NSColor) {
+        let font = NSFont.systemFont(ofSize: font.pointSize)
         self.font = font
         self.textColor = textColor
         self.borderColor = borderColor
