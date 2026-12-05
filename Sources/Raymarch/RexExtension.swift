@@ -73,9 +73,10 @@ final class RexExtension: LauncherExtension {
         })
     }
 
+    /// What the agent is doing, from the title it gave its terminal, and where; its harness is the icon.
     private func title(_ a: RexAgents.Agent) -> String {
-        let place = a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.terminal.windowLabel
-        return "\(a.app) · \(a.terminal.sessionLabel) · \(place)"
+        let place = a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.terminal.sessionLabel
+        return "\(a.title ?? a.app) · \(place)"
     }
 
     private func item(_ a: RexAgents.Agent) -> PanelItem {
@@ -85,7 +86,7 @@ final class RexExtension: LauncherExtension {
         case "done": "checkmark.circle"
         default: "pause.circle"
         }
-        return PanelItem(title: title(a), iconPath: nil, symbol: symbol,
+        return PanelItem(title: title(a), iconPath: nil, symbol: symbol, image: HarnessLogo.image(for: a.app),
                          kind: ItemKind(label: a.state), keepsOpen: true) { [unowned self] in
             polling = false
             host.present(messageMode(a), "")
@@ -169,7 +170,8 @@ final class RexExtension: LauncherExtension {
                 group.addTask {
                     async let status = call(t, "program_status")
                     async let process = call(t, "process")
-                    return RexAgents.agent(in: t, status: await status, process: await process, known: known)
+                    async let title = call(t, "title")
+                    return RexAgents.agent(in: t, status: await status, process: await process, known: known, title: await title)
                 }
             }
             return await group.reduce(into: [RexAgents.Agent]()) { if let a = $1 { $0.append(a) } }

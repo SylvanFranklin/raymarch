@@ -17,5 +17,6 @@ import Testing
         #expect(a[0].status == "blocked" && a[0].machine == "mac-mini" && a[0].app == "codex")
         #expect(a[1].machine == nil && a[1].place == "raymarch / 2")
         #expect(HerdrAgents.agents(listing: Data("nope".utf8)) == [])
+        #expect(HerdrAgents.title(get: Data(#"{"title":"✳ Fix the build"}"#.utf8), app: "claude-code") == "Fix the build")
     }
 }

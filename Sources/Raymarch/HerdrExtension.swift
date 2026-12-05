@@ -72,9 +72,11 @@ final class HerdrExtension: LauncherExtension {
         })
     }
 
+    /// What the agent is doing, from the title it gave its terminal, and where; its harness is the icon.
     private func title(_ a: HerdrAgents.Agent) -> String {
-        let place = a.place.isEmpty ? a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.address : a.place
-        return [a.app, place, a.machine].compactMap { $0 }.joined(separator: " · ")
+        let space = a.place.components(separatedBy: " / ").first ?? ""
+        let place = space.isEmpty ? a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.address : space
+        return [a.title ?? a.app, place, a.machine].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func item(_ a: HerdrAgents.Agent) -> PanelItem {
@@ -84,7 +86,7 @@ final class HerdrExtension: LauncherExtension {
         case "done": "checkmark.circle"
         default: "pause.circle"
         }
-        return PanelItem(title: title(a), iconPath: nil, symbol: symbol,
+        return PanelItem(title: title(a), iconPath: nil, symbol: symbol, image: HarnessLogo.image(for: a.app),
                          kind: ItemKind(label: a.status), keepsOpen: true) { [unowned self] in
             polling = false
             host.present(messageMode(a), "")
@@ -117,10 +119,10 @@ final class HerdrExtension: LauncherExtension {
         guard let cli else { state = .failed("herdr-core (hc) wasn't found; set extensions.herdr.cli"); return }
         loading = true
         Task { [weak self] in
-            let out = await Self.run(cli, ["ls", "--json"])
+            let found = await Self.agents(cli)
             guard let self else { return }
             loading = false
-            state = out.ok ? .loaded(HerdrAgents.agents(listing: out.data)) : .failed("herdr-core isn't running")
+            state = found.map(State.loaded) ?? .failed("herdr-core isn't running")
             host.refresh(Self.modeName)
             // Keep the list current while it is open.
             guard polling else { return }
@@ -148,6 +150,23 @@ final class HerdrExtension: LauncherExtension {
                 _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             }
         }
+    }
+
+    /// The live agents, each with the title it gave its terminal, which `hc ls` leaves out.
+    nonisolated private static func agents(_ cli: String) async -> [HerdrAgents.Agent]? {
+        let list = await run(cli, ["ls", "--json"])
+        guard list.ok else { return nil }
+        let agents = HerdrAgents.agents(listing: list.data)
+        let titles = await withTaskGroup(of: (Int, String?).self) { group in
+            for (i, a) in agents.enumerated() {
+                group.addTask {
+                    let got = await run(cli, ["get", a.address, "--json"])
+                    return (i, got.ok ? HerdrAgents.title(get: got.data, app: a.app) : nil)
+                }
+            }
+            return await group.reduce(into: [Int: String]()) { $0[$1.0] = $1.1 }
+        }
+        return agents.enumerated().map { i, a in var a = a; a.title = titles[i]; return a }
     }
 
     private struct Reply: Sendable {

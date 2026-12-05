@@ -19,6 +19,8 @@ public enum RexAgents {
         public let state: String
         /// Where it runs.
         public let cwd: String?
+        /// The title it gave its terminal, cleaned for a row; nil when it gave none.
+        public var title: String? = nil
     }
 
     /// The terminals in a session.view reply.
@@ -49,7 +51,8 @@ public enum RexAgents {
 
     /// The agent in a terminal, from its program_status and process replies: one that reports its
     /// status to Rex, or a program in the foreground named in `known`. nil for anything else.
-    public static func agent(in terminal: Terminal, status: Data?, process: Data?, known: Set<String>) -> Agent? {
+    public static func agent(in terminal: Terminal, status: Data?, process: Data?, known: Set<String>, title: Data? = nil) -> Agent? {
+        let named = title.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["title"] as? String
         let p = process.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let foreground = p?["foreground"] as? [String: Any]
         let cwd = foreground?["cwd"] as? String
@@ -60,10 +63,10 @@ public enum RexAgents {
         }
         if let r = records.first, let state = r["state"] as? String {
             let app = r["effective_app"] as? String ?? r["app"] as? String ?? (r["owner"] as? [String: Any])?["name"] as? String ?? "agent"
-            return Agent(terminal: terminal, app: app, state: state, cwd: cwd)
+            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: AgentTitle.clean(named, app: app))
         }
         if let name = foreground?["name"] as? String, known.contains(name.lowercased()) {
-            return Agent(terminal: terminal, app: name, state: "running", cwd: cwd)
+            return Agent(terminal: terminal, app: name, state: "running", cwd: cwd, title: AgentTitle.clean(named, app: name))
         }
         return nil
     }

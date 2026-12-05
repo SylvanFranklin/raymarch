@@ -12,6 +12,8 @@ public enum HerdrAgents {
         /// Where Herdr shows it, "<space> / <tab>".
         public let place: String
         public let cwd: String?
+        /// The title it gave its terminal, cleaned for a row; nil until read with `title(get:)`.
+        public var title: String? = nil
 
         /// The machine it runs on, or nil for this Mac.
         public var machine: String? {
@@ -30,6 +32,12 @@ public enum HerdrAgents {
                          place: t["where"] as? String ?? "", cwd: t["cwd"] as? String)
         }
         return found.sorted { (rank($0.status), $0.place, $0.address) < (rank($1.status), $1.place, $1.address) }
+    }
+
+    /// The terminal title in an `hc get --json` reply, cleaned for a row.
+    public static func title(get: Data, app: String) -> String? {
+        let v = try? JSONSerialization.jsonObject(with: get) as? [String: Any]
+        return AgentTitle.clean(v?["title"] as? String, app: app)
     }
 
     /// Ones that need you first, then finished ones, then busy ones, then the rest.
