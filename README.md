@@ -20,7 +20,9 @@ Run `make bench` to measure against your own apps and PR the result.
 ## Install
 
 ```sh
-brew install --cask sylvanfranklin/raymarch/raymarch
+brew tap sylvanfranklin/raymarch
+brew trust sylvanfranklin/raymarch   # newer Homebrew only loads casks from trusted taps
+brew install --cask raymarch
 ```
 
 Apple Silicon, macOS 13 or later. `make release` publishes a new version to the tap.

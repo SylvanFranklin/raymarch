@@ -21,7 +21,7 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 
 gh release create "v$VERSION" "$ZIP" --target "$(git rev-parse HEAD)" --title "Raymarch $VERSION" \
-  --notes "brew install --cask sylvanfranklin/raymarch/raymarch"
+  --notes "brew tap sylvanfranklin/raymarch && brew trust sylvanfranklin/raymarch && brew install --cask raymarch"
 
 # Point the cask at the new release.
 WORK=$(mktemp -d)
