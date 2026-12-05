@@ -165,6 +165,25 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     override var canBecomeKey: Bool { true }
 
+    /// Raymarch has no main menu, so the standard Edit menu key equivalents (⌘V, ⌘C, ⌘X, ⌘A, ⌘Z, ⇧⌘Z)
+    /// reach nothing. Send their actions to the first responder here. Dictation apps such as Hex paste with ⌘V.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let action: Selector?
+        switch (mods, key) {
+        case (.command, "v"): action = #selector(NSText.paste(_:))
+        case (.command, "c"): action = #selector(NSText.copy(_:))
+        case (.command, "x"): action = #selector(NSText.cut(_:))
+        case (.command, "a"): action = #selector(NSText.selectAll(_:))
+        case (.command, "z"): action = Selector(("undo:"))
+        case ([.command, .shift], "z"): action = Selector(("redo:"))
+        default: action = nil
+        }
+        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     // MARK: Building
 
     func apply(config: Config) {
