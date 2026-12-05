@@ -45,15 +45,18 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
 
     public func run(_ session: String) -> Run? { runs.first { $0.session == session } }
 
-    /// The notification for a finished run: whether it finished or failed (Rex's `error` state), the
-    /// change asked for, then what the agent last reported (`message`) or else what it was doing
-    /// (its terminal's title), and how long it took.
-    public static func notice(_ run: Run, state: String, message: String?, doing: String?,
+    /// The notification for a finished run: marked as a self-modify run, whether it finished or failed
+    /// (Rex's `error` state) and the agent's title (its terminal's title, `doing`, else its Rex session's
+    /// label, `session`); the change asked for; then what the agent last reported (`message`) and how
+    /// long it took.
+    public static func notice(_ run: Run, state: String, message: String?, doing: String?, session: String? = nil,
                               now: Date = Date()) -> (title: String, subtitle: String, body: String) {
-        let title = state == "error" ? "Raymarch change failed" : "Raymarch change finished"
+        let ended = state == "error" ? "Self-modify failed" : "Self-modify done"
+        let name = [doing, session.map(label)].lazy.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty && $0 != run.task && $0.contains { $0.isLetter } }
+        let title = name.map { ended + ": " + $0 } ?? ended
         var lines: [String] = []
         if let m = message, !m.isEmpty { lines.append(m) }
-        else if let d = doing, !d.isEmpty, d != run.task { lines.append(d) }
         var end = "Look at it?"
         if let since = run.since {
             let minutes = Int((now.timeIntervalSince(since) / 60).rounded())
@@ -61,6 +64,12 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
         }
         lines.append(end)
         return (title, run.task, lines.joined(separator: "\n"))
+    }
+
+    /// A Rex session label such as "fix-login-bug" made readable: "Fix login bug".
+    static func label(_ s: String) -> String {
+        let words = s.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
     }
 
     /// The sessions of the runs not finished yet.

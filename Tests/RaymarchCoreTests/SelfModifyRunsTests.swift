@@ -49,12 +49,13 @@ struct SelfModifyRunsTests {
         let run = runs.runs[0]
         let done = SelfModifyRuns.notice(run, state: "idle", message: "Committed 1a2b", doing: "Editing RowView",
                                          now: start.addingTimeInterval(300))
-        #expect(done.title == "Raymarch change finished" && done.subtitle == "make it blue")
+        #expect(done.title == "Self-modify done: Editing RowView" && done.subtitle == "make it blue")
         #expect(done.body == "Committed 1a2b\nTook 5 min. Look at it?")
-        let failed = SelfModifyRuns.notice(run, state: "error", message: nil, doing: "Editing RowView", now: start)
-        #expect(failed.title == "Raymarch change failed" && failed.body == "Editing RowView\nTook under a minute. Look at it?")
+        let failed = SelfModifyRuns.notice(run, state: "error", message: nil, doing: nil, session: "row-colors", now: start)
+        #expect(failed.title == "Self-modify failed: Row colors" && failed.body == "Took under a minute. Look at it?")
         let old = SelfModifyRuns.Run(session: "s2", task: "a")
-        #expect(SelfModifyRuns.notice(old, state: "done", message: nil, doing: "a").body == "Look at it?")
+        let bare = SelfModifyRuns.notice(old, state: "done", message: nil, doing: "a", session: "12")
+        #expect(bare.title == "Self-modify done" && bare.body == "Look at it?")
     }
 
     @Test func survivesEncoding() throws {
