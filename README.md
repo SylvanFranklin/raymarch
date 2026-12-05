@@ -39,3 +39,9 @@ make watch   # reinstall automatically whenever the sources change
 ```
 
 The config is `$XDG_CONFIG_HOME/raymarch/config.toml` 
+
+## Transcription
+
+`[extensions.transcribe]` runs [raymarch-transcribe](../raymarch-transcribe), a separate project that
+records the microphone and transcribes it on device with NVIDIA Parakeet. `transcribe:toggle` starts
+and stops recording, then pastes the text; `transcribe:history` lists past transcriptions.
