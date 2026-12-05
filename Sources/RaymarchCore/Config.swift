@@ -244,6 +244,7 @@ public struct Config {
     "raymarch:keybinds" = "keyboard"
     "rex:agents" = "sparkles"
     "herdr:agents" = "sparkles"
+    "agents:usage" = "gauge.with.needle"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
@@ -298,6 +299,17 @@ public struct Config {
     definitions = ""     # empty = the system default dictionary
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
+
+    # Agents: agents:usage shows how much of their 5-hour and weekly limits Claude Code and Codex have used,
+    # as each last reported it, and when the windows reset. Codex writes its limits into its session files.
+    # Claude Code gives them only to its status line, so add this to the statusLine command in
+    # ~/.claude/settings.json, after input=$(cat):
+    #   mkdir -p ~/.cache/raymarch; echo "$input" | jq -ce 'select(.rate_limits) | {rate_limits, at: now}' > ~/.cache/raymarch/claude-usage.tmp && mv ~/.cache/raymarch/claude-usage.tmp ~/.cache/raymarch/claude-usage.json
+    [extensions.agents]
+    enabled = false
+    claude_file = "~/.cache/raymarch/claude-usage.json"   # Claude Code's limits, as its status line saved them
+    codex_sessions = "~/.codex/sessions"                 # Codex's session files
+    placeholder = "agent usage"
 
     # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
     # matches the start of a word in the name, so "inv 24" finds "Invoice-2024.pdf".
