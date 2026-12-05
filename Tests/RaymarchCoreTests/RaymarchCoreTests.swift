@@ -66,6 +66,11 @@ import Testing
         .map { AppEntry(name: $0, path: "/Applications/\($0).app") }
 
     @Test func ranking() {
+        // A space in the query stands for any separator, or for nothing.
+        #expect(Fuzzy.score("raymarch restart", "raymarch:restart") == 3000)
+        #expect(Fuzzy.score("restart", "macos:restart") == 2000)
+        #expect(Fuzzy.score("spot play", "spotify:play_pause") != nil)
+        #expect(Fuzzy.rank("raymarch restart", ["Raymarch", "raymarch:restart", "macos:restart"], limit: 5) { $0 } == ["raymarch:restart"])
         #expect(AppIndex.search("s", in: apps, limit: 3).map(\.name) == ["Slack", "Safari", "System Settings"])
         #expect(AppIndex.search("set", in: apps, limit: 1).first?.name == "System Settings")
         #expect(AppIndex.search("actmon", in: apps, limit: 1).first?.name == "Activity Monitor")
