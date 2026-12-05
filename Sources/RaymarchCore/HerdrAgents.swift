@@ -35,9 +35,13 @@ public enum HerdrAgents {
     }
 
     /// The terminal title in an `hc get --json` reply, cleaned for a row.
-    public static func title(get: Data, app: String) -> String? {
+    /// For Claude Code with no useful title, its last prompt from the session files.
+    public static func title(get: Data, app: String, sessions: ClaudeSessions = .shared) -> String? {
         let v = try? JSONSerialization.jsonObject(with: get) as? [String: Any]
-        return AgentTitle.clean(v?["title"] as? String, app: app)
+        if let title = AgentTitle.clean(v?["title"] as? String, app: app) { return title }
+        guard app.lowercased().contains("claude"),
+              let pid = ((v?["foreground"] as? [String: Any])?["pid"] as? NSNumber)?.int32Value else { return nil }
+        return sessions.title(pid: pid)
     }
 
     /// Ones that need you first, then finished ones, then busy ones, then the rest.

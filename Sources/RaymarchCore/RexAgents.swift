@@ -53,9 +53,17 @@ public enum RexAgents {
     /// status to Rex, or a program in the foreground named in `known`. nil for anything else.
     public static func agent(in terminal: Terminal, status: Data?, process: Data?, known: Set<String>, title: Data? = nil) -> Agent? {
         let named = title.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["title"] as? String
+
         let p = process.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         let foreground = p?["foreground"] as? [String: Any]
         let cwd = foreground?["cwd"] as? String
+        let pid = (foreground?["pid"] as? NSNumber)?.int32Value
+        /// The terminal's title, or for Claude Code with no useful one, its last prompt from the session files.
+        func titled(_ app: String) -> String? {
+            if let t = AgentTitle.clean(named, app: app) { return t }
+            guard app.lowercased().contains("claude"), let pid else { return nil }
+            return ClaudeSessions.shared.title(pid: pid)
+        }
         let s = status.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         // The newest record a program still running made.
         let records = (s?["records"] as? [[String: Any]] ?? []).sorted {
@@ -63,10 +71,10 @@ public enum RexAgents {
         }
         if let r = records.first, let state = r["state"] as? String {
             let app = r["effective_app"] as? String ?? r["app"] as? String ?? (r["owner"] as? [String: Any])?["name"] as? String ?? "agent"
-            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: AgentTitle.clean(named, app: app))
+            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: titled(app))
         }
         if let name = foreground?["name"] as? String, known.contains(name.lowercased()) {
-            return Agent(terminal: terminal, app: name, state: "running", cwd: cwd, title: AgentTitle.clean(named, app: name))
+            return Agent(terminal: terminal, app: name, state: "running", cwd: cwd, title: titled(name))
         }
         return nil
     }
