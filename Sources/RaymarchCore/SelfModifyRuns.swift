@@ -10,6 +10,8 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
         /// It was seen at work; only after that does an idle agent count as finished.
         public var started = false
         public var finished = false
+        /// When it was started; nil for runs saved before this was kept.
+        public var since: Date? = nil
     }
 
     public private(set) var runs: [Run] = []
@@ -27,9 +29,9 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
         sessions = try c.decodeIfPresent([String].self, forKey: .sessions) ?? runs.map(\.session)
     }
 
-    public mutating func add(session: String, task: String) {
+    public mutating func add(session: String, task: String, now: Date = Date()) {
         runs.removeAll { $0.session == session }
-        runs.append(Run(session: session, task: task))
+        runs.append(Run(session: session, task: task, since: now))
         if !sessions.contains(session) { sessions.append(session) }
     }
 
@@ -42,6 +44,24 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
     public mutating func remove(_ session: String) { runs.removeAll { $0.session == session } }
 
     public func run(_ session: String) -> Run? { runs.first { $0.session == session } }
+
+    /// The notification for a finished run: whether it finished or failed (Rex's `error` state), the
+    /// change asked for, then what the agent last reported (`message`) or else what it was doing
+    /// (its terminal's title), and how long it took.
+    public static func notice(_ run: Run, state: String, message: String?, doing: String?,
+                              now: Date = Date()) -> (title: String, subtitle: String, body: String) {
+        let title = state == "error" ? "Raymarch change failed" : "Raymarch change finished"
+        var lines: [String] = []
+        if let m = message, !m.isEmpty { lines.append(m) }
+        else if let d = doing, !d.isEmpty, d != run.task { lines.append(d) }
+        var end = "Look at it?"
+        if let since = run.since {
+            let minutes = Int((now.timeIntervalSince(since) / 60).rounded())
+            end = (minutes < 1 ? "Took under a minute" : "Took \(minutes) min") + ". " + end
+        }
+        lines.append(end)
+        return (title, run.task, lines.joined(separator: "\n"))
+    }
 
     /// The sessions of the runs not finished yet.
     public var watching: Set<String> { Set(runs.filter { !$0.finished }.map(\.session)) }

@@ -42,6 +42,21 @@ struct SelfModifyRunsTests {
         #expect(try JSONDecoder().decode(SelfModifyRuns.self, from: old).sessions == ["s3"])
     }
 
+    @Test func noticeSaysHowItEnded() {
+        var runs = SelfModifyRuns()
+        let start = Date(timeIntervalSince1970: 0)
+        runs.add(session: "s1", task: "make it blue", now: start)
+        let run = runs.runs[0]
+        let done = SelfModifyRuns.notice(run, state: "idle", message: "Committed 1a2b", doing: "Editing RowView",
+                                         now: start.addingTimeInterval(300))
+        #expect(done.title == "Raymarch change finished" && done.subtitle == "make it blue")
+        #expect(done.body == "Committed 1a2b\nTook 5 min. Look at it?")
+        let failed = SelfModifyRuns.notice(run, state: "error", message: nil, doing: "Editing RowView", now: start)
+        #expect(failed.title == "Raymarch change failed" && failed.body == "Editing RowView\nTook under a minute. Look at it?")
+        let old = SelfModifyRuns.Run(session: "s2", task: "a")
+        #expect(SelfModifyRuns.notice(old, state: "done", message: nil, doing: "a").body == "Look at it?")
+    }
+
     @Test func survivesEncoding() throws {
         var runs = SelfModifyRuns()
         runs.add(session: "s1", task: "a")

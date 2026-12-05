@@ -21,6 +21,8 @@ public enum RexAgents {
         public let cwd: String?
         /// The title it gave its terminal, cleaned for a row; nil when it gave none.
         public var title: String? = nil
+        /// The last line it reported about its status (Rex's `msg`); nil when it reported none.
+        public var message: String? = nil
     }
 
     /// The terminals in a session.view reply.
@@ -71,7 +73,9 @@ public enum RexAgents {
         }
         if let r = records.first, let state = r["state"] as? String {
             let app = r["effective_app"] as? String ?? r["app"] as? String ?? (r["owner"] as? [String: Any])?["name"] as? String ?? "agent"
-            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: titled(app))
+            let message = records.lazy.compactMap { ($0["msg"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: titled(app), message: message)
         }
         if let name = foreground?["name"] as? String, known.contains(name.lowercased()) {
             return Agent(terminal: terminal, app: name, state: "running", cwd: cwd, title: titled(name))

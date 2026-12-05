@@ -67,27 +67,30 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
                 guard !sessions.isEmpty, let work = fetch?(sessions) else { polling = false; return }
                 if let agents = await work() {
                     // Of several agents in a session, the one that needs you or works counts.
-                    var states: [String: String] = [:]
+                    var found: [String: RexAgents.Agent] = [:]
                     for a in agents where sessions.contains(a.terminal.sessionID) {
-                        if let s = states[a.terminal.sessionID], RexAgents.rank(s) <= RexAgents.rank(a.state) { continue }
-                        states[a.terminal.sessionID] = a.state
+                        if let s = found[a.terminal.sessionID], RexAgents.rank(s.state) <= RexAgents.rank(a.state) { continue }
+                        found[a.terminal.sessionID] = a
                     }
                     let before = runs
-                    let done = runs.update(states)
+                    let done = runs.update(found.mapValues(\.state))
                     if runs != before { save() }
-                    done.forEach(post)
+                    for r in done { post(r, found[r.session]) }
                 }
                 try? await Task.sleep(for: .seconds(3))
             }
         }
     }
 
-    private func post(_ run: SelfModifyRuns.Run) {
-        NSLog("raymarch: self_modify finished: \(run.task)")
+    /// Says how the agent ended and what it last reported, from what it told Rex.
+    private func post(_ run: SelfModifyRuns.Run, _ agent: RexAgents.Agent?) {
+        let n = SelfModifyRuns.notice(run, state: agent?.state ?? "done", message: agent?.message, doing: agent?.title)
+        NSLog("raymarch: self_modify: \(n.title): \(run.task): \(n.body)")
         guard notify, canNotify else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Raymarch change finished"
-        content.body = "\(run.task)\nLook at it?"
+        content.title = n.title
+        content.subtitle = n.subtitle
+        content.body = n.body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "self-modify-" + run.session,
                                                                      content: content, trigger: nil)) { error in
