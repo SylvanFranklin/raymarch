@@ -14,8 +14,13 @@ final class TranscribeExtension: LauncherExtension {
     private var cli = "", placeholder = "", device = ""
     private var paste = true, sounds = true, keepOpen = true
 
-    private enum Recording { case idle, recording(Process), transcribing }
+    private enum Recording { case idle, starting, recording, transcribing }
     private var recording = Recording.idle
+    /// `raymarch-transcribe serve`, kept running with the models loaded and the microphone set up, so
+    /// recording starts as soon as the hotkey goes down. Started when the extension is applied.
+    private var server: Process?
+    private var serverInput: FileHandle?
+    private var serverArgs: [String] = []
     /// Why the last recording failed, shown at the top of the root search until the panel closes.
     private var failure: String?
 
@@ -31,10 +36,12 @@ final class TranscribeExtension: LauncherExtension {
         keepOpen = try s.bool("keep_open")
         device = try s.string("device")
         placeholder = try s.string("placeholder")
+        if let exe = executable, [exe, "serve", "--device", device] != serverArgs { stopServer() }
+        startServer()
     }
 
     func disable() {
-        if case .recording(let p) = recording { p.terminate() }
+        stopServer()
         recording = .idle
     }
 
@@ -62,14 +69,17 @@ final class TranscribeExtension: LauncherExtension {
     private func toggle() {
         switch recording {
         case .idle: start()
-        case .recording(let p): stop(p)
+        case .starting, .recording: stop()
         case .transcribing: break
         }
     }
 
     /// The record hotkey was let go.
     private func release() {
-        if case .recording(let p) = recording { stop(p) }
+        switch recording {
+        case .starting, .recording: stop()
+        case .idle, .transcribing: break
+        }
     }
 
     private func pasteLast() {
@@ -90,46 +100,84 @@ final class TranscribeExtension: LauncherExtension {
         if paste { host.paste() }
     }
 
-    private func start() {
-        guard let exe = executable else { fail(Self.missing); return }
+    private func startServer() {
+        guard server == nil, let exe = executable else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = ["record", "--device", device]
-        let out = Pipe(), err = Pipe()
+        p.arguments = ["serve", "--device", device]
+        let input = Pipe(), out = Pipe()
+        p.standardInput = input
         p.standardOutput = out
-        p.standardError = err
-        p.standardInput = FileHandle.nullDevice
-        p.terminationHandler = { p in
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            let errors = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            let ok = p.terminationStatus == 0
-            Task { @MainActor [weak self] in self?.finish(ok: ok, data: data, errors: errors) }
+        p.standardError = FileHandle.nullDevice
+        let lines = LineBuffer()
+        out.fileHandleForReading.readabilityHandler = { h in
+            let chunk = h.availableData
+            guard !chunk.isEmpty else { h.readabilityHandler = nil; return }
+            for line in lines.add(chunk) {
+                guard let event = Transcripts.event(line) else { continue }
+                Task { @MainActor [weak self] in self?.handle(event) }
+            }
         }
-        do { try p.run() } catch { fail("could not start raymarch-transcribe: \(error.localizedDescription)"); return }
+        p.terminationHandler = { p in
+            Task { @MainActor [weak self] in
+                guard let self, server === p else { return }
+                server = nil
+                serverInput = nil
+                serverArgs = []
+                if recording != .idle { fail("raymarch-transcribe stopped") }
+            }
+        }
+        do { try p.run() } catch { NSLog("raymarch: transcribe: could not start \(exe): \(error)"); return }
+        server = p
+        serverInput = input.fileHandleForWriting
+        serverArgs = [exe, "serve", "--device", device]
+    }
+
+    private func stopServer() {
+        try? serverInput?.close()
+        server?.terminate()
+        server = nil
+        serverInput = nil
+        serverArgs = []
+    }
+
+    private func send(_ command: String) -> Bool {
+        guard let serverInput else { return false }
+        do { try serverInput.write(contentsOf: Data((command + "\n").utf8)); return true } catch { return false }
+    }
+
+    private func start() {
+        guard executable != nil else { fail(Self.missing); return }
+        startServer()
+        guard send("start") else { fail("could not start raymarch-transcribe"); return }
         failure = nil
-        recording = .recording(p)
-        play("Tink")
+        recording = .starting
         host.refresh("apps")
     }
 
-    private func stop(_ p: Process) {
+    private func stop() {
+        guard send("stop") else { fail("raymarch-transcribe stopped"); return }
         recording = .transcribing
         play("Pop")
-        p.interrupt()
         host.refresh("apps")
     }
 
-    private func finish(ok: Bool, data: Data, errors: String) {
-        recording = .idle
-        host.refresh("apps")
-        guard ok, let entry = Transcripts.recorded(data) else {
-            let why = errors.split(separator: "\n").last { $0.hasPrefix("raymarch-transcribe:") }
-            fail(why.map(String.init) ?? "transcription failed")
-            return
+    private func handle(_ e: Transcripts.ServerEvent) {
+        switch e.event {
+        case "live":
+            if recording == .starting { recording = .recording; host.refresh("apps") }
+            play("Tink")
+        case "done":
+            guard recording == .transcribing else { return }
+            recording = .idle
+            host.refresh("apps")
+            guard let text = e.entry?.text, !text.isEmpty else { NSLog("raymarch: transcribe heard nothing"); return }
+            copyAndPaste(text)
+            if case .loaded = history { history = .loading }
+        case "error":
+            fail(e.message ?? "transcription failed")
+        default: break
         }
-        guard !entry.text.isEmpty else { NSLog("raymarch: transcribe heard nothing"); return }
-        copyAndPaste(entry.text)
-        if case .loaded = history { history = .loading }
     }
 
     private func fail(_ message: String) {
@@ -149,6 +197,8 @@ final class TranscribeExtension: LauncherExtension {
         guard query.isEmpty else { return [] }
         let kind = ItemKind(label: "Transcribe", standalone: true)
         switch recording {
+        case .starting:
+            return [PanelItem(title: "Starting the microphone…", iconPath: nil, kind: kind, keepsOpen: true, busy: true) {}]
         case .recording:
             return [PanelItem(title: "Recording… Enter stops and transcribes", iconPath: nil,
                               symbol: host.symbol(Self.qualified("record"), "mic"), kind: kind) { [unowned self] in toggle() }]
@@ -212,5 +262,20 @@ final class TranscribeExtension: LauncherExtension {
         }, onClose: { [unowned self] in
             host.root("")
         }, showsDetail: true)
+    }
+}
+
+/// Splits a stream into lines; used only from one file handle's serial readability handler.
+private final class LineBuffer: @unchecked Sendable {
+    private var pending = Data()
+
+    func add(_ chunk: Data) -> [Data] {
+        pending.append(chunk)
+        var lines: [Data] = []
+        while let nl = pending.firstIndex(of: 0x0A) {
+            lines.append(Data(pending[pending.startIndex..<nl]))
+            pending.removeSubrange(pending.startIndex...nl)
+        }
+        return lines
     }
 }

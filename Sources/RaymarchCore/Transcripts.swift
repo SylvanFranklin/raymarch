@@ -29,6 +29,18 @@ public enum Transcripts {
         return try? decoder.decode(Transcript.self, from: Data(last.utf8))
     }
 
+    /// One line from `raymarch-transcribe serve`: ready, live (the microphone is on), done or error.
+    public struct ServerEvent: Decodable, Sendable {
+        public let event: String
+        public var entry: Transcript?
+        public var message: String?
+        public var ms: Int?
+    }
+
+    public static func event(_ line: Data) -> ServerEvent? {
+        try? decoder.decode(ServerEvent.self, from: line)
+    }
+
     /// "4 s", "1 min 5 s".
     public static func duration(_ seconds: Double) -> String {
         let s = Int(seconds.rounded())
