@@ -626,7 +626,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(name)") }
         }
         for (id, combo) in config.commandHotkeys {
-            let hk = HotKey(combo: combo) { [weak self] in
+            let release = commands.first(where: { $0.id == id })?.release
+            let hk = HotKey(combo: combo, release: release) { [weak self] in
                 guard let self, let command = commands.first(where: { $0.id == id }) else { return }
                 if panel.isVisible && !command.keepsOpen { panel.dismiss() }
                 recordLaunch("command:" + id)

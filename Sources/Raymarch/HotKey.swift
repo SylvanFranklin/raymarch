@@ -7,13 +7,15 @@ final class HotKey {
     private var ref: EventHotKeyRef?
     private let id: UInt32
     private static var actions: [UInt32: () -> Void] = [:]
+    private static var releases: [UInt32: () -> Void] = [:]
     private static var nextID: UInt32 = 1
     private static var handlerInstalled = false
     /// Hotkeys currently held down. Holding a hotkey makes the system repeat its press events;
     /// only the first press of each hold runs the action, so the panel doesn't flicker open and shut.
     private static var held: Set<UInt32> = []
 
-    init?(combo: KeyCombo, action: @escaping () -> Void) {
+    /// `release` runs when the key is let go after a press that ran `action`.
+    init?(combo: KeyCombo, release: (() -> Void)? = nil, action: @escaping () -> Void) {
         HotKey.installHandler()
         id = HotKey.nextID
         HotKey.nextID += 1
@@ -26,6 +28,7 @@ final class HotKey {
         let status = RegisterEventHotKey(UInt32(combo.keyCode), mods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr else { return nil }
         HotKey.actions[id] = action
+        HotKey.releases[id] = release
     }
 
     private static func installHandler() {
@@ -42,7 +45,10 @@ final class HotKey {
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             MainActor.assumeIsolated {
                 let id = hotKeyID.id
-                if !pressed { HotKey.held.remove(id); return }
+                if !pressed {
+                    if HotKey.held.remove(id) != nil { HotKey.releases[id]?() }
+                    return
+                }
                 guard HotKey.held.insert(id).inserted else { return } // a repeat while held
                 HotKey.actions[id]?()
             }
@@ -56,6 +62,7 @@ final class HotKey {
         let id = self.id
         MainActor.assumeIsolated {
             _ = HotKey.actions.removeValue(forKey: id)
+            _ = HotKey.releases.removeValue(forKey: id)
             HotKey.held.remove(id)
         }
     }

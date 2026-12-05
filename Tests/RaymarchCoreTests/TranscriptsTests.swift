@@ -25,7 +25,9 @@ import Testing
     @Test func defaultsDocumentTheExtension() throws {
         let t = try #require(Config.standard.extensions["transcribe"])
         #expect(!t.enabled)
-        #expect(try t.string("cli") == "" && t.bool("paste") && t.bool("sounds"))
-        #expect(Config.standard.commandSymbols["transcribe:toggle"] == "mic")
+        #expect(try t.string("cli") == "" && t.bool("paste") && t.bool("sounds") && t.string("device") == "builtin")
+        #expect(Config.standard.commandSymbols["transcribe:record"] == "mic")
+        #expect(Config.standard.commandHotkeys["transcribe:record"]?.isFunctionKey == true)
+        #expect(Config.standard.commandHotkeys["transcribe:paste_last"]?.modifiers == [.command, .option])
     }
 }

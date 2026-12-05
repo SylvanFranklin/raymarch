@@ -2,15 +2,16 @@ import AppKit
 import RaymarchCore
 
 /// Speech to text with NVIDIA Parakeet, run on device by raymarch-transcribe, a separate tool.
-/// transcribe:toggle starts recording the microphone; running it again stops, transcribes, copies the
-/// text and pastes it into the frontmost app. transcribe:history lists past transcriptions.
+/// transcribe:record records while its hotkey is held; letting go transcribes, copies the text and pastes
+/// it into the frontmost app. Run from the launcher it starts, and its row at the top stops it.
+/// transcribe:history lists past transcriptions; transcribe:paste_last pastes the newest one.
 @MainActor
 final class TranscribeExtension: LauncherExtension {
     static let id = "transcribe"
     private static let modeName = "transcribe"
 
     private let host: ExtensionHost
-    private var cli = "", placeholder = ""
+    private var cli = "", placeholder = "", device = ""
     private var paste = true, sounds = true
 
     private enum Recording { case idle, recording(Process), transcribing }
@@ -27,6 +28,7 @@ final class TranscribeExtension: LauncherExtension {
         cli = try s.path("cli")
         paste = try s.bool("paste")
         sounds = try s.bool("sounds")
+        device = try s.string("device")
         placeholder = try s.string("placeholder")
     }
 
@@ -38,8 +40,9 @@ final class TranscribeExtension: LauncherExtension {
     func panelDidClose() { failure = nil }
 
     var commands: [Command] {
-        [Command(id: "toggle", title: "toggle") { [unowned self] in toggle() },
-         Command(id: "history", title: "history") { [unowned self] in openHistory() }]
+        [Command(id: "record", title: "record", release: { [unowned self] in release() }) { [unowned self] in toggle() },
+         Command(id: "history", title: "history") { [unowned self] in openHistory() },
+         Command(id: "paste_last", title: "paste_last") { [unowned self] in pasteLast() }]
     }
 
     /// raymarch-transcribe: the configured path, else ~/.local/bin, /opt/homebrew/bin or /usr/local/bin.
@@ -63,11 +66,34 @@ final class TranscribeExtension: LauncherExtension {
         }
     }
 
+    /// The record hotkey was let go.
+    private func release() {
+        if case .recording(let p) = recording { stop(p) }
+    }
+
+    private func pasteLast() {
+        guard let exe = executable else { fail(Self.missing); return }
+        Task { [weak self] in
+            let reply = await Subprocess.run(exe, ["last"])
+            guard let self else { return }
+            let text = String(decoding: reply.data, as: UTF8.self).trimmingCharacters(in: .newlines)
+            guard reply.ok, !text.isEmpty else { fail("no transcriptions yet"); return }
+            copyAndPaste(text)
+        }
+    }
+
+    private func copyAndPaste(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        if paste { host.paste() }
+    }
+
     private func start() {
         guard let exe = executable else { fail(Self.missing); return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = ["record"]
+        p.arguments = ["record", "--device", device]
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
@@ -98,10 +124,7 @@ final class TranscribeExtension: LauncherExtension {
             return
         }
         guard !entry.text.isEmpty else { NSLog("raymarch: transcribe heard nothing"); return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(entry.text, forType: .string)
-        if paste { host.paste() }
+        copyAndPaste(entry.text)
         if case .loaded = history { history = .loading }
     }
 
@@ -123,7 +146,7 @@ final class TranscribeExtension: LauncherExtension {
         switch recording {
         case .recording:
             return [PanelItem(title: "Recording… Enter stops and transcribes", iconPath: nil,
-                              symbol: host.symbol(Self.qualified("toggle"), "mic"), kind: kind) { [unowned self] in toggle() }]
+                              symbol: host.symbol(Self.qualified("record"), "mic"), kind: kind) { [unowned self] in toggle() }]
         case .transcribing:
             return [PanelItem(title: "Transcribing…", iconPath: nil, kind: kind, keepsOpen: true, busy: true) {}]
         case .idle:
@@ -177,10 +200,7 @@ final class TranscribeExtension: LauncherExtension {
                             ("Words", String(t.text.split(whereSeparator: \.isWhitespace).count), nil),
                         ])
                     }) { [unowned self] in
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setString(t.text, forType: .string)
-                        if paste { host.paste() }
+                        copyAndPaste(t.text)
                     }
                 }
             }

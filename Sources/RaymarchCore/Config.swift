@@ -210,6 +210,8 @@ public struct Config {
 
     [hotkeys.commands]
     "clipboard:history" = "alt+v"   # an empty string turns a default hotkey off
+    "transcribe:record" = "f5"      # hold to record
+    "transcribe:paste_last" = "cmd+alt+v"
 
     # Color picker: "Pick Color" shows a magnifier; clicking copies the color under it.
     # Picked colors are kept in "Color History", in $XDG_DATA_HOME/raymarch/colors.json.
@@ -259,8 +261,9 @@ public struct Config {
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
     "spotify:play_pause" = "playpause"
-    "transcribe:toggle" = "mic"
+    "transcribe:record" = "mic"
     "transcribe:history" = "text.quote"
+    "transcribe:paste_last" = "doc.on.clipboard"
     "taildrop:send" = "paperplane"
     "taildrop:receive" = "tray.and.arrow.down"
     "taildrop:clipboard" = "doc.on.clipboard"
@@ -390,14 +393,16 @@ public struct Config {
     enabled = true
 
     # Speech to text with NVIDIA Parakeet on device, through raymarch-transcribe (a separate project;
-    # make install there). transcribe:toggle starts recording the microphone; run it again to stop,
-    # transcribe, copy and paste. transcribe:history lists past transcriptions; Enter pastes one.
-    # Give them hotkeys under [hotkeys.commands], e.g. "transcribe:toggle" = "alt+t".
+    # make install there). transcribe:record records while its hotkey (F5) is held; letting go
+    # transcribes, copies and pastes. From the launcher it starts, and its row at the top stops it.
+    # transcribe:history lists past transcriptions; Enter pastes one. transcribe:paste_last (⌥⌘V)
+    # pastes the newest.
     [extensions.transcribe]
     enabled = false
     cli = ""             # raymarch-transcribe; empty = ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
     sounds = true        # a sound when recording starts, stops and fails
+    device = "builtin"   # the Mac's own microphone, so AirPods keep full quality; "default" = system input, or part of a device name
     placeholder = "search transcriptions"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.

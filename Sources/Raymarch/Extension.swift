@@ -8,6 +8,8 @@ struct Command {
     var id: String
     var title: String
     var keepsOpen = false
+    /// Runs when a hotkey that ran the command is let go, for commands that act while a key is held.
+    var release: (() -> Void)? = nil
     let run: () -> Void
 }
 
