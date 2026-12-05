@@ -46,6 +46,14 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
         save()
     }
 
+    /// Forgets every agent started; returns their sessions, to be closed.
+    func closeAll() -> [String] {
+        let sessions = runs.closeAll()
+        save()
+        if canNotify { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: sessions.map { "self-modify-" + $0 }) }
+        return sessions
+    }
+
     private func save() {
         if let data = try? JSONEncoder().encode(runs) { UserDefaults.standard.set(data, forKey: Self.key) }
     }

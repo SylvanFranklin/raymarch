@@ -28,6 +28,20 @@ struct SelfModifyRunsTests {
         #expect(runs.run("s1") == nil)
     }
 
+    @Test func closeAllReturnsEverySessionStarted() throws {
+        var runs = SelfModifyRuns()
+        runs.add(session: "s1", task: "a")
+        runs.add(session: "s2", task: "b")
+        _ = runs.update(["s1": "working", "s2": "working"])
+        _ = runs.update(["s1": "idle"])
+        runs.remove("s1")
+        #expect(runs.closeAll() == ["s1", "s2"])
+        #expect(runs.runs.isEmpty && runs.sessions.isEmpty)
+        // Saved before sessions were kept: taken from the runs.
+        let old = Data(#"{"runs":[{"session":"s3","task":"c","started":true,"finished":false}]}"#.utf8)
+        #expect(try JSONDecoder().decode(SelfModifyRuns.self, from: old).sessions == ["s3"])
+    }
+
     @Test func survivesEncoding() throws {
         var runs = SelfModifyRuns()
         runs.add(session: "s1", task: "a")

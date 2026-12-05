@@ -13,12 +13,30 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
     }
 
     public private(set) var runs: [Run] = []
+    /// Every session started and not closed with `closeAll`, kept after its run is opened or dropped.
+    public private(set) var sessions: [String] = []
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case runs, sessions }
+
+    /// Lists saved before `sessions` existed take it from their runs.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        runs = try c.decode([Run].self, forKey: .runs)
+        sessions = try c.decodeIfPresent([String].self, forKey: .sessions) ?? runs.map(\.session)
+    }
 
     public mutating func add(session: String, task: String) {
         runs.removeAll { $0.session == session }
         runs.append(Run(session: session, task: task))
+        if !sessions.contains(session) { sessions.append(session) }
+    }
+
+    /// Forgets every run and session; returns the sessions, to be closed.
+    public mutating func closeAll() -> [String] {
+        defer { runs = []; sessions = [] }
+        return sessions
     }
 
     public mutating func remove(_ session: String) { runs.removeAll { $0.session == session } }

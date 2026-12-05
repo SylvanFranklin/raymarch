@@ -10,6 +10,7 @@ import RaymarchCore
 /// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
+/// raymarch:close_self_modify ends the Rex sessions of every agent raymarch:self_modify started.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
@@ -59,6 +60,7 @@ final class RaymarchExtension: LauncherExtension {
             selfModifyError = nil
             host.present(selfModifyMode, "")
          },
+         Command(id: "close_self_modify", title: "close_self_modify") { [unowned self] in closeSelfModify() },
          Command(id: "restart", title: "restart") { Self.restartApp() },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
@@ -126,6 +128,19 @@ final class RaymarchExtension: LauncherExtension {
                 host.root("")
             }
             else { failSelfModify("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+
+    /// Kills the Rex session of every agent self_modify started, one at a time, since Rex kills none
+    /// of a list when one is gone already.
+    private func closeSelfModify() {
+        let sessions = SelfModifyWatch.shared.closeAll()
+        guard !sessions.isEmpty, let rex = RexExtension.findCLI(selfModify.rex) else { return }
+        Task {
+            for id in sessions {
+                let r = await Subprocess.run(rex, ["session", "kill", id], errors: true)
+                if !r.ok { NSLog("raymarch: close_self_modify \(id): " + String(decoding: r.data, as: UTF8.self)) }
+            }
         }
     }
 

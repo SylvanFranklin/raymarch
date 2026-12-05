@@ -245,6 +245,7 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:close_self_modify" = "xmark.circle"
     "rex:agents" = "sparkles"
     "herdr:agents" = "sparkles"
     "brew:install" = "shippingbox"
@@ -272,7 +273,7 @@ public struct Config {
     enabled = true
     # raymarch:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
     # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
-    # to show in the launcher.
+    # to show in the launcher. raymarch:close_self_modify ends the Rex sessions of all those agents.
     self_modify_dir = ""                 # Raymarch's source; empty = where this build was made
     self_modify_rex = ""                 # the rex command; empty = find it on the PATH or inside Rex.app
     self_modify_command = "claude"       # the agent, run with your login shell's environment
