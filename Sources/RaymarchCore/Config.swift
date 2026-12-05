@@ -231,6 +231,7 @@ public struct Config {
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
     "rex:agents" = "sparkles"
+    "herdr:agents" = "sparkles"
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
@@ -291,6 +292,14 @@ public struct Config {
     enabled = false
     agents = ["claude", "codex", "gemini", "opencode", "aider", "amp", "cursor-agent", "goose", "crush"]
     cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
+    refresh = 2          # seconds between updates while the list is open
+
+    # Herdr: herdr:agents lists the coding agents running in Herdr, the ones that need you first. Enter on
+    # one opens a prompt: type a message to send it, or press Enter on nothing to show the agent in Herdr.
+    [extensions.herdr]
+    enabled = false
+    cli = ""             # herdr-core; empty = hc or herdr-core in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
+    app_cli = ""         # herdr-app, which focuses the agent in the window; empty = found the same way
     refresh = 2          # seconds between updates while the list is open
 
     [extensions.calculator]
