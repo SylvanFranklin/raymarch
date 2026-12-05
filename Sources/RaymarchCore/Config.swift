@@ -58,6 +58,8 @@ public struct Config {
         public var showIcons: Bool
         /// The bar along the bottom showing the actions shortcut and messages.
         public var footer: Bool
+        /// An agent's terminal preview scales its text so the widest line fills the preview, up to fontSize.
+        public var terminalFit: Bool
         /// Which bottom corner the actions menu opens in: "left" or "right".
         public var actionsMenu: String
         public var placeholder: String
@@ -179,6 +181,7 @@ public struct Config {
     corner_radius = 12
     show_icons = true
     footer = true        # bar along the bottom: messages and the actions shortcut
+    terminal_fit = true  # agent terminal previews scale text to fill their width, up to font_size; false = fixed small text
     actions_menu = "right" # corner the actions and hotkey popups open in: left or right
     placeholder = "search apps"
 
@@ -463,6 +466,7 @@ public struct Config {
             cornerRadius: try num("corner_radius"),
             showIcons: try get("appearance", "show_icons", \.bool),
             footer: try get("appearance", "footer", \.bool),
+            terminalFit: try get("appearance", "terminal_fit", \.bool),
             actionsMenu: try { () throws -> String in
                 let side = try get("appearance", "actions_menu", \.string)
                 guard side == "left" || side == "right" else {

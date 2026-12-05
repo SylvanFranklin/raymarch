@@ -100,10 +100,11 @@ final class DetailView: FlippedView {
             image.image = nil
             text.isHidden = true
             terminal.isHidden = false
-            let f = terminal.font!
-            let lineH = ceil(f.ascender - f.descender + f.leading)
             var lines = TerminalText.parse(s)
             while let last = lines.last, last.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) }) { lines.removeLast() }
+            let f = terminalFont(lines, width: area.width)
+            terminal.font = f
+            let lineH = ceil(f.ascender - f.descender + f.leading)
             terminal.attributedStringValue = styled(lines.suffix(max(1, Int(area.height / lineH) - 1)), font: f)
             let h = min(area.height, ceil(terminal.intrinsicContentSize.height))
             terminal.frame = NSRect(x: area.minX, y: area.maxY - h, width: area.width, height: h)
@@ -124,6 +125,21 @@ final class DetailView: FlippedView {
             image.image = NSImage(contentsOf: url)
             image.frame = area
         }
+    }
+
+    /// The terminal font: with terminal_fit, sized so the widest line fills the width, no smaller than
+    /// the default and no bigger than font_size.
+    private func terminalFont(_ lines: [[TerminalText.Run]], width: CGFloat) -> NSFont {
+        let base = (a.fontSize * 0.7).rounded()
+        let plain = NSFont.monospacedSystemFont(ofSize: base, weight: .regular)
+        guard a.terminalFit else { return plain }
+        let cols = lines.map { line in
+            String(line.map(\.text).joined().reversed().drop(while: \.isWhitespace).reversed()).count
+        }.max() ?? 0
+        guard cols > 0 else { return plain }
+        let advance = ("M" as NSString).size(withAttributes: [.font: plain]).width
+        let size = (base * width * 0.98 / (CGFloat(cols) * advance) * 2).rounded(.down) / 2
+        return NSFont.monospacedSystemFont(ofSize: min(max(base, size), max(base, a.fontSize)), weight: .regular)
     }
 
     /// Terminal lines in their colors and styles; the default colors are the panel's.
