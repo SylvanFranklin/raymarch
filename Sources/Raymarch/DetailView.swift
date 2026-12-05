@@ -102,9 +102,9 @@ final class DetailView: FlippedView {
             terminal.isHidden = false
             let f = terminal.font!
             let lineH = ceil(f.ascender - f.descender + f.leading)
-            var lines = s.split(separator: "\n", omittingEmptySubsequences: false)
-            while let last = lines.last, last.allSatisfy(\.isWhitespace) { lines.removeLast() }
-            terminal.stringValue = lines.suffix(max(1, Int(area.height / lineH) - 1)).joined(separator: "\n")
+            var lines = TerminalText.parse(s)
+            while let last = lines.last, last.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) }) { lines.removeLast() }
+            terminal.attributedStringValue = styled(lines.suffix(max(1, Int(area.height / lineH) - 1)), font: f)
             let h = min(area.height, ceil(terminal.intrinsicContentSize.height))
             terminal.frame = NSRect(x: area.minX, y: area.maxY - h, width: area.width, height: h)
         case .text(let s):
@@ -124,5 +124,36 @@ final class DetailView: FlippedView {
             image.image = NSImage(contentsOf: url)
             image.frame = area
         }
+    }
+
+    /// Terminal lines in their colors and styles; the default colors are the panel's.
+    private func styled(_ lines: ArraySlice<[TerminalText.Run]>, font: NSFont) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byClipping
+        let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        func color(_ c: TerminalText.Color) -> NSColor {
+            let v = c.components
+            return NSColor(srgbRed: CGFloat(v.r) / 255, green: CGFloat(v.g) / 255, blue: CGFloat(v.b) / 255, alpha: 1)
+        }
+        for (n, line) in lines.enumerated() {
+            if n > 0 { out.append(NSAttributedString(string: "\n", attributes: [.font: font, .paragraphStyle: para])) }
+            for run in line {
+                let st = run.style
+                var fg = st.foreground.map(color) ?? NSColor(a.foreground)
+                var bg = st.background.map(color)
+                if st.inverse { (fg, bg) = (bg ?? NSColor(a.background), fg) }
+                if st.dim { fg = fg.withAlphaComponent(0.55) }
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .font: st.bold ? bold : st.italic ? italic : font, .foregroundColor: fg, .paragraphStyle: para,
+                ]
+                if let bg { attrs[.backgroundColor] = bg }
+                if st.underline { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+                if st.strike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+                out.append(NSAttributedString(string: run.text, attributes: attrs))
+            }
+        }
+        return out
     }
 }

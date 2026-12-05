@@ -10,6 +10,7 @@ final class RexExtension: LauncherExtension {
     private let host: ExtensionHost
     private var known: Set<String> = []
     private var cliSetting = ""
+    private var colors = true
     private let home = NSHomeDirectory()
 
     private lazy var list = AgentList<RexAgents.Agent>(host: host, source: .init(
@@ -29,7 +30,8 @@ final class RexExtension: LauncherExtension {
         show: { [unowned self] in show($0.terminal) },
         read: { [unowned self] a in
             guard let cli else { return nil }
-            return { await Self.output(cli, a.terminal) }
+            let colors = colors
+            return { await Self.output(cli, a.terminal, colors: colors) }
         }))
 
     init(host: ExtensionHost) { self.host = host }
@@ -39,6 +41,7 @@ final class RexExtension: LauncherExtension {
         cliSetting = try s.path("cli")
         list.interval = max(0.5, try s.double("refresh"))
         list.inRoot = try s.bool("in_root")
+        colors = try s.bool("colors")
     }
 
     func panelDidClose() { list.stop() }
@@ -110,15 +113,18 @@ final class RexExtension: LauncherExtension {
     }
 
     /// The end of the terminal's screen and scrollback as text: the whole of it when short, otherwise
-    /// its last part, read from where Rex keeps the long result.
-    nonisolated private static func output(_ cli: String, _ t: RexAgents.Terminal) async -> String? {
+    /// its last part, read from where Rex keeps the long result. With colors, the text keeps its
+    /// escape sequences, for `TerminalText`.
+    nonisolated private static func output(_ cli: String, _ t: RexAgents.Terminal, colors: Bool) async -> String? {
         @Sendable func call(_ method: String, _ args: String) async -> [String: Any]? {
             let r = await rex(cli, ["api", "call", "-s", t.sessionID, "block.method",
                                     #"{"block_id":"\#(t.blockID)","method":"\#(method)","args":\#(args)}"#])
             return r.ok ? try? JSONSerialization.jsonObject(with: r.data) as? [String: Any] : nil
         }
-        let tail = 24_000
-        guard let first = await call("format", #"{"trim":true,"max_bytes":\#(tail)}"#) else { return nil }
+        // Escape sequences take many bytes per line, so read more of them.
+        let tail = colors ? 120_000 : 24_000
+        let format = colors ? "vt" : "text"
+        guard let first = await call("format", #"{"trim":true,"format":"\#(format)","max_bytes":\#(tail)}"#) else { return nil }
         guard let id = first["id"] as? Int, let total = first["total"] as? Int, total > tail else { return first["content"] as? String }
         // A part can come back shorter than asked, so read on until the end.
         var offset = total - tail, text = ""

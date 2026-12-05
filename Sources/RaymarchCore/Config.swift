@@ -314,6 +314,7 @@ public struct Config {
     cli = ""             # the rex command; empty = find it on the PATH or inside Rex.app
     refresh = 2          # seconds between updates while the list is open
     in_root = true       # agents are rows at the top of the root search (only working ones until you type), in place of rex:agents
+    colors = true        # an agent's terminal shows in its own colors and styles; false = plain text
 
     # Herdr: herdr:agents lists the coding agents running in Herdr, the ones that need you first. Enter on
     # one opens a prompt: type a message to send it, or press Enter on nothing to show the agent in Herdr.
