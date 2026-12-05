@@ -850,6 +850,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             watchApps(true)
         }
         makeKeyAndOrderFront(nil)
+        // Raymarch becomes the frontmost app while the panel is open. Dictation apps such as Hex send
+        // their paste (⌘V) to the frontmost app, which would otherwise be the one behind the panel.
+        // Closing hands focus back to that app.
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         makeFirstResponder(field)
         if selectQuery { field.currentEditor()?.selectAll(nil) }
         else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
@@ -893,9 +897,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         previousApp = nil
     }
 
-    /// Re-activates the app and makes its focused window key again. Raymarch's panel never activates
-    /// Raymarch, so the app is usually still "active" but its window lost key status to the panel;
-    /// Accessibility is what reliably gives it back, with plain activation as the fallback.
+    /// Re-activates the app and makes its focused window key again. The panel made Raymarch the active
+    /// app; Accessibility is what reliably gives the window key status back, with plain activation as
+    /// the fallback.
     private func refocus(_ app: NSRunningApplication) {
         DispatchQueue.main.async { [weak self] in
             // The panel reopened (e.g. switching modes) or the app quit: leave focus alone.
