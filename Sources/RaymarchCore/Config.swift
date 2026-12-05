@@ -242,6 +242,8 @@ public struct Config {
     "taildrop:send" = "paperplane"
     "taildrop:receive" = "tray.and.arrow.down"
     "taildrop:clipboard" = "doc.on.clipboard"
+    "airdrop:clipboard" = "doc.on.clipboard"
+    "airdrop:send" = "airplayaudio"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -328,6 +330,12 @@ public struct Config {
     enabled = false
     cli = ""                      # empty = /opt/homebrew/bin/tailscale, /usr/local/bin or Tailscale.app
     download_dir = "~/Downloads"
+
+    # AirDrop: airdrop:clipboard sends the clipboard (copied files as they are, a link as a link, text or
+    # an image as a new file); airdrop:send sends the files selected in Finder, or copied files, or ones
+    # picked in an open panel. Either opens the AirDrop window to choose who gets it.
+    [extensions.airdrop]
+    enabled = true
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.

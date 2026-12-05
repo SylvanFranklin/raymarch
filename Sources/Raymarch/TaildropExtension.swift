@@ -42,34 +42,15 @@ final class TaildropExtension: LauncherExtension {
     private var transfers: [String: Transfer] = [:]
 
     private func send() {
-        let picked = Self.finderSelection() ?? Self.clipboardFiles()
+        let picked = Outgoing.finderSelection() ?? Outgoing.clipboardFiles()
         if let picked, !picked.isEmpty { start(picked) } else { pickFiles() }
     }
 
     private func sendClipboard() {
-        if let urls = Self.clipboardFiles() ?? Self.clipboardContentFile() { start(urls); return }
+        if let urls = Outgoing.clipboardFiles() ?? Outgoing.clipboardContentFile(folder: "raymarch-taildrop") { start(urls); return }
         files = []
         targets = .failed("The clipboard has nothing to send")
         host.present(sendMode, "")
-    }
-
-    /// Copied text or an image written to a temporary file, named for when it was sent.
-    private static func clipboardContentFile() -> [URL]? {
-        let pb = NSPasteboard.general
-        let stamp = DateFormatter()
-        stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let name = "Clipboard \(stamp.string(from: Date()))"
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-taildrop", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let data: Data, ext: String
-        if let png = pb.data(forType: .png) { data = png; ext = "png" }
-        else if let tiff = pb.data(forType: .tiff), let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            data = png; ext = "png"
-        } else if let text = pb.string(forType: .string), !text.isEmpty { data = Data(text.utf8); ext = "txt" }
-        else { return nil }
-        let url = dir.appendingPathComponent(name).appendingPathExtension(ext)
-        do { try data.write(to: url) } catch { NSLog("raymarch: taildrop could not save the clipboard: \(error)"); return nil }
-        return [url]
     }
 
     private func start(_ urls: [URL]) {
@@ -153,32 +134,6 @@ final class TaildropExtension: LauncherExtension {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         start(panel.urls)
-    }
-
-    /// The files selected in Finder, if Finder is the app the launcher was opened over.
-    private static func finderSelection() -> [URL]? {
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else { return nil }
-        let source = """
-        tell application "Finder"
-            set out to ""
-            repeat with f in (get selection)
-                set out to out & POSIX path of (f as alias) & linefeed
-            end repeat
-            return out
-        end tell
-        """
-        var error: NSDictionary?
-        guard let text = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue else {
-            if let error { NSLog("raymarch: taildrop could not read the Finder selection: \(error)") }
-            return nil
-        }
-        let urls = text.split(whereSeparator: \.isNewline).map { URL(fileURLWithPath: String($0)) }
-        return urls.isEmpty ? nil : urls
-    }
-
-    private static func clipboardFiles() -> [URL]? {
-        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        return urls?.isEmpty == false ? urls : nil
     }
 
     // MARK: Receiving
