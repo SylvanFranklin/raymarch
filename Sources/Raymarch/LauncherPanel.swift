@@ -496,7 +496,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             }
         }
         if let open = item.openInApp {
-            entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? []) {
+            entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in
                 overlay = .none
                 dismiss(restoreFocus: false)
@@ -645,7 +645,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refresh() {
         let a = config.appearance
-        let shown = visibleCount
+        let shown = mode.showsDetail && mode.detailOnly ? 0 : visibleCount
         let scale = backingScaleFactor, points = Self.iconPoints(config), space = pixelSpace
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
         var kindColumn: CGFloat = 0
@@ -736,7 +736,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func layoutDetail() {
         guard mode.showsDetail, overlay == .none || overlay == .actions else { detailView.show(nil); return }
         let a = config.appearance
-        let x = a.padding * 1.5 + listWidth
+        let x = mode.detailOnly ? 0 : a.padding * 1.5 + listWidth
         let frame = NSRect(x: x, y: headerHeight, width: a.width - x, height: a.height - headerHeight - footerHeight)
         if detailView.frame != frame { detailView.frame = frame; detailView.show(nil) }
         detailView.show(selected < results.count ? results[selected].detail?() : nil)

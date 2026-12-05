@@ -48,9 +48,9 @@ struct AgentLabel {
 
 /// The agents running in one app (Rex, Herdr) as the launcher shows them: rows of the root search or a
 /// list behind "<id>:agents", the ones that need you first, kept current while the launcher is open.
-/// Enter on an agent opens a prompt beside the agent's terminal as it is now: type a message and Enter
+/// Enter on an agent opens a prompt over the agent's terminal as it is now, which fills the panel: type a message and Enter
 /// sends it to the agent, or with nothing typed, shows the agent in its app. ⌘↩ shows it in its app
-/// from either place. An extension supplies only what differs, as a `Source`.
+/// from either place; it is in the actions menu, not the footer. An extension supplies only what differs, as a `Source`.
 @MainActor
 final class AgentList<Agent: Sendable> {
     struct Source {
@@ -217,7 +217,7 @@ final class AgentList<Agent: Sendable> {
             }
             sendRow.openInApp = open
             return PanelResults([sendRow, showRow])
-        }, onClose: { [unowned self] in back() }, showsDetail: true)
+        }, onClose: { [unowned self] in back() }, showsDetail: true, detailOnly: true)
     }
 
     /// Back to where the agent was chosen: the root search, or the list.

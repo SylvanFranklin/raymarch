@@ -44,6 +44,8 @@ final class DetailView: FlippedView {
         isHidden = false
         let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
         divider.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
+        // No list beside it to divide from when it fills the panel.
+        divider.isHidden = frame.minX < 1
 
         // The table sits at the bottom, a row per fact, every other one striped.
         let info = detail.information

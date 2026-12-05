@@ -116,4 +116,6 @@ struct PanelMode {
     var onClose: (() -> Void)? = nil
     /// The list takes the left part and the selected item's detail the rest.
     var showsDetail = false
+    /// With showsDetail, the detail takes the whole panel and the list is hidden; keys still act on its rows.
+    var detailOnly = false
 }
