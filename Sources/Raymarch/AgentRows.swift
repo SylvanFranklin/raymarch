@@ -57,7 +57,8 @@ struct AgentLabel {
 /// list behind "<id>:agents", the ones that need you first, kept current while the launcher is open.
 /// Enter on an agent opens a prompt over the agent's terminal as it is now, which fills the panel: type a message and Enter
 /// sends it to the agent, or with nothing typed, shows the agent in its app. ⌘↩ shows it in its app
-/// from either place; it is in the actions menu, not the footer. An extension supplies only what differs, as a `Source`.
+/// from either place; it is in the actions menu, not the footer. Over the terminal preview, close_agent (⌘↩)
+/// closes the agent's pane instead, when the app can. An extension supplies only what differs, as a `Source`.
 @MainActor
 final class AgentList<Agent: Sendable> {
     struct Source {
@@ -78,6 +79,8 @@ final class AgentList<Agent: Sendable> {
         let read: (Agent) -> (@Sendable () async -> String?)?
         /// You opened the agent: a finished one stops leading the root search.
         var opened: (Agent) -> Void = { _ in }
+        /// Closes the agent's pane in its app; nil when the app can't.
+        var close: ((Agent) -> Void)? = nil
     }
 
     /// Seconds between fetches while the launcher shows the agents.
@@ -221,6 +224,7 @@ final class AgentList<Agent: Sendable> {
                                     kind: ItemKind(label: label.status), restoresFocus: false,
                                     detail: { [unowned self] in outputDetail() }, action: open.run)
             showRow.openInApp = open
+            showRow.closeAgent = closeAgent(agent)
             guard !text.isEmpty else { return PanelResults([showRow]) }
             var sendRow = PanelItem(title: "Send to \(label.app): \(text)", iconPath: nil, symbol: "paperplane", keepsOpen: true,
                                     detail: { [unowned self] in outputDetail() }) { [unowned self] in
@@ -228,8 +232,18 @@ final class AgentList<Agent: Sendable> {
                 back()
             }
             sendRow.openInApp = open
+            sendRow.closeAgent = closeAgent(agent)
             return PanelResults([sendRow, showRow])
         }, onClose: { [unowned self] in back() }, showsDetail: true, detailOnly: true)
+    }
+
+    /// The close_agent keybind's action over an agent's terminal preview: closes its pane, then goes back.
+    private func closeAgent(_ agent: Agent) -> (title: String, run: () -> Void)? {
+        guard let close = source.close else { return nil }
+        return ("Close in \(source.name)", { [unowned self] in
+            close(agent)
+            back()
+        })
     }
 
     /// Back to where the agent was chosen: the root search, or the list.
