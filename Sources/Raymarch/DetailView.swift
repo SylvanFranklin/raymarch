@@ -12,6 +12,13 @@ final class DetailView: FlippedView {
     private var shown: String?
     private var a: Config.Appearance!
     private var font = NSFont.systemFont(ofSize: 12)
+    /// The terminal preview's lines, where they go, and how many lines it is scrolled back from the end.
+    /// The scroll is kept while new text of the same `PanelDetail.group` arrives.
+    private var termLines: [[TerminalText.Run]] = []
+    private var termArea = NSRect.zero
+    private var termFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    private var termBack = 0
+    private var termGroup: String?
 
     func style(_ a: Config.Appearance, font: NSFont) {
         self.a = a
@@ -40,7 +47,7 @@ final class DetailView: FlippedView {
     func show(_ detail: PanelDetail?) {
         guard detail?.id != shown || detail == nil else { return }
         shown = detail?.id
-        guard let detail else { isHidden = true; return }
+        guard let detail else { isHidden = true; termGroup = nil; return }
         isHidden = false
         let pad = a.padding, width = bounds.width, rowH = (a.rowHeight * 0.9).rounded()
         divider.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
@@ -102,13 +109,16 @@ final class DetailView: FlippedView {
             terminal.isHidden = false
             var lines = TerminalText.parse(s)
             while let last = lines.last, last.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) }) { lines.removeLast() }
-            let f = terminalFont(lines, width: area.width)
-            terminal.font = f
-            let lineH = ceil(f.ascender - f.descender + f.leading)
-            terminal.attributedStringValue = styled(lines.suffix(max(1, Int(area.height / lineH) - 1)), font: f)
-            let h = min(area.height, ceil(terminal.intrinsicContentSize.height))
-            terminal.frame = NSRect(x: area.minX, y: area.maxY - h, width: area.width, height: h)
+            // Scrolled back, new lines at the end push the end further away, so the text shown stays put.
+            if detail.group == nil || detail.group != termGroup { termBack = 0 }
+            else if termBack > 0 { termBack += max(0, lines.count - termLines.count) }
+            termGroup = detail.group
+            termLines = lines
+            termArea = area
+            termFont = terminalFont(lines, width: area.width)
+            layoutTerminal()
         case .text(let s):
+            termGroup = nil
             image.isHidden = true
             image.image = nil
             terminal.isHidden = true
@@ -119,12 +129,43 @@ final class DetailView: FlippedView {
             let fit = text.sizeThatFits(NSSize(width: area.width, height: .greatestFiniteMagnitude))
             text.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: min(area.height, ceil(fit.height)))
         case .image(let url):
+            termGroup = nil
             text.isHidden = true
             terminal.isHidden = true
             image.isHidden = false
             image.image = NSImage(contentsOf: url)
             image.frame = area
         }
+    }
+
+    /// The lines that fit, ending `termBack` lines before the last.
+    private func layoutTerminal() {
+        terminal.font = termFont
+        let fit = terminalRows
+        termBack = min(termBack, max(0, termLines.count - fit))
+        let end = termLines.count - termBack
+        terminal.attributedStringValue = styled(termLines[max(0, end - fit)..<end], font: termFont)
+        let h = min(termArea.height, ceil(terminal.intrinsicContentSize.height))
+        terminal.frame = NSRect(x: termArea.minX, y: termArea.maxY - h, width: termArea.width, height: h)
+    }
+
+    /// Height of one terminal line, in points.
+    var terminalLineHeight: CGFloat { ceil(termFont.ascender - termFont.descender + termFont.leading) }
+
+    /// How many terminal lines fit.
+    var terminalRows: Int { max(1, Int(termArea.height / terminalLineHeight) - 1) }
+
+    /// A terminal preview is showing.
+    var showsTerminal: Bool { !isHidden && !terminal.isHidden }
+
+    /// Scrolls the terminal preview back (positive) or toward its end (negative) by whole lines; false
+    /// when no terminal preview is showing.
+    @discardableResult
+    func scrollTerminal(_ lines: Int) -> Bool {
+        guard showsTerminal else { return false }
+        termBack = max(0, termBack + lines)
+        layoutTerminal()
+        return true
     }
 
     /// The terminal font: with terminal_fit, sized so the widest line fills the width, no smaller than

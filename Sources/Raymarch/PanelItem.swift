@@ -74,6 +74,8 @@ struct PanelDetail {
     /// Says when the pane shows something else, so moving to another row with the same detail does nothing.
     let id: String
     let preview: Preview
+    /// Details of one group (an agent's terminal as it changes) keep the terminal preview's scroll.
+    var group: String? = nil
     /// Label and value rows under "Information"; a value may have a file whose icon goes beside it.
     var information: [(label: String, value: String, iconPath: String?)] = []
 }

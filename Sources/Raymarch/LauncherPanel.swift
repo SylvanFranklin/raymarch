@@ -995,8 +995,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.zoomOut.contains(combo) { setZoom(-1) }
         else if k.zoomReset.contains(combo) { setZoom(0) }
         else if k.toggleAgents.contains(combo) { showStatus(onToggleAgents()) }
-        else if k.scrollUp.contains(combo) { scrollThird(-1) }
-        else if k.scrollDown.contains(combo) { scrollThird(1) }
+        else if k.scrollUp.contains(combo) { if !scrollTerminalPage(1) { scrollThird(-1) } }
+        else if k.scrollDown.contains(combo) { if !scrollTerminalPage(-1) { scrollThird(1) } }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.openInApp.contains(combo), selected < results.count, let open = results[selected].openInApp {
@@ -1043,9 +1043,30 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 
+    /// Where the panel is all an agent's terminal, scroll_up and scroll_down move it back or forward by half
+    /// of what shows; false elsewhere.
+    private func scrollTerminalPage(_ direction: Int) -> Bool {
+        mode.detailOnly && detailView.scrollTerminal(direction * max(1, detailView.terminalRows / 2))
+    }
+
     /// Scrolls the list by whole rows, stopping at the first and last entries.
     /// The selection stays on screen, so scrolling past it drags it along.
+    /// Over a terminal preview, scrolls the terminal by whole lines instead.
     override func scrollWheel(with event: NSEvent) {
+        if detailView.showsTerminal, let root = contentView,
+           detailView.frame.contains(root.convert(event.locationInWindow, from: nil)) {
+            let lines: Int
+            if event.hasPreciseScrollingDeltas {
+                scrollRemainder += event.scrollingDeltaY
+                let step = detailView.terminalLineHeight
+                lines = Int(scrollRemainder / step)
+                scrollRemainder -= CGFloat(lines) * step
+            } else {
+                lines = event.scrollingDeltaY > 0 ? 3 : event.scrollingDeltaY < 0 ? -3 : 0
+            }
+            if lines != 0 { detailView.scrollTerminal(lines) }
+            return
+        }
         let maxOffset = max(0, results.count - rows.count)
         guard maxOffset > 0 else { return }
         let rowsMoved: Int

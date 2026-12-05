@@ -199,8 +199,8 @@ public struct Config {
     zoom_in = ["cmd+=", "cmd+shift+="]  # bigger text and rows; fewer rows fit
     zoom_out = ["cmd+-"]                # smaller text and rows; more rows fit
     zoom_reset = ["cmd+0"]              # back to the sizes under [appearance]
-    scroll_up = ["ctrl+u"]              # up a third of the rows on screen
-    scroll_down = ["ctrl+d"]            # down a third of the rows on screen
+    scroll_up = ["ctrl+u"]              # up a third of the rows on screen; in an agent's terminal, back half of it
+    scroll_down = ["ctrl+d"]            # down a third of the rows on screen; in an agent's terminal, forward half of it
     toggle_agents = ["ctrl+a"]          # show or hide coding agents (rex, herdr) in the root search
     open_in_app = ["cmd+return"]        # show the selected agent in rex or herdr
 

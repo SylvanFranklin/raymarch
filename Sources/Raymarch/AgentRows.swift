@@ -148,7 +148,8 @@ final class AgentList<Agent: Sendable> {
 
     private func outputDetail() -> PanelDetail {
         let text = output ?? "Reading the terminal…"
-        return PanelDetail(id: "agent-output \(watching) \(text.hashValue)", preview: .terminal(text))
+        return PanelDetail(id: "agent-output \(watching) \(text.hashValue)", preview: .terminal(text),
+                           group: "agent-output \(watching)")
     }
 
     /// The open_in_app keybind's action for an agent.
