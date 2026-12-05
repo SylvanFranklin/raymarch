@@ -43,6 +43,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop.</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Raymarch records the microphone for the transcribe commands.</string>
 </dict>
 </plist>
 EOF

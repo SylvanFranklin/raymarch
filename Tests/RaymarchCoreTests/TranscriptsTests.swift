@@ -1,0 +1,31 @@
+import Foundation
+import Testing
+@testable import RaymarchCore
+
+@Suite struct TranscriptsTests {
+    @Test func readsHistory() throws {
+        let data = Data(#"[{"date":"2026-12-05T18:10:45Z","duration":4.2,"id":"a","text":"Hello there."},{"date":"2026-12-04T09:00:00Z","duration":61,"id":"b","text":"Older"}]"#.utf8)
+        let h = Transcripts.history(data)
+        #expect(h.map(\.text) == ["Hello there.", "Older"])
+        #expect(h[0].date == Date(timeIntervalSince1970: 1796494245))
+        #expect(Transcripts.history(Data("nope".utf8)).isEmpty)
+    }
+
+    @Test func readsRecordedEntryFromLastLine() {
+        let data = Data("noise\n{\"date\":\"2026-12-05T18:13:21Z\",\"duration\":3.5,\"id\":\"x\",\"text\":\"hi\"}\n".utf8)
+        #expect(Transcripts.recorded(data)?.text == "hi")
+        #expect(Transcripts.recorded(Data()) == nil)
+    }
+
+    @Test func formatsDurations() {
+        #expect(Transcripts.duration(4.4) == "4 s")
+        #expect(Transcripts.duration(65) == "1 min 5 s")
+    }
+
+    @Test func defaultsDocumentTheExtension() throws {
+        let t = try #require(Config.standard.extensions["transcribe"])
+        #expect(!t.enabled)
+        #expect(try t.string("cli") == "" && t.bool("paste") && t.bool("sounds"))
+        #expect(Config.standard.commandSymbols["transcribe:toggle"] == "mic")
+    }
+}

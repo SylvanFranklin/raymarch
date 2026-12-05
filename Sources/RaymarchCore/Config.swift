@@ -230,7 +230,8 @@ public struct Config {
     accent = ""          # empty = appearance.accent
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
-    # an SF Symbol name (e.g. "arrow.clockwise") or any short text such as an emoji.
+    # an SF Symbol name (e.g. "arrow.clockwise"), "raymarch" for Raymarch's logo ([icon]),
+    # or any short text such as an emoji.
     # Symbols are drawn in appearance.accent. Commands without a symbol show "?".
     # Browse names in the SF Symbols app.
     [commands.symbols]
@@ -245,6 +246,7 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:self_modify" = "raymarch"
     "raymarch:close_self_modify" = "xmark.circle"
     "rex:agents" = "sparkles"
     "herdr:agents" = "sparkles"
@@ -257,6 +259,8 @@ public struct Config {
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
     "spotify:play_pause" = "playpause"
+    "transcribe:toggle" = "mic"
+    "transcribe:history" = "text.quote"
     "taildrop:send" = "paperplane"
     "taildrop:receive" = "tray.and.arrow.down"
     "taildrop:clipboard" = "doc.on.clipboard"
@@ -384,6 +388,17 @@ public struct Config {
     # picked in an open panel. Either opens the AirDrop window to choose who gets it.
     [extensions.airdrop]
     enabled = true
+
+    # Speech to text with NVIDIA Parakeet on device, through raymarch-transcribe (a separate project;
+    # make install there). transcribe:toggle starts recording the microphone; run it again to stop,
+    # transcribe, copy and paste. transcribe:history lists past transcriptions; Enter pastes one.
+    # Give them hotkeys under [hotkeys.commands], e.g. "transcribe:toggle" = "alt+t".
+    [extensions.transcribe]
+    enabled = false
+    cli = ""             # raymarch-transcribe; empty = ~/.local/bin, /opt/homebrew/bin or /usr/local/bin
+    paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
+    sounds = true        # a sound when recording starts, stops and fails
+    placeholder = "search transcriptions"
 
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.

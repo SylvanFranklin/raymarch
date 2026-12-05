@@ -774,7 +774,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// The color space rows are drawn in: the window's, so what they draw reaches the screen unconverted.
     var pixelSpace: CGColorSpace { colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
 
-    /// An SF Symbol if the text names one, otherwise the text itself drawn centered. Either is drawn once
+    /// Raymarch's own logo (`[icon]`) for "raymarch", an SF Symbol if the text names one, otherwise the
+    /// text itself drawn centered. Either is drawn once
     /// into pixels at the icon's size, so a row showing it copies them instead of filling the symbol's
     /// outline again.
     private func symbolImage(_ symbol: String) -> CGImage? {
@@ -782,7 +783,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let size = Self.iconPoints(config)
         let color = NSColor(config.appearance.accent)
         let source: NSImage
-        if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
+        if symbol == "raymarch" {
+            source = NSImage(cgImage: AppIcon.image(config.icon, pixels: 256), size: NSSize(width: size, height: size))
+        } else if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
             source = sf

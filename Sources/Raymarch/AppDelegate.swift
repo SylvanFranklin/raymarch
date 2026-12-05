@@ -291,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
         KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
-        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost),
+        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
