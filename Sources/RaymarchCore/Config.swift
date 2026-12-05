@@ -49,6 +49,8 @@ public struct Config {
         public var accent: RGBA
         /// Title and spinner of an agent that is working, as Herdr shows one.
         public var working: RGBA
+        /// Title and spinner of an agent raymarch:self_modify started, and its row once it finished.
+        public var selfModify: RGBA
         public var selection: RGBA
         public var border: RGBA
         public var borderWidth: Double
@@ -170,6 +172,7 @@ public struct Config {
     dimmed = "#859289"
     accent = "#a7c080"   # UI accents, currently the command symbols
     working = "#dbbc7f"  # title and spinner of a coding agent that is working (rex, herdr)
+    self_modify = "#d699b6" # the same for an agent raymarch:self_modify started, and its row once it finished
     selection = "#4d4c43"
     border = "#343f44"
     border_width = 1
@@ -273,6 +276,7 @@ public struct Config {
     self_modify_model = "claude-opus-5-5"
     self_modify_effort = "medium"        # low, medium, high, xhigh or max; empty = the agent's default
     self_modify_permission_mode = "auto" # acceptEdits, auto, bypassPermissions, …; empty = ask
+    self_modify_notify = true            # a notification when the agent finishes (needs the rex extension); it then leads the root search until you open it
     self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's raymarch:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, then make install, which rebuilds Raymarch and restarts it. Commit in every git repository you change."
 
     # Clipboard history: copied text is remembered; clipboard:history browses it.
@@ -452,6 +456,7 @@ public struct Config {
             dimmed: try color("dimmed"),
             accent: try color("accent"),
             working: try color("working"),
+            selfModify: try color("self_modify"),
             selection: try color("selection"),
             border: try color("border"),
             borderWidth: try num("border_width"),

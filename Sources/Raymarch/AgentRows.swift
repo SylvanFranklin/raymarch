@@ -13,11 +13,14 @@ enum AgentRows {
         didSet { UserDefaults.standard.set(hidden, forKey: "agentsHidden") }
     }
 
-    static func item(title: String, harness: String, status: String, openInApp: (title: String, run: () -> Void),
-                     action: @escaping () -> Void) -> PanelItem {
-        var item = PanelItem(title: title, iconPath: nil, symbol: symbol(status), image: HarnessLogo.image(for: harness),
-                             kind: ItemKind(label: status), keepsOpen: true, action: action)
-        item.working = isWorking(status)
+    /// A self_modify agent shows in the self_modify color; a finished one says so and asks you to look.
+    static func item(title: String, harness: String, status: String, selfModify: Bool = false, finished: String? = nil,
+                     openInApp: (title: String, run: () -> Void), action: @escaping () -> Void) -> PanelItem {
+        var item = PanelItem(title: finished.map { "Finished: \($0) · look at it?" } ?? title, iconPath: nil,
+                             symbol: finished == nil ? symbol(status) : "bell.badge", image: HarnessLogo.image(for: harness),
+                             kind: ItemKind(label: finished == nil ? status : "finished"), keepsOpen: true, action: action)
+        item.working = finished == nil && isWorking(status)
+        item.selfModify = selfModify
         item.openInApp = openInApp
         return item
     }
@@ -44,6 +47,10 @@ struct AgentLabel {
     let status: String
     /// Where it runs, for the message prompt: "message claude in <place>".
     let place: String
+    /// Started by raymarch:self_modify.
+    var selfModify = false
+    /// A self_modify agent's change, once it finished and until you open it.
+    var finished: String? = nil
 }
 
 /// The agents running in one app (Rex, Herdr) as the launcher shows them: rows of the root search or a
@@ -69,6 +76,8 @@ final class AgentList<Agent: Sendable> {
         let show: (Agent) -> Void
         /// The work of reading the agent's terminal as text, run off the main thread; nil when it can't be read.
         let read: (Agent) -> (@Sendable () async -> String?)?
+        /// You opened the agent: a finished one stops leading the root search.
+        var opened: (Agent) -> Void = { _ in }
     }
 
     /// Seconds between fetches while the launcher shows the agents.
@@ -159,13 +168,14 @@ final class AgentList<Agent: Sendable> {
     }
 
     /// Agents in the root search, kept current while the launcher is open: the ones matching what is
-    /// typed, and before anything is typed, only the working ones.
+    /// typed, and before anything is typed, finished self_modify agents first, then the working ones.
     func lead(for query: String) -> [PanelItem] {
         guard inRoot, !AgentRows.hidden else { return [] }
         if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty
-            ? found.labels.indices.filter { AgentRows.isWorking(found.labels[$0].status) }
+            ? found.labels.indices.filter { found.labels[$0].finished != nil }
+                + found.labels.indices.filter { found.labels[$0].finished == nil && AgentRows.isWorking(found.labels[$0].status) }
             : found.index.rank(query)
         return shown.map { item(found, $0) }
     }
@@ -192,8 +202,9 @@ final class AgentList<Agent: Sendable> {
 
     private func item(_ found: Loaded, _ i: Int) -> PanelItem {
         let agent = found.agents[i], label = found.labels[i]
-        return AgentRows.item(title: label.title, harness: label.app, status: label.status, openInApp: openInApp(agent)) {
-            [unowned self] in
+        return AgentRows.item(title: label.title, harness: label.app, status: label.status, selfModify: label.selfModify,
+                              finished: label.finished, openInApp: openInApp(agent)) { [unowned self] in
+            source.opened(agent)
             polling = false
             host.present(messageMode(agent, label), "")
             watchOutput(agent)

@@ -19,7 +19,12 @@ final class RexExtension: LauncherExtension {
         // What the agent is doing, from the title it gave its terminal, and where.
         label: { a in
             let place = a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.terminal.sessionLabel
-            return AgentLabel(title: "\(a.title ?? a.app) · \(place)", app: a.app, status: a.state, place: a.terminal.sessionLabel)
+            var l = AgentLabel(title: "\(a.title ?? a.app) · \(place)", app: a.app, status: a.state, place: a.terminal.sessionLabel)
+            if let run = SelfModifyWatch.shared.runs.run(a.terminal.sessionID) {
+                l.selfModify = true
+                if run.finished { l.finished = run.task }
+            }
+            return l
         },
         fetch: { [unowned self] in
             guard let cli else { return nil }
@@ -32,7 +37,8 @@ final class RexExtension: LauncherExtension {
             guard let cli else { return nil }
             let colors = colors
             return { await Self.output(cli, a.terminal, colors: colors) }
-        }))
+        },
+        opened: { SelfModifyWatch.shared.opened($0.terminal.sessionID) }))
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -42,10 +48,19 @@ final class RexExtension: LauncherExtension {
         list.interval = max(0.5, try s.double("refresh"))
         list.inRoot = try s.bool("in_root")
         colors = try s.bool("colors")
+        SelfModifyWatch.shared.show = { [unowned self] in host.root("") }
+        SelfModifyWatch.shared.fetch = { [unowned self] sessions in
+            guard let cli else { return nil }
+            let known = known
+            return { await Self.agents(cli, known: known, only: sessions) }
+        }
     }
 
     func panelDidClose() { list.stop() }
-    func disable() { list.stop() }
+    func disable() {
+        list.stop()
+        SelfModifyWatch.shared.fetch = nil
+    }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
 
@@ -82,10 +97,11 @@ final class RexExtension: LauncherExtension {
     // MARK: Talking to Rex
 
     /// Every session's terminals, then each terminal's status and processes, all at once.
-    nonisolated private static func agents(_ cli: String, known: Set<String>) async -> [RexAgents.Agent]? {
+    /// `only` limits it to those sessions.
+    nonisolated private static func agents(_ cli: String, known: Set<String>, only: Set<String>? = nil) async -> [RexAgents.Agent]? {
         let list = await rex(cli, ["api", "call", "session.list"])
         guard list.ok else { return nil }
-        let sessions = RexAgents.sessions(list: list.data)
+        let sessions = RexAgents.sessions(list: list.data).filter { only?.contains($0) ?? true }
         let terminals = await withTaskGroup(of: [RexAgents.Terminal].self) { group in
             for s in sessions { group.addTask { RexAgents.terminals(view: await rex(cli, ["api", "call", "-s", s, "session.view"]).data) } }
             return await group.reduce(into: []) { $0 += $1 }

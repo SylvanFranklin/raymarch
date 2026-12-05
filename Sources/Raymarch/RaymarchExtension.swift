@@ -8,7 +8,8 @@ import RaymarchCore
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
 /// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
-/// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running.
+/// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
+/// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
@@ -50,6 +51,7 @@ final class RaymarchExtension: LauncherExtension {
                                 effort: try s.string("self_modify_effort"),
                                 permissionMode: try s.string("self_modify_permission_mode"),
                                 context: try s.string("self_modify_context"))
+        SelfModifyWatch.shared.notify = try s.bool("self_modify_notify")
     }
 
     var commands: [Command] {
@@ -115,7 +117,14 @@ final class RaymarchExtension: LauncherExtension {
         Task { [weak self] in
             let r = await Subprocess.run(rex, ["new", "self-modify", "--cwd", dir, "--interactive", "--"] + agent, errors: true)
             guard let self else { return }
-            if r.ok { host.root("") }
+            if r.ok {
+                // Rex prints the new session's ID, which the watch follows.
+                let out = String(decoding: r.data, as: UTF8.self).split(whereSeparator: \.isNewline)
+                if let id = out.last?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
+                    SelfModifyWatch.shared.add(session: id, task: task)
+                }
+                host.root("")
+            }
             else { failSelfModify("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
     }

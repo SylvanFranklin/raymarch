@@ -71,9 +71,11 @@ struct RowContent: Equatable {
     var busy = false
     /// Title in the working color after a turning ring.
     var working = false
+    /// Title, and ring while working, in the self_modify color.
+    var selfModify = false
 
     static func == (a: RowContent, b: RowContent) -> Bool {
-        a.image === b.image && a.working == b.working && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+        a.image === b.image && a.working == b.working && a.selfModify == b.selfModify && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
             && a.title == b.title && a.kind == b.kind && a.keys == b.keys
     }
 }
@@ -82,8 +84,8 @@ struct RowContent: Equatable {
 final class RowStyle {
     let rowHeight: CGFloat, pad: CGFloat, iconSize: CGFloat
     let lines = LineCache()
-    let title: Int, kind: Int, kindAccent: Int, working: Int
-    let workingColor: CGColor
+    let title: Int, kind: Int, kindAccent: Int, working: Int, selfModify: Int
+    let workingColor: CGColor, selfModifyColor: CGColor
     /// Side of the working ring, the size Herdr draws it beside its text.
     let ringSize: CGFloat
     /// Where each text's baseline sits below the top of the row.
@@ -102,6 +104,8 @@ final class RowStyle {
         kindAccent = lines.addStyle(font: kindFont, color: NSColor(a.accent))
         working = lines.addStyle(font: font, color: NSColor(a.working))
         workingColor = NSColor(a.working).cgColor
+        selfModify = lines.addStyle(font: font, color: NSColor(a.selfModify))
+        selfModifyColor = NSColor(a.selfModify).cgColor
         ringSize = (a.fontSize * 0.75).rounded()
         titleBaseline = Self.baseline(font, lineHeight: titleHeight, in: a.rowHeight)
         kindBaseline = Self.baseline(kindFont, lineHeight: LauncherPanel.lineHeight(kindFont), in: a.rowHeight)
@@ -130,6 +134,8 @@ final class RowView: NSView {
     private var spinner: NSProgressIndicator?
     /// The working ring, turning while `content.working`.
     private var ring: CALayer?
+    /// Whether `ring` is in the self_modify color.
+    private var ringSelfModify = false
     /// How many rows have been drawn since launch, for --bench.
     nonisolated(unsafe) static var draws = 0
 
@@ -231,7 +237,7 @@ final class RowView: NSView {
             }
         }
         // A label keeps 2pt clear on each side of its text.
-        let title = style.lines.line(c.title, style: c.working ? style.working : style.title, fitting: max(0, titleRight - l.titleX - 4))
+        let title = style.lines.line(c.title, style: c.selfModify ? style.selfModify : c.working ? style.working : style.title, fitting: max(0, titleRight - l.titleX - 4))
         l.title = title.line
         // Patches start and end on whole pixels, so the same pixels come out wherever a patch is put.
         l.rightX = max(0, (l.rightX * scale).rounded(.down) / scale - 1)
@@ -265,11 +271,11 @@ final class RowView: NSView {
 
     /// Herdr's working spinner: a faint ring with a bright quarter of it, turning once every 900 ms.
     private func placeRing(_ l: Layout) {
-        guard content.working, let layer else {
+        if ring != nil && (!content.working || ringSelfModify != content.selfModify) {
             ring?.removeFromSuperlayer()
             ring = nil
-            return
         }
+        guard content.working, let layer else { return }
         let s = style.ringSize
         let frame = CGRect(x: l.ringX, y: ((style.rowHeight - s) / 2).rounded(), width: s, height: s)
         if let ring {
@@ -279,6 +285,8 @@ final class RowView: NSView {
         let made = CALayer()
         made.actions = ["position": NSNull(), "bounds": NSNull()]
         made.frame = frame
+        ringSelfModify = content.selfModify
+        let color = content.selfModify ? style.selfModifyColor : style.workingColor
         // The artwork is Herdr's 24-point spinner.svg, scaled to the ring's size.
         let k = s / 24, center = CGPoint(x: s / 2, y: s / 2), radius = 9.4 * k
         func stroke(_ path: CGPath, alpha: CGFloat) -> CAShapeLayer {
@@ -286,7 +294,7 @@ final class RowView: NSView {
             shape.frame = CGRect(x: 0, y: 0, width: s, height: s)
             shape.path = path
             shape.fillColor = nil
-            shape.strokeColor = style.workingColor.copy(alpha: style.workingColor.alpha * alpha)
+            shape.strokeColor = color.copy(alpha: color.alpha * alpha)
             shape.lineWidth = 3.2 * k
             shape.lineCap = .round
             shape.contentsScale = window?.backingScaleFactor ?? 2
