@@ -18,6 +18,15 @@ import Testing
         #expect(c.commandSymbols["keepassxc:search"] == "key")
     }
 
+    @Test func hashStartsAQuestion() throws {
+        #expect(Ask.request(fromQuery: "capital of france") == nil)
+        #expect(Ask.request(fromQuery: "#") == Ask.Request(deep: false, question: ""))
+        #expect(Ask.request(fromQuery: "# capital of france ") == Ask.Request(deep: false, question: "capital of france"))
+        #expect(Ask.request(fromQuery: "##why is the sky blue") == Ask.Request(deep: true, question: "why is the sky blue"))
+        #expect(Config.standard.extensions["ask"]?.enabled == false)
+        #expect(try Config.standard.extensions["ask"]?.strings("command") == [])
+    }
+
     @Test func userTablesMergeOverDefaults() throws {
         let c = try Config.parse("""
         [extensions.keepassxc]

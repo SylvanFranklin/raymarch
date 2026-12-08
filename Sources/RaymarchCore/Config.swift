@@ -354,6 +354,14 @@ public struct Config {
     [extensions.spotify]
     enabled = false
 
+    # Ask: type # and a question, e.g. "# capital of france". Enter closes the launcher and runs command
+    # with the question as its last argument; what it prints is copied when it finishes, and is the first
+    # row the next time the launcher opens. ## runs deep_command. A command that fails prints why.
+    [extensions.ask]
+    enabled = false
+    command = []         # e.g. ["/usr/bin/python3", "~/bin/answer.py"]
+    deep_command = []    # empty = the same as command
+
     # Taildrop through the tailscale CLI: taildrop:send sends the files selected in Finder (or copied
     # files, or ones picked in an open panel) to a device you choose; taildrop:receive moves waiting
     # files into download_dir; taildrop:clipboard sends the clipboard (copied files, or text or an image
