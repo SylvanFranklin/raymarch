@@ -2,7 +2,8 @@
 # Publishes a GitHub release of Raymarch.app and points the Homebrew tap's cask at it.
 #   scripts/release.sh
 # Needs a clean, pushed main and the gh CLI. The release is built with the default icon (not your
-# config's) and signed ad hoc, so no personal certificate ends up in a public download.
+# config's) and signed with the self-signed certificate of scripts/bundle.sh: no personal certificate
+# ends up in a public download, and macOS keeps the permissions across updates.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -12,7 +13,7 @@ git push -q origin HEAD
 
 OUT=.build/release-app
 EMPTY=$(mktemp -d)
-APP=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=- scripts/bundle.sh "$OUT" | tail -n 1)
+APP=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=self scripts/bundle.sh "$OUT" | tail -n 1)
 rm -rf "$EMPTY"
 VERSION=$(defaults read "$PWD/$APP/Contents/Info" CFBundleShortVersionString)
 ZIP="$OUT/Raymarch-$VERSION.zip"
