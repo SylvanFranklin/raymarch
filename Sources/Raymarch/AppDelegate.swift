@@ -385,7 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
             uses: { [unowned self] in usage.count($0) },
-            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
+            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) },
+            appearance: { [unowned self] in config.appearance })
     }()
     private var activeExtensions: [LauncherExtension] = []
 

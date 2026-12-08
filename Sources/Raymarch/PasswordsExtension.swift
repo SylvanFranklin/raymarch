@@ -56,7 +56,12 @@ final class PasswordsExtension: LauncherExtension {
                 return combo
             }
         }
-        browserKeys.set(keys)
+        var theme: [String: String] = [:]
+        if try s.bool("browser_theme") {
+            let a = host.appearance()
+            theme = a.browserTheme(family: a.font.isEmpty ? "" : NSFont(name: a.font, size: a.fontSize)?.familyName ?? "")
+        }
+        browserSettings.set(BrowserSettings(keys: keys, theme: theme))
         if browser { startBridge() } else { stopBridge() }
         // With the key in the keychain the vault opens with no question, so it syncs from the start.
         _ = unlockSaved()
@@ -432,21 +437,21 @@ final class PasswordsExtension: LauncherExtension {
 
     /// The open vault, for the browser extension's requests; they come on other threads.
     private let shared = VaultBox()
-    /// The extension's keys from the config, read from those threads too.
-    private let browserKeys = KeysBox()
+    /// The extension's keys and look from the config, read from those threads too.
+    private let browserSettings = SettingsBox()
     private var bridge: BrowserServer?
 
     /// Answers the browser extension. A locked vault answers too: it says that it is locked.
     private func startBridge() {
         guard bridge == nil else { return }
-        let shared = shared, browserKeys = browserKeys
+        let shared = shared, browserSettings = browserSettings
         // A login that the extension saved shows in the search at once and goes to the other devices.
         let b = BrowserServer(vault: { shared.get() }, changed: { [weak self] in
             Task { @MainActor in
                 self?.reload()
                 self?.sync()
             }
-        }, keys: { browserKeys.get() })
+        }, settings: { browserSettings.get() })
         do {
             try b.start()
             bridge = b
@@ -668,12 +673,12 @@ private final class VaultBox: @unchecked Sendable {
     func get() -> Vault? { lock.withLock { vault } }
 }
 
-/// The browser extension's keys, read from its threads.
-private final class KeysBox: @unchecked Sendable {
+/// The browser extension's keys and look, read from its threads.
+private final class SettingsBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var keys = BrowserBridge.defaultKeys
-    func set(_ new: [String: [String]]) { lock.withLock { keys = new } }
-    func get() -> [String: [String]] { lock.withLock { keys } }
+    private var settings = BrowserSettings()
+    func set(_ new: BrowserSettings) { lock.withLock { settings = new } }
+    func get() -> BrowserSettings { lock.withLock { settings } }
 }
 
 /// The tailnet addresses that may sync, read from the listener's thread.

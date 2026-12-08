@@ -578,6 +578,9 @@ public struct Config {
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
     browser = true       # answer the browser extension
+    # true = the extension's list of logins, save bar and popup have the colors, font, border and corners
+    # under [appearance]; false = the browser's own light or dark look. A change shows after a page loads again.
+    browser_theme = true
     # Keys of the browser extension on a page and in its popup, written as in [keybinds]; [] = no key.
     # A changed key works in a page after the page loads again. In the list of logins under a field:
     browser_next = ["down", "ctrl+n"]      # choose the next login

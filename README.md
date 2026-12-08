@@ -74,6 +74,8 @@ folder that Finder shows.
   and linked to the site, so the field offers it there from then on.
 - When you sign in with a login that the vault does not have, a bar on the page asks to save it. With a
   new password for a login that it has, the bar asks to update it.
+- The list, the save bar and the popup have the colors, font, border and corners under `[appearance]`.
+  `browser_theme = false` under `[extensions.passwords]` gives them the browser's own look.
 - Keys: in the list under a field, ↓ or ⌃N and ↑ or ⌃P choose a login, ↩ fills it, ⎋ closes the list and
   ⌥↓ shows it again. On the save bar, ⌥↩ saves and ⌥⎋ says no. Change them with `browser_*` under
   `[extensions.passwords]`. Set ⌘⇧L and the key of the popup at `chrome://extensions/shortcuts`.
