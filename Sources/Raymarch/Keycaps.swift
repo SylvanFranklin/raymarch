@@ -34,18 +34,18 @@ final class Keycaps {
                       kCTForegroundColorAttributeName as String: textColor.cgColor] as CFDictionary
     }
 
-    /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a filled diamond, and shift uses
+    /// Keys drawn as an SF Symbol instead of text: Hyper (⌃⌥⇧⌘) is a small outlined diamond, and shift uses
     /// the SF shift arrow, since the font's ⇧ glyph is hard to read; it is scaled down to sit beside letters.
     private func symbol(for key: String) -> NSImage? {
-        let name: String, scale: CGFloat, weight: NSFont.Weight
+        let name: String, scale: CGFloat, weight: NSFont.Weight, color: NSColor
         switch key.lowercased() {
-        case "hyper": (name, scale, weight) = ("diamond.fill", 0.85, .regular)
-        case "⇧": (name, scale, weight) = ("shift", 0.7, .medium)
+        case "hyper": (name, scale, weight, color) = ("diamond", 0.72, .semibold, textColor)
+        case "⇧": (name, scale, weight, color) = ("shift", 0.7, .medium, textColor)
         default: return nil
         }
         return NSImage(systemSymbolName: name, accessibilityDescription: key)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: font.pointSize * scale, weight: weight)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [textColor])))
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color])))
     }
 
     /// The bounds of the image's visible pixels, in its own points (y up); the whole image if it has none.

@@ -8,9 +8,21 @@ DEST_DIR=${INSTALL_DIR:-$HOME/Applications}
 DEST="$DEST_DIR/Raymarch.app"
 STAGE=.build/stage
 
-APP="$STAGE/Raymarch.app"
-scripts/bundle.sh "$STAGE"
+# Stop here when the build fails: the installed copy stays in place and stays running.
+BUILT=$(scripts/bundle.sh "$STAGE") || { echo "$BUILT" >&2; echo "install: the build failed; the installed copy is unchanged" >&2; exit 1; }
+APP=$(echo "$BUILT" | tail -n 1)
 mkdir -p "$DEST_DIR"
+
+# Wait while the running copy is recording or transcribing (it leaves its PID in BUSY), so a
+# restart never cuts that off; give up after BUSY_WAIT seconds (default 30 minutes).
+BUSY="$HOME/Library/Caches/dev.raymarch.Raymarch/busy"
+waited=0
+while [ -f "$BUSY" ] && kill -0 "$(cat "$BUSY" 2>/dev/null || echo 0)" 2>/dev/null; do
+  [ "$waited" -eq 0 ] && echo "install: Raymarch is recording; waiting for it to finish"
+  [ "$waited" -ge "${BUSY_WAIT:-1800}" ] && { echo "install: still recording after ${waited}s; restarting anyway"; break; }
+  sleep 1
+  waited=$((waited + 1))
+done
 
 # Quit the running copy (only the installed bundle, not one started with make run) and wait for it to exit.
 if pgrep -f "$DEST/Contents/MacOS/raymarch" >/dev/null; then

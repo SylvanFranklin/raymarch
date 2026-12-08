@@ -39,3 +39,49 @@ make watch   # reinstall automatically whenever the sources change
 ```
 
 The config is `$XDG_CONFIG_HOME/raymarch/config.toml` 
+
+## Passwords
+
+Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager
+in Swift. Clone with `git clone --recurse-submodules`, or run `git submodule update --init`.
+
+`[extensions.vault]` turns it on. Entries are sealed on disk with a key that the master password opens;
+the key stays in the macOS keychain. Your devices in one tailnet that run Raymarch keep the same entries:
+they sync directly, with no server and no account.
+
+| Command | Does |
+| --- | --- |
+| `vault:search` | lists the entries; Enter pastes the password |
+| `vault:username` | the same list; Enter pastes the user name |
+| `vault:add` | makes an entry with a random password |
+| `vault:import_keepassxc` | copies in a KeePassXC database |
+| `vault:import_proton_pass` | copies in a Proton Pass export (Settings › Export, no passphrase) |
+| `vault:sync` | syncs now and lists each device |
+| `vault:lock` | forgets the key on this device |
+
+The first use makes a vault, or joins the one another device of yours has: it asks for that vault's
+master password.
+
+## Semantic search
+
+`[extensions.semantic]` finds apps and commands by what they are: "video editor" finds iMovie, "turn off
+computer" finds `macos:shut_down`. It needs an OpenAI-compatible embeddings server on this Mac, e.g.
+[oMLX](https://github.com/jundot/omlx) with EmbeddingGemma 2 (`url`, `model`). Each app (name, category,
+document kinds) and command (name) is embedded once. The matches show after the ones found by name.
+Files are not searched.
+
+## Transcription
+
+Plugin: [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe), a separate project
+that records the microphone and transcribes it on device with Phonon-2 and NVIDIA Parakeet.
+
+```sh
+brew install sylvanfranklin/raymarch/raymarch-transcribe
+```
+
+`[extensions.transcribe]` runs it. `transcribe:toggle` starts and stops recording, then pastes the
+text; `transcribe:history` lists past transcriptions.
+
+The models (820 MB, and 100 MB more with a vocabulary) are fetched the first time. Until they are ready
+nothing records: a record command opens `transcribe:models`, which lists each model and its download
+progress. A row at the top of the search and the menu bar show the progress too.

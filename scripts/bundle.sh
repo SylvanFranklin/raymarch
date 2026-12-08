@@ -1,8 +1,12 @@
 #!/bin/sh
 # Builds Raymarch.app from the release binary.
 #   scripts/bundle.sh [OUT_DIR]     (default: .build)
-# Signs with $SIGN_IDENTITY, else the first code-signing identity in the keychain, else ad hoc.
-# A real identity keeps macOS permissions (Accessibility) across updates; ad hoc builds lose them on each install.
+# Signs with $SIGN_IDENTITY ("-" is ad hoc, "self" is the self-signed certificate), else the first
+# code-signing identity in the keychain, else the self-signed certificate.
+# macOS ties permissions (Microphone, Accessibility) to the signature. An ad hoc signature changes with
+# each build, so each install loses them. A certificate keeps them across updates.
+# The self-signed certificate is made on first use, in its own keychain ($SIGN_KEYCHAIN). It holds no
+# personal data. If that keychain is lost, the next build makes a new one and macOS asks one more time.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -10,6 +14,9 @@ OUT=${1:-.build}
 APP="$OUT/Raymarch.app"
 BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
 
+# The password manager is a submodule; fetch it if this checkout has none.
+# Without access to the submodule the app is built without the vault extension (see Package.swift).
+[ -f Vault/Package.swift ] || git submodule update --init || echo "bundle: no Vault submodule; building without the vault extension" >&2
 swift build -c release --product raymarch
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
@@ -41,18 +48,56 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>RaymarchCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Raymarch records while you hold the dictation key and turns what you say into text on this Mac.</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Raymarch records the microphone for the transcribe commands.</string>
 </dict>
 </plist>
 EOF
 
+SELF_NAME="Raymarch Self-Signed"
+KEYCHAIN=${SIGN_KEYCHAIN:-$HOME/Library/Keychains/raymarch-signing.keychain-db}
+KEYCHAIN_PASS=raymarch   # not a secret: the keychain holds only this certificate
+
+# Makes the self-signed certificate if it is not there, and unlocks its keychain.
+self_signed() {
+  if ! security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "$SELF_NAME"; then
+    T=$(mktemp -d)
+    cat > "$T/cnf" <<EOF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = $SELF_NAME
+[ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+EOF
+    # The system openssl (LibreSSL): its PKCS12 is one that security can read.
+    /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -config "$T/cnf" -keyout "$T/key" -out "$T/crt" 2>/dev/null
+    /usr/bin/openssl pkcs12 -export -inkey "$T/key" -in "$T/crt" -name "$SELF_NAME" -out "$T/id.p12" -passout "pass:$KEYCHAIN_PASS"
+    rm -f "$KEYCHAIN"
+    security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+    security set-keychain-settings "$KEYCHAIN"   # no lock after a time
+    security import "$T/id.p12" -f pkcs12 -k "$KEYCHAIN" -P "$KEYCHAIN_PASS" -T /usr/bin/codesign >/dev/null
+    # Lets codesign use the key with no dialog.
+    security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+    rm -rf "$T"
+    echo "bundle: made the certificate \"$SELF_NAME\" in $KEYCHAIN; macOS asks for each permission one more time" >&2
+  fi
+  security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+}
+
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk 'NR==1 && $2 ~ /^[0-9A-F]+$/ {print $2}')}
-if [ -n "$IDENTITY" ]; then
-  codesign --force --sign "$IDENTITY" "$APP"
-else
-  echo "bundle: no signing identity found, signing ad hoc (permissions reset on every install)" >&2
-  codesign --force --sign - "$APP"
-fi
+case "${IDENTITY:-self}" in
+  self) self_signed; codesign --force --sign "$SELF_NAME" --keychain "$KEYCHAIN" "$APP" ;;
+  -)    echo "bundle: signing ad hoc (permissions reset on every install)" >&2
+        codesign --force --sign - "$APP" ;;
+  *)    codesign --force --sign "$IDENTITY" "$APP" ;;
+esac
 echo "$APP"

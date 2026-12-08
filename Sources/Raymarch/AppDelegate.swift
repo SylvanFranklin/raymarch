@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let ioQueue = DispatchQueue(label: "raymarch.io", qos: .utility)
     private var configURL: URL?
     private var configModified: Date?
+    /// Watches the config's directory while live_reload is on.
+    private var configWatcher: DirectoryWatcher?
     private var hotKey: HotKey?
     private var panel: LauncherPanel!
     private var apps: [AppEntry] = [] {
@@ -37,11 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let colorPicker = ColorPicker()
     private var colorHotKey: HotKey?
     private var usage = UsageStats()
+    private var links = (try? SavedLinks.load(from: SavedLinks.storeURL)) ?? SavedLinks()
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
     private var itemHotKeys: [HotKey] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = RunningApps.shared // start tracking running apps before the first open
+        BusyMarker.set(false) // left by a copy that didn't exit cleanly
         reloadConfig()
         do { usage = try UsageStats.load(from: UsageStats.storeURL) }
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
@@ -49,6 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = LauncherPanel(config: config)
         panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
         panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
+        panel.onLauncherHotkey = { [unowned self] combo in
+            guard let id = config.launcherHotkeys.first(where: { $0.value == combo })?.key,
+                  let command = commands.first(where: { $0.id == id }) else { return false }
+            recordLaunch("command:" + id)
+            if !runWithTyped(command) {
+                if !command.keepsOpen { panel.dismiss() }
+                command.run()
+            }
+            return true
+        }
         panel.onToggleAgents = { [unowned self] in
             AgentRows.hidden.toggle()
             if panel.mode.name == AgentRows.rootMode { panel.updateResults() }
@@ -60,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if recording { unregisterHotKeys() } else { registerHotKey() }
         }
         reminders.onHit = { [weak self] in
-            guard let self, !panel.isRecordingHotkey else { return }
+            guard let self, !panel.isRecordingHotkey, config.closeOnFocusLoss else { return }
             panel.dismiss(restoreFocus: false) // the shortcut's owner is moving focus
         }
         panel.onVisibilityChange = { [weak self] visible in
@@ -77,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { LoginItem.sync(enabled: launchAtLogin) }
         colorPicker.apply(config.colorPicker)
         registerHotKey()
+        watchConfig()
         rescan()
         if CommandLine.arguments.contains("--show") { panel.present(startMode) }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
@@ -213,11 +228,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// search.keep_query: the text the root search opens with.
+    private var rootQuery: String { config.search.keepQuery ? panel.keptQuery : "" }
+
     /// Draws the apps list into the hidden panel, so the main hotkey has nothing left to do but show it.
     private func prewarm() {
         guard !panel.isVisible, !apps.isEmpty else { return }
-        panel.prewarm(appsMode)
+        warming = true
+        defer { warming = false }
+        panel.prewarm(appsMode, query: rootQuery)
     }
+    /// True during `prewarm`: the search it runs is for a hidden panel.
+    private var warming = false
 
     /// Renders the open launcher to a PNG and quits; for checking the look without screen recording.
     private func snapshot(to path: String) {
@@ -235,7 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     CATransaction.flush()
                 }
             }
-            try? await Task.sleep(for: .milliseconds(300))
+            // --wait N gives rows that load later (semantic search) N more milliseconds.
+            let wait = args.firstIndex(of: "--wait").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
+            try? await Task.sleep(for: .milliseconds(300 + max(0, wait)))
             if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
                 // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
                 panel.displayIfNeeded()
@@ -275,9 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },
-            Command(id: "sleep", title: "Sleep") { Power.sleep() },
-            Command(id: "restart", title: "Restart") { Power.restart() },
-            Command(id: "shut_down", title: "Shut Down") { Power.shutDown() },
+            Command(id: "macos:sleep", title: "macos:sleep") { Power.sleep() },
+            Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
+            Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
         ]
         return list + activeExtensions.flatMap { $0.qualifiedCommands }
     }
@@ -287,19 +311,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
         RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
-        clipboard, CalculatorExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
+        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
-        KeePassXCExtension(host: extensionHost), SpotifyExtension(), FilesExtension(host: extensionHost),
+        KeePassXCExtension(host: extensionHost), SpotifyExtension(),
+        pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
-        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost),
-        SystemSettingsExtension(host: extensionHost), AskExtension(host: extensionHost),
+        AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
+        SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
+        SemanticExtension(host: extensionHost), AskExtension(host: extensionHost),
         DictationExtension(host: extensionHost),
-    ]
+    ] + vaultExtensions
+    /// The vault extension, where the Vault submodule was there to build with.
+    private var vaultExtensions: [LauncherExtension] {
+        #if canImport(VaultKit)
+        [VaultExtension(host: extensionHost)]
+        #else
+        []
+        #endif
+    }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
+    /// Kept by name: the files extension opens PDFs through it.
+    private lazy var pdf = PDFExtension(host: extensionHost)
     private lazy var extensionHost: ExtensionHost = {
         ExtensionHost(
             present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
+            show: { [unowned self] mode, query in panel.present(mode, query: query) },
             root: { [unowned self] query in
                 if reloadConfig() { applyConfig() }
                 panel.present(appsMode, query: query, selectQuery: query.isEmpty)
@@ -310,7 +347,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pasteAtOnce: { [unowned self] in pasteIntoFrontApp(after: 0) },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
-            markColor: { [unowned self] in NSColor(config.appearance.marker ?? config.appearance.accent) })
+            markColor: { [unowned self] in NSColor(config.appearance.marker ?? config.appearance.accent) },
+            warming: { [unowned self] in warming },
+            catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
+            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
     }()
     private var activeExtensions: [LauncherExtension] = []
 
@@ -335,8 +375,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyConfig() {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
+        AgentRows.typedLast = config.search.agentsLast
         colorPicker.apply(config.colorPicker)
         registerHotKey()
+        watchConfig()
+    }
+
+    /// live_reload: applies the config as soon as it is saved, redrawing the launcher if it is open.
+    /// Watches the directory, since editors often replace the file instead of writing into it.
+    private func watchConfig() {
+        guard config.liveReload, let dir = configURL?.resolvingSymlinksInPath().deletingLastPathComponent().path else {
+            configWatcher = nil
+            return
+        }
+        guard configWatcher?.paths != [dir] else { return }
+        configWatcher = DirectoryWatcher(paths: [dir], latency: 0.1) { [weak self] in
+            guard let self, reloadConfig() else { return }
+            applyConfig()
+            if panel.isVisible { panel.reloadResults() }
+        }
     }
 
     /// Something the apps mode lists: an app or a built-in command.
@@ -351,6 +408,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hits: [Hit]
         /// Usage keys, "app:<path>" or "command:<id>".
         let keys: [String]
+        /// The name shown for each hit, which the index searches.
+        let names: [String]
         let index: SearchIndex
         /// Usage bonus per hit, and the order of the list with nothing typed. Usage decays over days,
         /// so these are worked out again only after a launch or once they are a minute old.
@@ -369,9 +428,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func catalog(at now: Date) -> Catalog {
         var c = catalogStore ?? {
             let hits = commands.map(Hit.command) + apps.map(Hit.app)
+            let names = hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }
             return Catalog(hits: hits,
                            keys: hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } },
-                           index: SearchIndex(names: hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }))
+                           names: names, index: SearchIndex(names: names))
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
             let ranked = config.search.rankByUsage
@@ -394,9 +454,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let catalog = catalog(at: Date())
             let blank = Self.isBlank(q)
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
+            rootFound = found
+            rootExtra = []
             var lead = activeExtensions.flatMap { $0.lead(for: q) }
-            if lead.isEmpty, let url = WebAddress.url(from: q) { lead = [urlItem(url)] }
-            let trail = blank ? [] : activeExtensions.flatMap { $0.trail(for: q) }
+            let useAliases = config.search.linkAliases
+            // "alias address" gives the address an alias when it is saved.
+            let aliased = lead.isEmpty && useAliases ? SavedLinks.aliased(from: q) : nil
+            let typed = lead.isEmpty ? aliased?.url ?? WebAddress.url(from: q) : nil
+            var first = typed?.absoluteString
+            if let typed { lead = [urlItem(typed, alias: aliased?.alias)] }
+            // The link with exactly the typed alias is first, so Enter opens it.
+            else if lead.isEmpty, useAliases, let link = links.link(aliased: q), let url = URL(string: link) {
+                lead = [urlItem(url, saved: true)]
+                first = link
+            }
+            // Saved links matching the text come after the apps and commands; the typed address is already first.
+            let saved = blank ? [] : links.matching(q, aliases: useAliases).filter { $0 != first }.compactMap { link in
+                URL(string: link).map { urlItem($0, saved: true) }
+            }
+            let trail = blank ? [] : saved + activeExtensions.flatMap { $0.trail(for: q) } + activeExtensions.flatMap { $0.last(for: q) }
+                + fallbackRows(catalog, typed: q, except: found)
             return PanelResults(count: lead.count + found.count + trail.count) { [unowned self] i in
                 if i < lead.count { return lead[i] }
                 if i >= lead.count + found.count { return trail[i - lead.count - found.count] }
@@ -409,6 +486,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// search.fallbacks: the rows of its commands, for the end of the list. A command already in `found`
+    /// (the text matches it) has its row there, so it gets none here.
+    private func fallbackRows(_ catalog: Catalog, typed: String, except found: [Int]) -> [PanelItem] {
+        var seen = Set<Int>()
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return config.search.fallbacks.compactMap { id in
+            guard let hit = catalog.keys.firstIndex(of: "command:" + id), seen.insert(hit).inserted,
+                  !found.contains(hit), !rootExtra.contains(hit) else { return nil }
+            return item(for: catalog.hits[hit], key: catalog.keys[hit], typed: text)
+        }
+    }
+
+    /// The hits of the root search under way, and the ones an extension added to it through
+    /// ExtensionHost.catalogRows; neither gets a second row.
+    private var rootFound: [Int] = []
+    private var rootExtra: Set<Int> = []
+
+    /// ExtensionHost.catalogRows.
+    private func catalogRows(_ keys: [String], limit: Int) -> [PanelItem] {
+        guard limit > 0, !keys.isEmpty else { return [] }
+        let catalog = catalog(at: Date())
+        var rows: [PanelItem] = []
+        for key in keys where rows.count < limit {
+            guard let hit = catalog.keys.firstIndex(of: key), !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
+            let row = catalog.rows.made[hit] ?? item(for: catalog.hits[hit], key: key)
+            catalog.rows.made[hit] = row
+            rows.append(row)
+        }
+        return rows
+    }
+
     /// Where the app that defines suggested shortcuts from `source` is installed, looked up once.
     private func badgePath(_ source: ShortcutSource) -> String? {
         guard let id = source.appBundleID else { return nil }
@@ -419,8 +527,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private var badgePaths: [String: String?] = [:]
 
-    /// The row for an app or a command; `key` is what a launch is counted under.
-    private func item(for hit: Hit, key: String) -> PanelItem {
+    /// The row for an app or a command; `key` is what a launch is counted under. With `typed` (a fallback
+    /// row), a command that takes text gets that text, and closes the launcher itself if it should.
+    private func item(for hit: Hit, key: String, typed: String? = nil) -> PanelItem {
         switch hit {
         case .app(let entry):
             return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
@@ -436,19 +545,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .command(let c):
             return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
-                             kind: .command, shortcut: hotkey(for: .command(c.id))?.symbols,
-                             hotkeyTarget: .command(c.id), keepsOpen: c.keepsOpen) { [unowned self] in
+                             kind: .command,
+                             shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
+                             hotkeyTarget: .command(c.id),
+                             keepsOpen: c.keepsOpen || (typed != nil && c.withText != nil)) { [unowned self] in
                 recordLaunch(key)
-                c.run()
+                if let typed, let withText = c.withText { withText(typed) } else { c.run() }
             }
         }
     }
 
-    /// A typed web address; choosing it opens the address in the default browser.
-    private func urlItem(_ url: URL) -> PanelItem {
-        PanelItem(title: url.absoluteString, iconPath: nil, symbol: config.commandSymbols["url"] ?? "globe",
-                  kind: .url, restoresFocus: false) {
+    /// A typed web address, or a saved link; choosing it opens the address in the default browser.
+    /// The save_link keybind saves a typed address and removes a saved one; with `alias` (typed before
+    /// the address) it saves the address with that alias, or gives a saved one the alias.
+    private func urlItem(_ url: URL, saved: Bool = false, alias: String? = nil) -> PanelItem {
+        let link = url.absoluteString
+        let shown = alias ?? (config.search.linkAliases ? links.aliases[link] : nil)
+        var item = PanelItem(title: shown.map { $0 + " — " + link } ?? link, iconPath: nil,
+                             symbol: saved ? config.commandSymbols["link"] ?? "link" : config.commandSymbols["url"] ?? "globe",
+                             kind: saved ? .link : .url, restoresFocus: false) {
             NSWorkspace.shared.open(url)
+        }
+        let known = links.contains(link)
+        let remove = known && alias == nil
+        item.saveLink = (remove ? "Remove Link" : known ? "Set Alias" : "Save Link", { [unowned self] in
+            if remove { links.remove(link) } else { links.add(link, alias: alias) }
+            do { try links.save(to: SavedLinks.storeURL) } catch {
+                NSLog("raymarch: could not save links: \(error)")
+                return "Could not save links"
+            }
+            return (remove ? "Removed " : "Saved ") + (alias.map { $0 + " — " } ?? "") + link
+        })
+        if known, config.search.linkAliases {
+            item.setAlias = { [unowned self] in panel.present(aliasMode(link)) }
+        }
+        return item
+    }
+
+    /// Takes an alias for a saved link: Enter on the typed text sets it, and the root search opens with
+    /// the alias typed, the link first. With nothing typed, Enter removes the alias the link has.
+    private func aliasMode(_ link: String) -> PanelMode {
+        PanelMode(name: "link-alias", placeholder: "alias for \(link)") { [unowned self] q in
+            let alias = q.trimmingCharacters(in: .whitespaces)
+            let current = links.aliases[link]
+            if !alias.isEmpty { return PanelResults([aliasRow("Set alias: \(alias)", "checkmark", link, alias)]) }
+            if let current { return PanelResults([aliasRow("Remove alias: \(current)", "xmark", link, nil)]) }
+            return PanelResults([PanelItem(title: "Type an alias for \(link)", iconPath: nil, symbol: "link", keepsOpen: true) {}])
+        } onClose: { [unowned self] in
+            panel.present(appsMode)
+        }
+    }
+
+    /// A row in the alias view: Enter sets or removes the link's alias and goes back to the root search.
+    private func aliasRow(_ title: String, _ symbol: String, _ link: String, _ new: String?) -> PanelItem {
+        PanelItem(title: title, iconPath: nil, symbol: symbol, kind: .link, keepsOpen: true) { [unowned self] in
+            links.setAlias(new, for: link)
+            do { try links.save(to: SavedLinks.storeURL) } catch {
+                NSLog("raymarch: could not save links: \(error)")
+            }
+            panel.present(appsMode, query: new ?? SavedLinks.name(link))
         }
     }
 
@@ -533,6 +688,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String, query: @autoclosure () -> String = "") {
+        if panel.lostFocus { panel.refocus(); return }
         if panel.isVisible && panel.mode.name == name { panel.dismiss(); return }
         if reloadConfig() { applyConfig() }
         if name == "apps" { rescanIfNeeded() }
@@ -608,6 +764,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return combo.map { "\(label): \($0.symbols.joined(separator: " "))" } ?? "Removed hotkey for \(label)"
     }
 
+    /// A command's hotkey with text typed in the root search: the command takes that text, if it can.
+    private func runWithTyped(_ command: Command) -> Bool {
+        guard panel.isVisible, panel.mode.name == AgentRows.rootMode, let withText = command.withText else { return false }
+        let typed = panel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return false }
+        withText(typed)
+        return true
+    }
+
     private func unregisterHotKeys() {
         hotKey = nil
         colorHotKey = nil
@@ -631,10 +796,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(name)") }
         }
         for (id, combo) in config.commandHotkeys {
-            let hk = HotKey(combo: combo) { [weak self] in
+            let release = commands.first(where: { $0.id == id })?.release
+            let hk = HotKey(combo: combo, release: release) { [weak self] in
                 guard let self, let command = commands.first(where: { $0.id == id }) else { return }
-                if panel.isVisible && !command.keepsOpen { panel.dismiss() }
                 recordLaunch("command:" + id)
+                if runWithTyped(command) { return }
+                if panel.isVisible && !command.keepsOpen { panel.dismiss() }
                 command.run()
             }
             if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(id)") }
@@ -647,7 +814,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey = HotKey(combo: config.hotkey) { [weak self] in
             guard let self else { return }
             // The main shortcut always closes an open panel, whatever it is showing.
-            if panel.isVisible { panel.dismiss() } else { toggle(appsMode, named: "apps") }
+            // With close_on_focus_loss off, an open panel without focus gets it back first.
+            if panel.lostFocus { panel.refocus() }
+            else if panel.isVisible { panel.dismiss() } else { toggle(appsMode, named: "apps", query: rootQuery) }
         }
         if hotKey == nil { NSLog("raymarch: could not register hotkey \(config.hotkey)") }
         colorHotKey = nil

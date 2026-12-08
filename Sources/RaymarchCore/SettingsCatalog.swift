@@ -45,6 +45,7 @@ public struct Setting: Equatable {
         guard let s = value.string else { return false }
         return table == ["icon"] && ["background", "foreground", "accent"].contains(key)
             || path == "appearance.marker"
+            || table == ["appearance"] && key == "symbols"
             || s.hasPrefix("#") && (try? RGBA(hex: s)) != nil
     }
 }

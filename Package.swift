@@ -1,5 +1,10 @@
 // swift-tools-version:6.2
+import Foundation
 import PackageDescription
+
+// The password manager is a private git submodule (git submodule update --init). Without it the app is
+// built without the vault extension, which compiles only where VaultKit can be imported.
+let hasVault = FileManager.default.fileExists(atPath: Context.packageDirectory + "/Vault/Package.swift")
 
 let package = Package(
     name: "Raymarch",
@@ -12,7 +17,7 @@ let package = Package(
         // Speech to text for the dictation extension. No traits: its speech recognition only, without
         // text to speech, diarization or the prebuilt text normalization binary.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5", traits: []),
-    ],
+    ] + (hasVault ? [.package(path: "Vault")] : []),
     targets: [
         // Release builds optimize across the two modules, so the app's calls into the core are inlined
         // and its generics specialized as if they were one.
@@ -21,7 +26,7 @@ let package = Package(
         ]),
         // Recording and transcribing for the dictation extension, apart from the app so it can be tested.
         .target(name: "RaymarchSpeech", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
-        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore", "RaymarchSpeech"], swiftSettings: [
+        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore", "RaymarchSpeech"] + (hasVault ? [.product(name: "VaultKit", package: "Vault")] : []), swiftSettings: [
             .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
         ]),
         .testTarget(name: "RaymarchCoreTests", dependencies: ["RaymarchCore"]),

@@ -7,13 +7,17 @@ final class HotKey {
     private var ref: EventHotKeyRef?
     private let id: UInt32
     private static var actions: [UInt32: () -> Void] = [:]
+    private static var releases: [UInt32: () -> Void] = [:]
     private static var nextID: UInt32 = 1
     private static var handlerInstalled = false
     /// Hotkeys currently held down. Holding a hotkey makes the system repeat its press events;
     /// only the first press of each hold runs the action, so the panel doesn't flicker open and shut.
     private static var held: Set<UInt32> = []
+    /// A hotkey is held down now.
+    static var anyHeld: Bool { !held.isEmpty }
 
-    init?(combo: KeyCombo, action: @escaping () -> Void) {
+    /// `release` runs when the key is let go after a press that ran `action`.
+    init?(combo: KeyCombo, release: (() -> Void)? = nil, action: @escaping () -> Void) {
         HotKey.installHandler()
         id = HotKey.nextID
         HotKey.nextID += 1
@@ -26,6 +30,7 @@ final class HotKey {
         let status = RegisterEventHotKey(UInt32(combo.keyCode), mods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr else { return nil }
         HotKey.actions[id] = action
+        HotKey.releases[id] = release
     }
 
     private static func installHandler() {
@@ -42,7 +47,10 @@ final class HotKey {
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             MainActor.assumeIsolated {
                 let id = hotKeyID.id
-                if !pressed { HotKey.held.remove(id); return }
+                if !pressed {
+                    if HotKey.held.remove(id) != nil { HotKey.releases[id]?() }
+                    return
+                }
                 guard HotKey.held.insert(id).inserted else { return } // a repeat while held
                 HotKey.actions[id]?()
             }
@@ -51,11 +59,28 @@ final class HotKey {
         handlerInstalled = true
     }
 
+    /// Whether any modifier or other key is held down right now, anywhere in the session.
+    static var keysDown: Bool {
+        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
+        if !CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty { return true }
+        return (0..<128).contains { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }
+    }
+
+    /// Returns when every key is let go, or after `seconds`. Returns whether a wait was necessary.
+    @discardableResult
+    static func keysReleased(within seconds: TimeInterval) async -> Bool {
+        guard keysDown else { return false }
+        let start = Date()
+        while keysDown, Date().timeIntervalSince(start) < seconds { try? await Task.sleep(for: .milliseconds(20)) }
+        return true
+    }
+
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
         let id = self.id
         MainActor.assumeIsolated {
             _ = HotKey.actions.removeValue(forKey: id)
+            _ = HotKey.releases.removeValue(forKey: id)
             HotKey.held.remove(id)
         }
     }

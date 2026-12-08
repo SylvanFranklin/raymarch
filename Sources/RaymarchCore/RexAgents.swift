@@ -21,6 +21,8 @@ public enum RexAgents {
         public let cwd: String?
         /// The title it gave its terminal, cleaned for a row; nil when it gave none.
         public var title: String? = nil
+        /// The last line it reported about its status (Rex's `msg`); nil when it reported none.
+        public var message: String? = nil
     }
 
     /// The terminals in a session.view reply.
@@ -71,12 +73,29 @@ public enum RexAgents {
         }
         if let r = records.first, let state = r["state"] as? String {
             let app = r["effective_app"] as? String ?? r["app"] as? String ?? (r["owner"] as? [String: Any])?["name"] as? String ?? "agent"
-            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: titled(app))
+            let message = records.lazy.compactMap { ($0["msg"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            return Agent(terminal: terminal, app: app, state: state, cwd: cwd, title: titled(app), message: message)
         }
         if let name = foreground?["name"] as? String, known.contains(name.lowercased()) {
             return Agent(terminal: terminal, app: name, state: "running", cwd: cwd, title: titled(name))
         }
         return nil
+    }
+
+    /// The terminal `rex new --json` made, from its reply; nil when the reply names none.
+    public static func terminal(new: Data, label: String) -> Terminal? {
+        guard let v = try? JSONSerialization.jsonObject(with: new) as? [String: Any], let session = v["session_id"] as? String,
+              let w = (v["initial_windows"] as? [[String: Any]])?.first, let window = w["window_id"] as? String,
+              let block = (w["block_ids"] as? [String])?.first else { return nil }
+        return Terminal(sessionID: session, sessionLabel: label, windowID: window, windowLabel: w["label"] as? String ?? "", blockID: block)
+    }
+
+    /// An agent just asked for, as it reads until Rex reports it: at work on `task` in `cwd`. Before Rex
+    /// made its terminal (nil), it has a stand-in one that no other agent has, named by `id`.
+    public static func starting(app: String, task: String, cwd: String, in terminal: Terminal?, id: Int) -> Agent {
+        Agent(terminal: terminal ?? Terminal(sessionID: "", sessionLabel: "", windowID: "", windowLabel: "", blockID: "starting:\(id)"),
+              app: app, state: "working", cwd: cwd.isEmpty ? nil : cwd, title: task)
     }
 
     /// Ones that need you first, then busy ones, then the rest.

@@ -38,7 +38,13 @@ import Testing
         #expect(try c.hotkey == KeyCombo(parsing: "option+space"))
         #expect(c.appearance.width == 750 && c.appearance.height == 474)
         #expect(c.search.expanded)
+        #expect(c.search.agentsLast)
+        #expect(!c.search.keepQuery)
+        #expect(try Config.parse("[search]\nkeep_query = true").search.keepQuery)
         #expect(c.appearance.font == "Menlo")
+        #expect(c.search.fallbacks.isEmpty)
+        #expect(try Config.parse("[search]\nfallbacks = [\"dictionary:search\"]").search.fallbacks == ["dictionary:search"])
+        #expect(throws: (any Error).self) { try Config.parse("[search]\nfallbacks = [1]") }
     }
 
     @Test func userValuesOverrideDefaults() throws {
@@ -74,6 +80,11 @@ import Testing
         .map { AppEntry(name: $0, path: "/Applications/\($0).app") }
 
     @Test func ranking() {
+        // A space in the query stands for any separator, or for nothing.
+        #expect(Fuzzy.score("raymarch restart", "raymarch:restart") == 3000)
+        #expect(Fuzzy.score("restart", "macos:restart") == 2000)
+        #expect(Fuzzy.score("spot play", "spotify:play_pause") != nil)
+        #expect(Fuzzy.rank("raymarch restart", ["Raymarch", "raymarch:restart", "macos:restart"], limit: 5) { $0 } == ["raymarch:restart"])
         #expect(AppIndex.search("s", in: apps, limit: 3).map(\.name) == ["Slack", "Safari", "System Settings"])
         #expect(AppIndex.search("set", in: apps, limit: 1).first?.name == "System Settings")
         #expect(AppIndex.search("actmon", in: apps, limit: 1).first?.name == "Activity Monitor")
@@ -186,13 +197,20 @@ import Testing
         // An empty string turns a default hotkey off.
         #expect(try Config.parse("[hotkeys.commands]\n\"clipboard:history\" = \"\"").commandHotkeys["clipboard:history"] == nil)
     }
+
+    @Test func launcherHotkeys() throws {
+        #expect(Config.standard.launcherHotkeys.isEmpty)
+        let c = try Config.parse("[hotkeys.launcher]\n\"raymarch:self_modify\" = \"cmd+s\"")
+        #expect(c.launcherHotkeys["raymarch:self_modify"]?.modifiers == [.command])
+        #expect(c.commandHotkeys["raymarch:self_modify"] == nil)
+    }
 }
 
 @Suite struct CommandTests {
     @Test func symbolsDefaultAndParse() throws {
-        #expect(Config.standard.commandSymbols["raymarch:reload"] == "arrow.clockwise")
-        let c = try Config.parse("[commands.symbols]\n\"raymarch:reload\" = \"↻\"")
-        #expect(c.commandSymbols["raymarch:reload"] == "↻" && c.commandSymbols["pick_color"] == "eyedropper")
+        #expect(Config.standard.commandSymbols["raymarch:restart"] == "arrow.clockwise")
+        let c = try Config.parse("[commands.symbols]\n\"raymarch:restart\" = \"↻\"")
+        #expect(c.commandSymbols["raymarch:restart"] == "↻" && c.commandSymbols["pick_color"] == "eyedropper")
         #expect(throws: (any Error).self) { try Config.parse("[commands.symbols]\nreload_config = 1") }
     }
 
@@ -355,6 +373,12 @@ import Testing
         let user = try Config.parse("[appearance]\naccent = \"#ff0000\"\n[commands.symbols]\npick_color = \"🎨\"")
         #expect(user.appearance.accent.r == 1 && user.commandSymbols["pick_color"] == "🎨")
         #expect(user.commandSymbols["dictionary:search"] == "book")
+    }
+
+    @Test func symbolsColorFallsBackToAccent() throws {
+        #expect(Config.standard.appearance.symbols == Config.standard.appearance.accent && Config.standard.liveReload)
+        let user = try Config.parse("live_reload = false\n[appearance]\nsymbols = \"#ffffff\"")
+        #expect(user.appearance.symbols == (try RGBA(hex: "#ffffff")) && !user.liveReload)
     }
 }
 

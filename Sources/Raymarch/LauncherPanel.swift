@@ -64,6 +64,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Drawn behind the empty field instead of its own placeholder, which AppKit lays out with the
     /// default font's line metrics and so clips the top of larger fonts.
     private let placeholder = NSTextField(labelWithString: "")
+    /// At the right of the search bar with appearance.eye on.
+    private let eye = EyeView()
     private var rows: [RowView] = []
     private var style: RowStyle!
     /// Sits behind the selected row. Moving the selection moves this and draws nothing.
@@ -72,7 +74,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var results = PanelResults.empty
     /// The search text as last searched for. Asking the field for it makes it check with its editor each
     /// time, so everything but the search itself reads this.
-    private var query = ""
+    private(set) var query = ""
+    /// The root search text when the panel last closed, for search.keep_query.
+    private(set) var keptQuery = ""
     private var selected = 0
     /// Index of the first result shown; the visible rows are a window onto `results`.
     private var offset = 0
@@ -110,6 +114,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// The toggle_agents keybind: shows or hides coding agents in the root search; returns a footer message.
     var onToggleAgents: () -> String = { "" }
     var hotkeyFor: (HotkeyTarget) -> KeyCombo? = { _ in nil }
+    /// [hotkeys.launcher]: runs the command bound to the keys, if any; returns whether one ran.
+    var onLauncherHotkey: (KeyCombo) -> Bool = { _ in false }
     /// Called with true when recording starts, so global hotkeys can be paused, and false when it ends.
     var onRecording: (Bool) -> Void = { _ in }
 
@@ -165,11 +171,41 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     override var canBecomeKey: Bool { true }
 
+    /// Raymarch has no main menu, so the standard Edit menu key equivalents (⌘V, ⌘C, ⌘X, ⌘A, ⌘Z, ⇧⌘Z)
+    /// reach nothing. Send their actions to the first responder here. Dictation apps such as Hex paste with ⌘V.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let action: Selector?
+        switch (mods, key) {
+        case (.command, "v"): action = #selector(NSText.paste(_:))
+        case (.command, "c"): action = #selector(NSText.copy(_:))
+        case (.command, "x"): action = #selector(NSText.cut(_:))
+        case (.command, "a"): action = #selector(NSText.selectAll(_:))
+        case (.command, "z"): action = Selector(("undo:"))
+        case ([.command, .shift], "z"): action = Selector(("redo:"))
+        default: action = nil
+        }
+        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     // MARK: Building
 
     func apply(config: Config) {
         baseConfig = config
         build(Self.zoomed(config, by: zoom))
+        if isVisible { refocusAfterBuild() }
+    }
+
+    /// Rebuilding swaps the content view, which drops keyboard focus from the search field.
+    private func refocusAfterBuild() {
+        if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
+        makeFirstResponder(field)
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.insertionPointColor = NSColor(config.appearance.foreground)
+            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        }
     }
 
     /// Sizes scaled by the zoom; the window keeps its configured width and height, so more or fewer rows fit.
@@ -188,13 +224,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         zoom = z
         UserDefaults.standard.set(z, forKey: "zoom")
         build(Self.zoomed(baseConfig, by: zoom))
-        if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
-        // Rebuilding swaps the content view, which drops keyboard focus from the search field.
-        makeFirstResponder(field)
-        if let editor = field.currentEditor() as? NSTextView {
-            editor.insertionPointColor = NSColor(config.appearance.foreground)
-            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
-        }
+        refocusAfterBuild()
         showStatus("Zoom \(Int((z * 100).rounded()))%")
     }
 
@@ -213,6 +243,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         root.layer?.masksToBounds = true
         root.layer?.borderWidth = a.borderWidth
         root.layer?.borderColor = NSColor(a.border).cgColor
+        if a.glass { addGlass(to: root, a) }
 
         field.removeFromSuperview()
         field.isBordered = false
@@ -237,7 +268,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         setPlaceholder()
         root.addSubview(field)
         let pad = a.padding
-        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: a.width - pad * 3, height: fieldHeight)
+        var fieldWidth = a.width - pad * 3
+        eye.removeFromSuperview()
+        if a.eye {
+            let eh = (fieldHeight * 0.9).rounded(), ew = (eh * EyeView.aspect).rounded()
+            // In line with the text: the eye's middle is at the middle of the lowercase letters.
+            let mid = headerInset + searchFont.ascender - searchFont.xHeight / 2
+            eye.frame = NSRect(x: a.width - pad * 2 - ew, y: (mid - eh / 2).rounded(), width: ew, height: eh)
+            eye.style(color: NSColor(a.dimmed), hole: NSColor(a.background).withAlphaComponent(1),
+                      recording: a.eyeRecording.map { NSColor($0) }, sending: a.eyeSending.map { NSColor($0) })
+            root.addSubview(eye)
+            fieldWidth -= ew + pad
+        }
+        eye.setActive(a.eye && isVisible)
+        field.frame = NSRect(x: pad * 1.5, y: headerInset, width: fieldWidth, height: fieldHeight)
         placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
 
         // The footer's height decides how many rows fit, so it is measured first.
@@ -275,6 +319,30 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         buildMenu(in: root, font: font)
         contentView = root
         refresh()
+    }
+
+    /// Puts liquid glass (an NSVisualEffectView blur before macOS 26) behind every other view of `root`,
+    /// tinted with background at half its alpha, in place of the flat background.
+    private func addGlass(to root: NSView, _ a: Config.Appearance) {
+        let bg = a.background
+        root.layer?.backgroundColor = NSColor.clear.cgColor
+        root.appearance = NSAppearance(named: 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b < 0.5 ? .darkAqua : .aqua)
+        let glass: NSView
+        if #available(macOS 26, *) {
+            let g = NSGlassEffectView()
+            g.cornerRadius = a.cornerRadius
+            g.tintColor = NSColor(bg).withAlphaComponent(bg.a * 0.5)
+            glass = g
+        } else {
+            let v = NSVisualEffectView()
+            v.material = .hudWindow
+            v.blendingMode = .behindWindow
+            v.state = .active
+            glass = v
+        }
+        glass.frame = root.bounds
+        glass.autoresizingMask = [.width, .height]
+        root.addSubview(glass, positioned: .below, relativeTo: nil)
     }
 
     /// Height of one line of text in `font`, as a label lays it out.
@@ -503,6 +571,33 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 })
             }
         }
+        if let close = item.closeAgent {
+            entries.append(MenuEntry(title: close.title, keys: config.keybinds.closeAgent.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                close.run()
+            })
+        }
+        if let save = item.saveLink {
+            entries.append(MenuEntry(title: save.title, keys: config.keybinds.saveLink.first?.symbols ?? []) {
+                [unowned self] in saveLinkSelected()
+            })
+        }
+        if let alias = item.setAlias {
+            entries.append(MenuEntry(title: "Set Alias", keys: config.keybinds.setAlias.first?.symbols ?? []) {
+                [unowned self] in
+                overlay = .none
+                alias()
+            })
+        }
+        if let open = item.openInApp {
+            entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                dismiss(restoreFocus: false)
+                open.run()
+            })
+        }
         if item.quit != nil, item.isRunning() {
             entries.append(MenuEntry(title: "Quit", keys: config.keybinds.quit.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in control(.quit)
@@ -515,6 +610,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             })
         }
         return entries
+    }
+
+    /// Saves or removes the selected web address, then searches again so the list shows the change.
+    private func saveLinkSelected() {
+        overlay = .none
+        guard selected < results.count, let save = results[selected].saveLink else { return }
+        let message = save.run()
+        let (keptSelected, keptOffset) = (selected, offset)
+        requery()
+        if results.count > 0 {
+            selected = min(keptSelected, results.count - 1)
+            offset = min(keptOffset, selected)
+            refresh()
+        }
+        showStatus(message)
     }
 
     /// Quits or restarts the selected app, keeping the panel open to show the result.
@@ -537,13 +647,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Gets the hidden panel ready for its next opening: searches, lays out and draws `mode` with nothing
     /// typed. Opening it then finds every row already drawn and only has to put the window on screen.
-    func prewarm(_ mode: PanelMode) {
+    func prewarm(_ mode: PanelMode, query: String = "") {
         guard !isVisible else { return }
         self.mode = mode
         setPlaceholder()
-        if !query.isEmpty || !field.stringValue.isEmpty { field.stringValue = "" }
-        query = ""
-        results = mode.search("")
+        if self.query != query || field.stringValue != query { field.stringValue = query }
+        self.query = query
+        results = mode.search(query)
         selected = 0
         offset = 0
         scrollRemainder = 0
@@ -645,7 +755,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refresh() {
         let a = config.appearance
-        let shown = visibleCount
+        let shown = mode.showsDetail && mode.detailOnly ? 0 : visibleCount
         let scale = backingScaleFactor, points = Self.iconPoints(config), space = pixelSpace
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
         var kindColumn: CGFloat = 0
@@ -655,10 +765,15 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         var wanted: [RowContent] = []
         wanted.reserveCapacity(shown)
         let ownKindLimit = ((a.width - a.padding * 2) * 0.55).rounded()
+        // A long folder of an agent does not take the row from the titles.
+        kindColumn = min(kindColumn, ownKindLimit)
         for i in 0..<shown {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], busy: item.busy)
             content.working = item.working
+            content.selfModify = item.selfModify
+            content.finishedAgent = item.finishedAgent
+            content.blockedAgent = item.blockedAgent
             if a.showIcons, let badge = item.shortcutBadge, content.keys.count > 0 {
                 content.badge = IconCache.shared.icon(for: badge, points: style.caps.capHeight, scale: scale, space: space)
             }
@@ -736,7 +851,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func layoutDetail() {
         guard mode.showsDetail, overlay == .none || overlay == .actions else { detailView.show(nil); return }
         let a = config.appearance
-        let x = a.padding * 1.5 + listWidth
+        let x = mode.detailOnly ? 0 : a.padding * 1.5 + listWidth
         let frame = NSRect(x: x, y: headerHeight, width: a.width - x, height: a.height - headerHeight - footerHeight)
         if detailView.frame != frame { detailView.frame = frame; detailView.show(nil) }
         detailView.show(selected < results.count ? results[selected].detail?() : nil)
@@ -754,15 +869,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// The color space rows are drawn in: the window's, so what they draw reaches the screen unconverted.
     var pixelSpace: CGColorSpace { colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
 
-    /// An SF Symbol if the text names one, otherwise the text itself drawn centered. Either is drawn once
+    /// Raymarch's own logo (`[icon]`) for "raymarch", an SF Symbol if the text names one, otherwise the
+    /// text itself drawn centered. Either is drawn once
     /// into pixels at the icon's size, so a row showing it copies them instead of filling the symbol's
     /// outline again.
     private func symbolImage(_ symbol: String) -> CGImage? {
         if let cached = symbolCache[symbol] { return cached }
         let size = Self.iconPoints(config)
-        let color = NSColor(config.appearance.accent)
+        let color = NSColor(config.appearance.symbols)
         let source: NSImage
-        if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
+        if symbol == "raymarch" {
+            source = NSImage(cgImage: AppIcon.image(config.icon, pixels: 256), size: NSSize(width: size, height: size))
+        } else if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
             source = sf
@@ -850,6 +968,23 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             watchApps(true)
         }
         makeKeyAndOrderFront(nil)
+        eye.setActive(config.appearance.eye)
+        // Raymarch becomes the frontmost app while the panel is open. Dictation apps such as Hex send
+        // their paste (⌘V) to the frontmost app, which would otherwise be the one behind the panel.
+        // Closing hands focus back to that app.
+        // macOS lets an app take activation only cooperatively, which a hotkey doesn't count as, so
+        // Accessibility makes Raymarch frontmost when plain activation is refused.
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            if AXIsProcessTrusted() {
+                let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+                AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let front = NSWorkspace.shared.frontmostApplication
+                NSLog("raymarch: frontmost after opening: \(front?.localizedName ?? "none")")
+            }
+        }
         makeFirstResponder(field)
         if selectQuery { field.currentEditor()?.selectAll(nil) }
         else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
@@ -883,19 +1018,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// (or dictation) continues there; pass false when focus is deliberately moving elsewhere.
     func dismiss(restoreFocus: Bool = true) {
         let wasVisible = isVisible
+        if wasVisible && mode.name == "apps" { keptQuery = query }
         if isVisible { onVisibilityChange(false); watchApps(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        eye.setActive(false)
         orderOut(nil)
         if wasVisible && restoreFocus, let app = previousApp { refocus(app) }
         previousApp = nil
     }
 
-    /// Re-activates the app and makes its focused window key again. Raymarch's panel never activates
-    /// Raymarch, so the app is usually still "active" but its window lost key status to the panel;
-    /// Accessibility is what reliably gives it back, with plain activation as the fallback.
+    /// Re-activates the app and makes its focused window key again. The panel made Raymarch the active
+    /// app; Accessibility is what reliably gives the window key status back, with plain activation as
+    /// the fallback.
     private func refocus(_ app: NSRunningApplication) {
         DispatchQueue.main.async { [weak self] in
             // The panel reopened (e.g. switching modes) or the app quit: leave focus alone.
@@ -903,6 +1040,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             app.activate(options: [])
             guard AXIsProcessTrusted() else { return }
             let ax = AXUIElementCreateApplication(app.processIdentifier)
+            // An app that does not answer holds each call until the time limit, 6 s by default, and the
+            // launcher with it.
+            AXUIElementSetMessagingTimeout(ax, 0.5)
             AXUIElementSetAttributeValue(ax, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
             var window: CFTypeRef?
             if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &window) == .success,
@@ -915,7 +1055,22 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     // Another window took key (a click elsewhere, a window manager switch): focus is already moving.
-    func windowDidResignKey(_ notification: Notification) { dismiss(restoreFocus: false) }
+    func windowDidResignKey(_ notification: Notification) {
+        if config.closeOnFocusLoss { dismiss(restoreFocus: false) }
+    }
+
+    /// Open but another window has focus: only with close_on_focus_loss off.
+    var lostFocus: Bool { isVisible && !(isKeyWindow && NSApp.isActive) }
+
+    /// Gives focus back to the open panel.
+    func refocus() {
+        makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if AXIsProcessTrusted() {
+            let me = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+            AXUIElementSetAttributeValue(me, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+    }
 
     // MARK: Input
 
@@ -930,6 +1085,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
+            else if k.saveLink.contains(combo) { saveLinkSelected() }
+            else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { overlay = .none; alias() }
             else if let how = appControl(for: combo) { control(how) }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
             return nil
@@ -942,7 +1099,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         case .none:
             break
         }
-        if k.actions.contains(combo) {
+        if onLauncherHotkey(combo) { return nil }
+        if k.back.contains(combo), let back = mode.onClose { back() }
+        else if k.clear.contains(combo), !query.isEmpty { setQuery("") }
+        else if k.actions.contains(combo) {
             guard !results.isEmpty else { return nil }
             overlay = .actions
             menuSelected = 0
@@ -956,14 +1116,34 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.zoomOut.contains(combo) { setZoom(-1) }
         else if k.zoomReset.contains(combo) { setZoom(0) }
         else if k.toggleAgents.contains(combo) { showStatus(onToggleAgents()) }
-        else if k.scrollUp.contains(combo) { scrollThird(-1) }
-        else if k.scrollDown.contains(combo) { scrollThird(1) }
+        else if k.scrollUp.contains(combo) { if !scrollTerminalPage(1) { scrollThird(-1) } }
+        else if k.scrollDown.contains(combo) { if !scrollTerminalPage(-1) { scrollThird(1) } }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
+        else if k.saveLink.contains(combo), selected < results.count, results[selected].saveLink != nil { saveLinkSelected() }
+        else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { alias() }
+        else if k.closeAgent.contains(combo), selected < results.count, let close = results[selected].closeAgent {
+            close.run()
+        }
+        else if k.openInApp.contains(combo), selected < results.count, let open = results[selected].openInApp {
+            dismiss(restoreFocus: false)
+            open.run()
+        }
         else if k.launch.contains(combo) { launchSelected() }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
+        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command { launchRow(n - 1) }
         else { return event }
         return nil
+    }
+
+    /// Key codes of the digits 1 to 9, to the digit.
+    private static let digits: [UInt16: Int] = Swift.Dictionary(uniqueKeysWithValues: (1...9).map { (KeyCombo.keyCodes["\($0)"]!, $0) })
+
+    /// Opens the row at `index` among those on screen, as ⌘1 to ⌘9 do.
+    private func launchRow(_ index: Int) {
+        guard index < visibleCount else { return }
+        selected = offset + index
+        launchSelected()
     }
 
     /// Moves the selection as the next and previous keybinds do.
@@ -989,9 +1169,30 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         refresh()
     }
 
+    /// Where the panel is all an agent's terminal, scroll_up and scroll_down move it back or forward by half
+    /// of what shows; false elsewhere.
+    private func scrollTerminalPage(_ direction: Int) -> Bool {
+        mode.detailOnly && detailView.scrollTerminal(direction * max(1, detailView.terminalRows / 2))
+    }
+
     /// Scrolls the list by whole rows, stopping at the first and last entries.
     /// The selection stays on screen, so scrolling past it drags it along.
+    /// Over a terminal preview, scrolls the terminal by whole lines instead.
     override func scrollWheel(with event: NSEvent) {
+        if detailView.showsTerminal, let root = contentView,
+           detailView.frame.contains(root.convert(event.locationInWindow, from: nil)) {
+            let lines: Int
+            if event.hasPreciseScrollingDeltas {
+                scrollRemainder += event.scrollingDeltaY
+                let step = detailView.terminalLineHeight
+                lines = Int(scrollRemainder / step)
+                scrollRemainder -= CGFloat(lines) * step
+            } else {
+                lines = event.scrollingDeltaY > 0 ? 3 : event.scrollingDeltaY < 0 ? -3 : 0
+            }
+            if lines != 0 { detailView.scrollTerminal(lines) }
+            return
+        }
         let maxOffset = max(0, results.count - rows.count)
         guard maxOffset > 0 else { return }
         let rowsMoved: Int

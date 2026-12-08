@@ -8,6 +8,11 @@ struct Command {
     var id: String
     var title: String
     var keepsOpen = false
+    /// Runs when a hotkey that ran the command is let go, for commands that act while a key is held.
+    var release: (() -> Void)? = nil
+    /// Run instead of `run`, with the text typed in the root search, by the command's hotkey (launcher
+    /// or global). The launcher stays open for it, so it closes the launcher itself if it should.
+    var withText: ((String) -> Void)? = nil
     let run: () -> Void
 }
 
@@ -33,6 +38,8 @@ protocol LauncherExtension: AnyObject {
     func lead(for query: String) -> [PanelItem]
     /// Rows shown after the apps and commands, e.g. matching files. Same rules as `lead`.
     func trail(for query: String) -> [PanelItem]
+    /// Rows shown after every trail, e.g. agents matching the query (search.agents_last). Same rules as `lead`.
+    func last(for query: String) -> [PanelItem]
     /// The launcher closed.
     func panelDidClose()
     /// It was turned off (or its settings stopped parsing): stop anything it runs in the background.
@@ -51,6 +58,7 @@ extension LauncherExtension {
     var commands: [Command] { [] }
     func lead(for query: String) -> [PanelItem] { [] }
     func trail(for query: String) -> [PanelItem] { [] }
+    func last(for query: String) -> [PanelItem] { [] }
     func panelDidClose() {}
     func disable() {}
 }
@@ -61,6 +69,8 @@ struct ExtensionHost {
     /// Shows a mode of the extension's own with this text typed, or closes the panel if that mode is
     /// already showing. Its close key should go back to the root search.
     let present: (PanelMode, _ query: String) -> Void
+    /// Shows a mode of the extension's own with this text typed, whatever the panel is showing.
+    let show: (PanelMode, _ query: String) -> Void
     /// Opens (or returns to) the root search with this text typed, the cursor at its end.
     let root: (_ query: String) -> Void
     /// Replaces the search text and searches again.
@@ -77,4 +87,13 @@ struct ExtensionHost {
     let iconPoints: () -> CGFloat
     /// The color that marks where you are: appearance.marker, or the accent while that is off.
     let markColor: () -> NSColor
+    /// True while the hidden panel is made ready for its next opening. A search then shows nothing to
+    /// the user, so it must not start work that repeats.
+    let warming: () -> Bool
+    /// Everything the root search lists, in two arrays of one length: the keys ("app:<path>",
+    /// "command:<id>") and the names shown. The same arrays until the apps or the config change.
+    let catalog: () -> (keys: [String], names: [String])
+    /// The root search's own rows for these keys, in this order, `limit` at most. A key that the search
+    /// under way already lists by name, or that is not in the catalog, gets no row.
+    let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]
 }

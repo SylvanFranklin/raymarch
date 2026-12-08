@@ -16,8 +16,10 @@ final class HerdrExtension: LauncherExtension {
         // What the agent is doing, from the title it gave its terminal, and where.
         label: { a in
             let space = a.place.components(separatedBy: " / ").first ?? ""
-            let place = space.isEmpty ? a.cwd.map { ($0 as NSString).lastPathComponent } ?? a.address : space
-            return AgentLabel(title: [a.title ?? a.app, place, a.machine].compactMap { $0 }.joined(separator: " · "),
+            // The space is in the title only when it says more than the folder on the right.
+            let named = space.isEmpty || space == a.cwd.map({ ($0 as NSString).lastPathComponent }) ? nil : space
+            return AgentLabel(title: [a.title ?? a.app, named, a.machine].compactMap { $0 }.joined(separator: " · "),
+                              dir: a.cwd.map { AgentRows.folder($0) } ?? (space.isEmpty ? a.address : space),
                               app: a.app, status: a.status, place: a.place)
         },
         fetch: { [unowned self] in
@@ -25,7 +27,14 @@ final class HerdrExtension: LauncherExtension {
             return { await Self.agents(cli) }
         },
         send: { [unowned self] in send($0, to: $1) },
-        show: { [unowned self] in show($0) }))
+        show: { [unowned self] in show($0) },
+        read: { [unowned self] a in
+            guard let cli else { return nil }
+            return {
+                let r = await Subprocess.run(cli, ["read", a.address])
+                return r.ok ? String(decoding: r.data, as: UTF8.self) : nil
+            }
+        }))
 
     init(host: ExtensionHost) { self.host = host }
 
@@ -40,6 +49,7 @@ final class HerdrExtension: LauncherExtension {
     func disable() { list.stop() }
     var commands: [Command] { list.commands }
     func lead(for query: String) -> [PanelItem] { list.lead(for: query) }
+    func last(for query: String) -> [PanelItem] { list.last(for: query) }
 
     private func find(_ setting: String, _ names: [String]) -> String? {
         if !setting.isEmpty { return FileManager.default.isExecutableFile(atPath: setting) ? setting : nil }

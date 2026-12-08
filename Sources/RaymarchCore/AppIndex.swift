@@ -74,7 +74,9 @@ public enum Fuzzy {
         return hits.prefix(limit).map(\.item)
     }
 
-    /// Higher is better; nil means no match. Prefix > word start > substring > subsequence.
+    /// Higher is better; nil means no match. Prefix > word start > substring > subsequence. A space in
+    /// the query also matches a separator (: - _ . /), so "raymarch restart" finds "raymarch:restart",
+    /// and the subsequence step skips the query's spaces.
     public static func score(_ query: String, _ candidate: String) -> Int? {
         score(lowercased: query.lowercased(), candidate.lowercased())
     }
@@ -90,6 +92,15 @@ public enum Fuzzy {
         if let fast { return fast }
         return score(characters: q, c)
     }
+
+    /// Characters between words in a name: space - _ . : /
+    @inline(__always)
+    static func isSeparator(_ b: UInt8) -> Bool { b == 0x20 || b == 0x2D || b == 0x5F || b == 0x2E || b == 0x3A || b == 0x2F }
+
+    @inline(__always)
+    static func same(_ q: UInt8, _ c: UInt8) -> Bool { q == c || (q == 0x20 && isSeparator(c)) }
+
+    static func isSeparator(_ ch: Character) -> Bool { ch == " " || ch == "-" || ch == "_" || ch == "." || ch == ":" || ch == "/" }
 
     @inline(__always)
     static func isASCII(_ b: UnsafeBufferPointer<UInt8>) -> Bool {
@@ -108,13 +119,12 @@ public enum Fuzzy {
         let first = q[0], lastStart = m - n
         var i = 0
         while i <= lastStart {
-            if c[i] == first {
+            if same(first, c[i]) {
                 var j = 1
-                while j < n && c[i + j] == q[j] { j += 1 }
+                while j < n && same(q[j], c[i + j]) { j += 1 }
                 if j == n {
                     if i == 0 { return 3000 }
-                    let before = c[i - 1]
-                    return before == 0x20 || before == 0x2D || before == 0x5F || before == 0x2E ? 2000 : 1000
+                    return isSeparator(c[i - 1]) ? 2000 : 1000
                 }
             }
             i += 1
@@ -122,34 +132,40 @@ public enum Fuzzy {
         // Subsequence: reward word-start hits, penalize gaps.
         var qi = 0, score = 500, last = -1, idx = 0
         while idx < m && qi < n {
+            if q[qi] == 0x20 { qi += 1; continue }
             if c[idx] == q[qi] {
                 if last >= 0 { score -= (idx - last - 1) * 3 }
-                if idx == 0 || c[idx - 1] == 0x20 { score += 10 }
+                if idx == 0 || isSeparator(c[idx - 1]) { score += 10 }
                 last = idx
                 qi += 1
             }
             idx += 1
         }
+        while qi < n && q[qi] == 0x20 { qi += 1 }
         return qi == n ? max(score, 1) : nil
     }
 
     static func score(characters q: String, _ c: String) -> Int? {
         if q.isEmpty { return 0 }
-        if c.hasPrefix(q) { return 3000 }
-        if let r = c.range(of: q) {
-            let before = c[..<r.lowerBound].last
-            return before.map { $0 == " " || $0 == "-" || $0 == "_" || $0 == "." } == true ? 2000 : 1000
+        let qs = Array(q), cs = Array(c)
+        if qs.count > cs.count { return nil }
+        do {
+            for i in 0...(cs.count - qs.count) {
+                var j = 0
+                while j < qs.count && (qs[j] == cs[i + j] || (qs[j] == " " && isSeparator(cs[i + j]))) { j += 1 }
+                if j == qs.count { return i == 0 ? 3000 : isSeparator(cs[i - 1]) ? 2000 : 1000 }
+            }
         }
         // Subsequence: reward word-start hits, penalize gaps.
-        let cs = Array(c)
-        var qi = q.startIndex, score = 500, last = -1
-        for (idx, ch) in cs.enumerated() where qi < q.endIndex && ch == q[qi] {
+        let wanted = qs.filter { $0 != " " }
+        var qi = 0, score = 500, last = -1
+        for (idx, ch) in cs.enumerated() where qi < wanted.count && ch == wanted[qi] {
             if last >= 0 { score -= (idx - last - 1) * 3 }
-            if idx == 0 || cs[idx - 1] == " " { score += 10 }
+            if idx == 0 || isSeparator(cs[idx - 1]) { score += 10 }
             last = idx
-            qi = q.index(after: qi)
+            qi += 1
         }
-        return qi == q.endIndex ? max(score, 1) : nil
+        return qi == wanted.count ? max(score, 1) : nil
     }
 }
 

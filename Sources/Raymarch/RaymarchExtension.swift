@@ -1,12 +1,21 @@
 import AppKit
 import RaymarchCore
 
-/// Raymarch's own commands: raymarch:reload re-reads the config even if the file looks unchanged;
+/// Raymarch's own commands: raymarch:restart quits Raymarch and opens it again;
+/// raymarch:self_update upgrades Raymarch and raymarch-transcribe with Homebrew in the background
+/// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
 /// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list. Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
+/// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
+/// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
+/// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
+/// raymarch:close_self_modify ends the Rex sessions of every agent raymarch:self_modify started.
+/// raymarch:home_agent does the same with any task, in the home directory (home_agent_dir), with the
+/// self_modify_* agent settings and home_agent_context. Their launcher hotkeys, pressed with text
+/// typed, start the agent on that text at once.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
@@ -15,6 +24,25 @@ final class RaymarchExtension: LauncherExtension {
     /// The list an edit returns to, and what was typed in it.
     private var list = List.settings
     private var listQuery = ""
+    private var selfModify = SelfModify()
+    /// Why the last agent didn't start, shown in the prompt until something is typed.
+    private var selfModifyError: String?
+    /// home_agent_dir and home_agent_context.
+    private var homeDir = "", homeContext = ""
+    private var homeError: String?
+    /// Whether raymarch:settings and raymarch:keybinds are listed.
+    private var showSettings = true, showKeybinds = true
+    private let update = SelfUpdate()
+
+    /// The self_modify_* settings.
+    private struct SelfModify {
+        var dir = "", rex = "", command = "claude", model = "", effort = "", permissionMode = "", context = ""
+        var mute = false
+    }
+
+    /// Where this build's source was, three levels up from this file.
+    private static let builtFrom = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().path
 
     private enum List: String {
         case settings, keybinds
@@ -28,12 +56,205 @@ final class RaymarchExtension: LauncherExtension {
     init(host: ExtensionHost, reload: @escaping () -> Void) {
         self.host = host
         self.reload = reload
+        update.onChange = { host.refresh("apps") }
+    }
+
+    func apply(_ s: ExtensionSettings) throws {
+        selfModify = SelfModify(dir: try s.path("self_modify_dir"), rex: try s.path("self_modify_rex"),
+                                command: try s.string("self_modify_command"), model: try s.string("self_modify_model"),
+                                effort: try s.string("self_modify_effort"),
+                                permissionMode: try s.string("self_modify_permission_mode"),
+                                context: try s.string("self_modify_context"),
+                                mute: try s.bool("self_modify_mute"))
+        homeDir = try s.path("home_agent_dir")
+        homeContext = try s.string("home_agent_context")
+        SelfModifyWatch.shared.notify = try s.bool("self_modify_notify")
+        SelfModifyWatch.shared.opensAgent = try s.bool("self_modify_notify_opens_agent")
+        showSettings = try s.bool("settings")
+        showKeybinds = try s.bool("keybinds")
     }
 
     var commands: [Command] {
-        [Command(id: "reload", title: "reload", keepsOpen: true) { [unowned self] in reload() },
+        var all = [Command(id: "self_modify", title: "self_modify", keepsOpen: true,
+                           withText: { [unowned self] in startSelfModify($0) }) { [unowned self] in
+            selfModifyError = nil
+            host.present(selfModifyMode, "")
+         },
+         Command(id: "home_agent", title: "home_agent", keepsOpen: true,
+                 withText: { [unowned self] in startHomeAgent($0) }) { [unowned self] in
+            homeError = nil
+            host.present(homeMode, "")
+         },
+         Command(id: "close_self_modify", title: "close_self_modify") { [unowned self] in closeSelfModify() },
+         Command(id: "restart", title: "restart") { Self.restartApp() },
+         Command(id: "self_update", title: "self_update", keepsOpen: true) { [unowned self] in
+            update.start()
+            host.root("")
+         },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
+        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
+        return all
+    }
+
+    /// Quits, then opens Raymarch again once this process has exited.
+    private static func restartApp() {
+        let bundle = Bundle.main.bundlePath
+        let target = bundle.hasSuffix(".app") ? bundle : Bundle.main.executablePath ?? bundle
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; open \"$2\"", "sh",
+                       String(ProcessInfo.processInfo.processIdentifier), target]
+        do { try p.run() } catch { NSLog("raymarch: restart: \(error)"); return }
+        NSApp.terminate(nil)
+    }
+
+    /// The update's step, or how it ended, at the top of the root search; Enter opens its log.
+    func lead(for query: String) -> [PanelItem] {
+        guard query.isEmpty, let state = update.state else { return [] }
+        let kind = ItemKind(label: "Update", standalone: true)
+        let log = { _ = NSWorkspace.shared.open(SelfUpdate.log) }
+        switch state {
+        case .running(let s):
+            return [PanelItem(title: "Updating Raymarch: \(s)", iconPath: nil, kind: kind, working: true, action: log)]
+        case .done(let s):
+            return [PanelItem(title: s, iconPath: nil, symbol: "checkmark.circle", kind: kind, action: log)]
+        case .failed(let s):
+            return [PanelItem(title: "Update failed: \(s)", iconPath: nil, symbol: "xmark.octagon", kind: kind, action: log)]
+        }
+    }
+
+    func panelDidClose() { update.clearFinished() }
+
+    // MARK: Self modify
+
+    private var selfModifyMode: PanelMode {
+        PanelMode(name: "self-modify", placeholder: "what should change in raymarch?", search: { [unowned self] q in
+            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            var rows: [PanelItem] = []
+            if let e = selfModifyError {
+                if text.isEmpty { rows.append(message(e)) } else { selfModifyError = nil }
+            }
+            if text.isEmpty {
+                rows.append(message("Type a change; Enter starts \(selfModify.model) in Rex to make it"))
+            } else {
+                rows.append(PanelItem(title: "Change Raymarch: \(text)", iconPath: nil, symbol: "wand.and.stars",
+                                      kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
+                    startSelfModify(text)
+                })
+            }
+            return PanelResults(rows)
+        }, onClose: { [unowned self] in host.root("") })
+    }
+
+    /// Starts the agent in a new Rex session in Raymarch's source, then goes back to the root search,
+    /// where the agent shows at once, and while it works, if the rex extension is on.
+    private func startSelfModify(_ task: String) {
+        let s = selfModify
+        let dir = s.dir.isEmpty ? Self.builtFrom : s.dir
+        guard FileManager.default.fileExists(atPath: dir + "/Package.swift") else {
+            return failSelfModify("Raymarch's source isn't at \(dir); set extensions.raymarch.self_modify_dir")
+        }
+        guard let rex = RexExtension.findCLI(s.rex) else {
+            return failSelfModify("Rex's command-line tool wasn't found; set extensions.raymarch.self_modify_rex")
+        }
+        let context = s.context + "\nRaymarch's source: \(dir). The user's config file: \(ConfigLocation.url.path)."
+        let waking = SelfModifyWatch.shared.starting(task, app: Self.program(s), dir: dir, home: false)
+        host.root("")
+        Task { [weak self] in
+            let r = await Subprocess.run(rex, ["new", "self-modify", "--cwd", dir, "--interactive", "--json", "--"]
+                                         + Self.agent(s, context: context, task: task), errors: true)
+            let made = r.ok ? RexAgents.terminal(new: r.data, label: "self-modify") : nil
+            // The watch follows the agent's pane, which keeps its ID if its tab moves to another session.
+            if let made { SelfModifyWatch.shared.add(pane: made.blockID, task: task) }
+            SelfModifyWatch.shared.started(waking, terminal: made)
+            if s.mute, let made { await RexExtension.mute(rex, window: made.windowID) }
+            guard let self, !r.ok else { return }
+            failSelfModify("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    /// The agent's program by name, as its row shows it until Rex reports it.
+    private static func program(_ s: SelfModify) -> String { (s.command as NSString).lastPathComponent }
+
+    /// The agent's command line: the self_modify_* settings, the context, then the task.
+    private static func agent(_ s: SelfModify, context: String, task: String) -> [String] {
+        var agent = [s.command]
+        if !s.model.isEmpty { agent += ["--model", s.model] }
+        if !s.effort.isEmpty { agent += ["--effort", s.effort] }
+        if !s.permissionMode.isEmpty { agent += ["--permission-mode", s.permissionMode] }
+        if !context.isEmpty { agent += ["--append-system-prompt", context] }
+        return agent + [task]
+    }
+
+    // MARK: Home agent
+
+    private var homeMode: PanelMode {
+        PanelMode(name: "home-agent", placeholder: "what should the agent do?", search: { [unowned self] q in
+            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            var rows: [PanelItem] = []
+            if let e = homeError {
+                if text.isEmpty { rows.append(message(e)) } else { homeError = nil }
+            }
+            if text.isEmpty {
+                rows.append(message("Type a task; Enter starts \(selfModify.model) in Rex in \(homePath)"))
+            } else {
+                rows.append(PanelItem(title: "Agent: \(text)", iconPath: nil, symbol: "house",
+                                      kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
+                    startHomeAgent(text)
+                })
+            }
+            return PanelResults(rows)
+        }, onClose: { [unowned self] in host.root("") })
+    }
+
+    private var homePath: String { homeDir.isEmpty ? NSHomeDirectory() : homeDir }
+
+    /// Starts the agent in a new Rex session in the home directory, then goes back to the root search.
+    private func startHomeAgent(_ task: String) {
+        let dir = homePath
+        guard let rex = RexExtension.findCLI(selfModify.rex) else {
+            return failHome("Rex's command-line tool wasn't found; set extensions.raymarch.self_modify_rex")
+        }
+        let args = ["new", "home", "--cwd", dir, "--interactive", "--json", "--"]
+            + Self.agent(selfModify, context: homeContext, task: task)
+        let waking = SelfModifyWatch.shared.starting(task, app: Self.program(selfModify), dir: dir, home: true)
+        host.root("")
+        Task { [weak self] in
+            let r = await Subprocess.run(rex, args, errors: true)
+            let made = r.ok ? RexAgents.terminal(new: r.data, label: "home") : nil
+            if let made { SelfModifyWatch.shared.add(pane: made.blockID, task: task, kind: "home") }
+            SelfModifyWatch.shared.started(waking, terminal: made)
+            guard let self, !r.ok else { return }
+            failHome("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    private func failHome(_ why: String) {
+        NSLog("raymarch: home_agent: \(why)")
+        homeError = why
+        host.present(homeMode, "")
+    }
+
+    /// Closes the Rex pane of every agent self_modify started (or the session, for ones saved by
+    /// session), one at a time, since Rex closes none of a list when one is gone already.
+    private func closeSelfModify() {
+        let panes = SelfModifyWatch.shared.closeAll()
+        guard !panes.isEmpty, let rex = RexExtension.findCLI(selfModify.rex) else { return }
+        Task {
+            for id in panes {
+                // A full block ID names its session too.
+                let args = id.hasPrefix("session:") ? ["session", "kill", id] : ["block", "close", "-s", id, id]
+                let r = await Subprocess.run(rex, args, errors: true)
+                if !r.ok { NSLog("raymarch: close_self_modify \(id): " + String(decoding: r.data, as: UTF8.self)) }
+            }
+        }
+    }
+
+    private func failSelfModify(_ why: String) {
+        NSLog("raymarch: self_modify: \(why)")
+        selfModifyError = why
+        host.present(selfModifyMode, "")
     }
 
     private func settings() -> [Setting] {
