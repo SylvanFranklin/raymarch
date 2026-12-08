@@ -520,7 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("raymarch: grant Accessibility permission to paste; the entry was only copied")
             return
         }
-        let post = {
+        func post() {
             let src = CGEventSource(stateID: .combinedSessionState)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) // 'v'
@@ -528,7 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 e?.post(tap: .cghidEventTap)
             }
         }
-        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: post) } else { post() }
+        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { post() } } else { post() }
     }
 
     private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String, query: @autoclosure () -> String = "") {

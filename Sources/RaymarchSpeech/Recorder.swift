@@ -4,9 +4,9 @@ import os
 /// Records the default input device while a key is held.
 ///
 /// The engine is kept prepared between recordings and read through a sink node. Measured on an M5 Pro
-/// MacBook Pro: the first sample is captured about 57 ms after start() (91 ms for an engine made at key
-/// down), and stopping loses the last 2 to 10 ms (7 to 80 ms with a tap, which hands audio over in
-/// 100 ms pieces).
+/// MacBook Pro: the first sample is captured about 55 ms after start() is called (90 ms for an engine
+/// made at key down), and the end of a recording is at most 11 ms short (up to 80 ms with a tap, which
+/// hands audio over in 100 ms pieces).
 public final class Recorder: @unchecked Sendable {
     public struct Recording: Sendable {
         /// One channel at the device's sample rate.
@@ -15,6 +15,8 @@ public final class Recorder: @unchecked Sendable {
         public var seconds: Double { sampleRate > 0 ? Double(samples.count) / sampleRate : 0 }
     }
 
+    /// Starting and stopping the engine, one at a time.
+    private let queue = DispatchQueue(label: "raymarch.recorder", qos: .userInteractive)
     private var engine = AVAudioEngine()
     private var sampleRate = 0.0
     private let samples = OSAllocatedUnfairLock(initialState: [Float]())
@@ -50,16 +52,23 @@ public final class Recorder: @unchecked Sendable {
         engine.prepare()
     }
 
+    /// Returns once the engine runs, about 50 ms later.
     public func start() throws {
-        if stale.withLock({ let was = $0; $0 = false; return was }) || sampleRate == 0 { arm() }
-        samples.withLock { $0.removeAll(keepingCapacity: true) }
-        try engine.start()
+        try queue.sync {
+            if stale.withLock({ let was = $0; $0 = false; return was }) || sampleRate == 0 { arm() }
+            samples.withLock { $0.removeAll(keepingCapacity: true) }
+            try engine.start()
+        }
     }
 
+    /// What was recorded, at once. Stopping the engine and preparing it for the next recording takes
+    /// about 60 ms, so that is left to finish behind the caller.
     public func stop() -> Recording {
-        engine.stop()
-        let recorded = samples.withLock { $0 }
-        engine.prepare()
-        return Recording(samples: recorded, sampleRate: sampleRate)
+        let recording = Recording(samples: samples.withLock { $0 }, sampleRate: sampleRate)
+        queue.async { [self] in
+            engine.stop()
+            engine.prepare()
+        }
+        return recording
     }
 }
