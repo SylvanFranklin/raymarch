@@ -339,6 +339,7 @@ public struct Config {
     "macos:sleep" = "moon"
     "macos:restart" = "restart"
     "macos:shut_down" = "power"
+    "macos:empty_trash" = "trash"
     "raymarch:restart" = "arrow.clockwise"
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
@@ -365,9 +366,7 @@ public struct Config {
     "passwords:username" = "person.text.rectangle"
     "passwords:add" = "plus.rectangle.on.rectangle"
     "passwords:sync" = "arrow.triangle.2.circlepath"
-    "passwords:import_keepassxc" = "square.and.arrow.down"
-    "passwords:import_proton_pass" = "square.and.arrow.down.on.square"
-    "passwords:import_apple_passwords" = "apple.logo"
+    "passwords:import" = "square.and.arrow.down"
     "passwords:browser_setup" = "puzzlepiece.extension"
     "passwords:sites" = "link"
     "passwords:lock" = "lock"
@@ -544,10 +543,10 @@ public struct Config {
     # that the master password opens; the key is kept in the macOS keychain, so the master password is
     # asked for once on each device. passwords:search lists the entries; Enter pastes the password.
     # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
-    # passwords:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
-    # passwords:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
-    # twice, or on two devices, adds nothing twice. passwords:import_apple_passwords copies in the CSV of
-    # Passwords (File › Export All Passwords to File). passwords:lock forgets the key on this device.
+    # passwords:import lists three sources: a KeePassXC database (needs keepassxc-cli), a Proton Pass
+    # export (Settings › Export, no passphrase) and the CSV of Apple Passwords (File › Export All Passwords
+    # to File). An import done twice, or on two devices, adds nothing twice. passwords:lock forgets the key
+    # on this device.
     # Browser: passwords:browser_setup writes an extension for Chrome and browsers made from it, and shows
     # how to load it. On a login field the extension lists the logins of that site; a click fills one.
     # It asks this app through a socket that only your user can open; the key stays here. A login is
@@ -566,7 +565,7 @@ public struct Config {
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
     browser = true       # answer the browser extension
-    keepassxc_database = ""   # for passwords:import_keepassxc; empty = choose the file each time
+    keepassxc_database = ""   # for passwords:import from KeePassXC; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
     placeholder = "search passwords"
 
