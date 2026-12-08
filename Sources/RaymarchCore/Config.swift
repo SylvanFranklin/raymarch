@@ -491,6 +491,7 @@ public struct Config {
 
     # System Settings: system_settings:search searches the panes of System Settings and the options in
     # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.
+    # In search.fallbacks, or by a key under [hotkeys.launcher], it searches for the text typed in the main search.
     [extensions.system_settings]
     enabled = false
     in_search = true     # also show the best matches in the main search, after apps and commands

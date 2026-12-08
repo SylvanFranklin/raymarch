@@ -3,7 +3,8 @@ import RaymarchCore
 
 /// system_settings:search searches the panes of System Settings and the options inside them (the same
 /// ones System Settings' own search finds) and opens the one chosen. With in_search on, the best
-/// matches also show in the main search, after apps and commands.
+/// matches also show in the main search, after apps and commands. As a fallback (search.fallbacks) or by
+/// its launcher hotkey, the command searches for the text typed in the main search.
 @MainActor
 final class SystemSettingsExtension: LauncherExtension {
     static let id = "system_settings"
@@ -26,7 +27,7 @@ final class SystemSettingsExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "search", title: "search") { [unowned self] in host.present(mode, "") }]
+        [Command(id: "search", title: "search", withText: { [unowned self] in host.show(mode, $0) }) { [unowned self] in host.present(mode, "") }]
     }
 
     func trail(for query: String) -> [PanelItem] {
