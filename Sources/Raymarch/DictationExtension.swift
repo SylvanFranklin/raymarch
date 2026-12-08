@@ -21,6 +21,17 @@ final class DictationExtension: LauncherExtension {
     /// The folder the model was loaded from.
     private var model: String?
     private var monitors: [Any] = []
+    /// A short bar at the bottom of the screen while the microphone is open. After a tap the key is no
+    /// longer held, and nothing else would say that a recording is still going.
+    private lazy var mark: NSPanel = {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .statusBar
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        return panel
+    }()
+    private var marked = false
     /// Read each time the list opens.
     private var entries: [Dictation] = []
 
@@ -59,6 +70,7 @@ final class DictationExtension: LauncherExtension {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         recorder = nil
+        showMark()
         transcriber = Transcriber()
         model = nil
         hold = DictationHold()
@@ -105,6 +117,17 @@ final class DictationExtension: LauncherExtension {
         case nil:
             break
         }
+        showMark()
+    }
+
+    private func showMark() {
+        let recording = recorder != nil && (hold.state == .recording || hold.state == .latched)
+        guard recording != marked else { return }
+        marked = recording
+        guard recording, let screen = NSScreen.main else { return mark.orderOut(nil) }
+        mark.backgroundColor = host.markColor()
+        mark.setFrame(NSRect(x: screen.visibleFrame.midX - 18, y: screen.visibleFrame.minY + 6, width: 36, height: 3), display: true)
+        mark.orderFrontRegardless()
     }
 
     private func finish(_ recording: Recorder.Recording, releasedAt released: DispatchTime) async {

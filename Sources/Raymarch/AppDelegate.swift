@@ -309,7 +309,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             paste: { [unowned self] in pasteIntoFrontApp() },
             pasteAtOnce: { [unowned self] in pasteIntoFrontApp(after: 0) },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
-            iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) })
+            iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
+            markColor: { [unowned self] in NSColor(config.appearance.marker ?? config.appearance.accent) })
     }()
     private var activeExtensions: [LauncherExtension] = []
 
