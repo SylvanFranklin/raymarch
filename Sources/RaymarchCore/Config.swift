@@ -125,6 +125,8 @@ public struct Config {
         public var setAlias: [KeyCombo]
         /// On an app, with the uninstall extension on: show what uninstalling it removes.
         public var uninstall: [KeyCombo]
+        /// On a command: add it to commands.disabled, so it is not listed and its hotkeys do nothing.
+        public var disableCommand: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -157,6 +159,8 @@ public struct Config {
     public var icon: Icon
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
+    /// Ids of commands that are off: not listed, and their hotkeys do nothing.
+    public var disabledCommands: Set<String>
     /// Global hotkeys set for apps, keyed by app name as written.
     public var appHotkeys: [String: KeyCombo]
     /// Global hotkeys set for commands, keyed by command id.
@@ -286,6 +290,8 @@ public struct Config {
     # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
     # Nothing is removed before Enter in that view.
     uninstall = ["cmd+x"]
+    # On a command: disable it (Actions > Disable). Its id goes into disabled under [commands].
+    disable_command = ["cmd+d"]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -315,6 +321,11 @@ public struct Config {
     # raymarch:pick_icon shows every style, sets style, then builds and installs from the source if it is there.
     [icon]
     style = "eye_green"  # eye_light, eye_green or eye_dark
+
+    # Commands (by id, e.g. "keepassxc:search") that are off: they are not listed, and their hotkeys do
+    # nothing. keybinds.disable_command (cmd+d) on a command adds it here; remove an id to get the command back.
+    [commands]
+    disabled = []
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise"), "raymarch" for Raymarch's logo ([icon]),
@@ -774,7 +785,8 @@ public struct Config {
             closeAgent: try combos("close_agent"),
             saveLink: try combos("save_link"),
             setAlias: try combos("set_alias"),
-            uninstall: try combos("uninstall")
+            uninstall: try combos("uninstall"),
+            disableCommand: try combos("disable_command")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
@@ -803,6 +815,7 @@ public struct Config {
             }
         }
         commandSymbols = try stringTable("commands", "symbols")
+        disabledCommands = Set(try strings("commands", "disabled"))
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")
         launcherHotkeys = try hotkeys("launcher")

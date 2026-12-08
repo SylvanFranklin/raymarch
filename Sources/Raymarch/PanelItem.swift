@@ -72,6 +72,8 @@ struct PanelItem {
     var saveLink: (title: String, run: () -> String)? = nil
     /// What the uninstall keybind does on an app: opens the view of what uninstalling it removes.
     var uninstall: (() -> Void)? = nil
+    /// What the disable_command keybind does on a command: turns it off; returns a message for the footer.
+    var disable: (() -> String)? = nil
     /// What the set_alias keybind does on a saved link: opens the view that takes its alias.
     var setAlias: (() -> Void)? = nil
     let action: () -> Void

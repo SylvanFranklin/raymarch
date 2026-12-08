@@ -106,6 +106,15 @@ import Testing
         #expect(Config.standard.keybinds.setAlias == [try KeyCombo(parsing: "cmd+e")])
     }
 
+    @Test func disableCommands() throws {
+        #expect(Config.standard.keybinds.disableCommand == [try KeyCombo(parsing: "cmd+d")])
+        #expect(Config.standard.disabledCommands.isEmpty)
+        // [commands] may come after [commands.symbols], as when Raymarch adds it to a file.
+        let text = ConfigWriter.set("[commands.symbols]\npick_color = \"x\"\n", table: "commands", key: "disabled", literal: "[\"keepassxc:search\"]")
+        let c = try Config.parse(text)
+        #expect(c.disabledCommands == ["keepassxc:search"] && c.commandSymbols["pick_color"] == "x")
+    }
+
     @Test func saveLinkKeybind() throws {
         #expect(Config.standard.keybinds.saveLink == [try KeyCombo(parsing: "cmd+d")])
     }

@@ -323,7 +323,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
         ]
-        return list + activeExtensions.flatMap { $0.qualifiedCommands }
+        return (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
+    }
+
+    /// Adds a command to commands.disabled in the config file, then reloads. Returns a message for the footer.
+    private func disableCommand(_ id: String) -> String {
+        guard let url = configURL, let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Couldn't read the config"
+        }
+        let ids = config.disabledCommands.union([id]).sorted()
+        let new = ConfigWriter.set(text, table: "commands", key: "disabled",
+                                   literal: "[" + ids.map(ConfigWriter.quote).joined(separator: ", ") + "]")
+        do {
+            _ = try Config.parse(new)
+            try new.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return "Couldn't save: \(error)"
+        }
+        reloadNow()
+        return "Disabled \(id)"
     }
 
     // MARK: Extensions
@@ -564,7 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return row
         case .command(let c):
-            return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
+            var row = PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
                              kind: .command,
                              shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
                              hotkeyTarget: .command(c.id),
@@ -572,6 +590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 recordLaunch(key)
                 if let typed, let withText = c.withText { withText(typed) } else { c.run() }
             }
+            row.disable = { [unowned self] in disableCommand(c.id) }
+            return row
         }
     }
 

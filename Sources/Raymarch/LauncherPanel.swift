@@ -615,6 +615,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 uninstall()
             })
         }
+        if item.disable != nil {
+            entries.append(MenuEntry(title: "Disable", keys: config.keybinds.disableCommand.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in disableSelected()
+            })
+        }
         if let open = item.openInApp {
             entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in
@@ -650,6 +655,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         showStatus(message)
+    }
+
+    /// Turns the selected command off; the list is searched again without it.
+    private func disableSelected() {
+        overlay = .none
+        guard selected < results.count, let disable = results[selected].disable else { return }
+        showStatus(disable())
     }
 
     /// Quits or restarts the selected app, keeping the panel open to show the result.
@@ -1113,6 +1125,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
+            else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
             else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { overlay = .none; alias() }
             else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
@@ -1149,6 +1162,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.scrollDown.contains(combo) { if !scrollTerminalPage(-1) { scrollThird(1) } }
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
+        else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
         else if k.saveLink.contains(combo), selected < results.count, results[selected].saveLink != nil { saveLinkSelected() }
         else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { alias() }
         else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { uninstall() }
