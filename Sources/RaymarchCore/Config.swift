@@ -493,7 +493,8 @@ public struct Config {
     placeholder = "search {app} menus"   # {app} = the name of the app
 
     # Screenshots to the clipboard: screenshot:screen (every display), screenshot:area (drag a region)
-    # and screenshot:ocr (drag a region, copy its text). Needs Screen Recording permission.
+    # and screenshot:ocr (drag a region, copy its text). Needs Screen Recording permission;
+    # a grant that macOS shows as on but that does not apply is removed and asked for again.
     [extensions.screenshot]
     enabled = true
 

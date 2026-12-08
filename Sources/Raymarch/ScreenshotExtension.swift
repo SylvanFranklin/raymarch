@@ -14,8 +14,26 @@ final class ScreenshotExtension: LauncherExtension {
          Command(id: "ocr", title: "ocr") { [unowned self] in capture() }]
     }
 
+    private static var asked = false
+
+    /// macOS ties the permission to the signature the app had at the grant. After the signature changes
+    /// (an ad hoc build replaced by a signed one) the old grant shows as on in System Settings but does
+    /// not apply, and its switch does not repair it. So the first refusal after a start removes the
+    /// old grant, and macOS asks again for the current signature.
     private static var allowed: Bool {
         if CGPreflightScreenCaptureAccess() { return true }
+        // The preflight answer does not change until a restart. screencapture is a new process and gets
+        // the current answer, so a grant given after the request applies immediately.
+        if asked { return true }
+        asked = true
+        if let id = Bundle.main.bundleIdentifier {
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "ScreenCapture", id]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            if (try? reset.run()) != nil { reset.waitUntilExit() }
+        }
         CGRequestScreenCaptureAccess()
         NSLog("raymarch: grant Screen Recording permission to capture the screen")
         return false
