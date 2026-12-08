@@ -72,6 +72,8 @@ folder that Finder shows.
 - A login field shows the logins of that site. A click fills one. ⌘⇧L fills the one used last.
 - The toolbar button lists them too, and searches all logins. A login chosen from the search is filled
   and linked to the site, so the field offers it there from then on.
+- When you sign in with a login that the vault does not have, a bar on the page asks to save it. With a
+  new password for a login that it has, the bar asks to update it.
 - ⋯ on a login shows the pages it was used on, as links. × removes one. The history syncs with the vault.
 - A password goes only to an HTTPS page of the login's site, and only after your click.
 

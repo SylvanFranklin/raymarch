@@ -430,7 +430,13 @@ final class PasswordsExtension: LauncherExtension {
     private func startBridge() {
         guard bridge == nil else { return }
         let shared = shared
-        let b = BrowserServer { shared.get() }
+        // A login that the extension saved shows in the search at once and goes to the other devices.
+        let b = BrowserServer(vault: { shared.get() }, changed: { [weak self] in
+            Task { @MainActor in
+                self?.reload()
+                self?.sync()
+            }
+        })
         do {
             try b.start()
             bridge = b
