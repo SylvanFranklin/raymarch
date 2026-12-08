@@ -53,6 +53,10 @@ public struct Config {
         public var border: RGBA
         public var borderWidth: Double
         public var cornerRadius: Double
+        /// Noise blended into the background with soft light; 0 leaves it flat.
+        public var grain: Double
+        /// A 2 pt bar at the left edge of the selected row; nil for none.
+        public var marker: RGBA?
         public var showIcons: Bool
         /// The bar along the bottom showing the actions shortcut and messages.
         public var footer: Bool
@@ -172,6 +176,8 @@ public struct Config {
     border = "#343f44"
     border_width = 1
     corner_radius = 12
+    grain = 0            # noise blended into the background: 0 = flat, 0.06 = a fine paper grain
+    marker = ""          # color of a 2 pt bar at the left edge of the selected row; empty = none
     show_icons = true
     footer = true        # bar along the bottom: messages and the actions shortcut
     actions_menu = "right" # corner the actions and hotkey popups open in: left or right
@@ -442,6 +448,11 @@ public struct Config {
             border: try color("border"),
             borderWidth: try num("border_width"),
             cornerRadius: try num("corner_radius"),
+            grain: try num("grain"),
+            marker: try { () throws -> RGBA? in
+                let hex = try get("appearance", "marker", \.string)
+                return hex.isEmpty ? nil : try RGBA(hex: hex)
+            }(),
             showIcons: try get("appearance", "show_icons", \.bool),
             footer: try get("appearance", "footer", \.bool),
             actionsMenu: try { () throws -> String in

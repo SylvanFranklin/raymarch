@@ -40,10 +40,11 @@ public struct Setting: Equatable {
         return s.count == a.count ? s : nil
     }
 
-    /// A #RRGGBB(AA) color, or one of the icon colors, which may be left empty.
+    /// A #RRGGBB(AA) color, or one of the colors that may be left empty: the icon's and the marker.
     public var isColor: Bool {
         guard let s = value.string else { return false }
         return table == ["icon"] && ["background", "foreground", "accent"].contains(key)
+            || path == "appearance.marker"
             || s.hasPrefix("#") && (try? RGBA(hex: s)) != nil
     }
 }

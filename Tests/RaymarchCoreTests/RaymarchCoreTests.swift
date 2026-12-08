@@ -54,6 +54,14 @@ import Testing
         #expect(c.appearance.fontSize == 16) // untouched default
     }
 
+    @Test func grainAndMarkerAreOffUntilSet() throws {
+        #expect(Config.standard.appearance.grain == 0 && Config.standard.appearance.marker == nil)
+        let c = try Config.parse("[appearance]\ngrain = 0.06\nmarker = \"#E3B56D\"")
+        let ochre = try RGBA(hex: "#E3B56D")
+        #expect(c.appearance.grain == 0.06 && c.appearance.marker == ochre)
+        #expect(throws: (any Error).self) { try Config.parse("[appearance]\nmarker = \"ochre\"") }
+    }
+
     @Test func badValuesThrow() {
         #expect(throws: (any Error).self) { try Config.parse("hotkey = \"hyper+x\"") }
         #expect(throws: (any Error).self) { try Config.parse("[appearance]\nwidth = \"wide\"") }

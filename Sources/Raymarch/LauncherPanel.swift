@@ -208,7 +208,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
         let root = FlippedView()
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(a.background).cgColor
+        root.layer?.backgroundColor = Grain.color(a.background, strength: a.grain)
         root.layer?.cornerRadius = a.cornerRadius
         root.layer?.masksToBounds = true
         root.layer?.borderWidth = a.borderWidth
@@ -247,6 +247,14 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         selectionView.wantsLayer = true
         selectionView.layer?.backgroundColor = NSColor(a.selection).cgColor
         selectionView.layer?.cornerRadius = min(8, a.cornerRadius)
+        selectionView.layer?.masksToBounds = true
+        selectionView.layer?.sublayers = nil
+        if let marker = a.marker {
+            let bar = CALayer()
+            bar.backgroundColor = NSColor(marker).cgColor
+            bar.frame = CGRect(x: 0, y: 0, width: 2, height: a.rowHeight)
+            selectionView.layer?.addSublayer(bar)
+        }
         selectionView.isHidden = true
         root.addSubview(selectionView)
 
