@@ -44,7 +44,7 @@ public struct Setting: Equatable {
     public var isColor: Bool {
         guard let s = value.string else { return false }
         return table == ["icon"] && ["background", "foreground", "accent"].contains(key)
-            || path == "appearance.marker"
+            || path == "appearance.marker" || path == "appearance.rule"
             || table == ["appearance"] && key == "symbols"
             || s.hasPrefix("#") && (try? RGBA(hex: s)) != nil
     }
@@ -142,6 +142,7 @@ public enum SettingsCatalog {
     /// Settings limited to a fixed set of values, by path.
     static let choices: [String: [String]] = [
         "appearance.actions_menu": ["left", "right"],
+        "appearance.symbol_weight": SymbolWeight.allCases.map(\.rawValue),
         "color_picker.format": ColorFormat.allCases.map(\.rawValue),
         "icon.style": Config.Icon.Style.allCases.map(\.rawValue),
         "icon.shape": Config.Icon.Shape.allCases.map(\.rawValue),

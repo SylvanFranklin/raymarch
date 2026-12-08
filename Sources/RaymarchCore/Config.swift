@@ -5,6 +5,9 @@ public struct ConfigError: Error, CustomStringConvertible {
     public init(_ description: String) { self.description = description }
 }
 
+/// Stroke weights an SF Symbol can be drawn in.
+public enum SymbolWeight: String, CaseIterable { case ultralight, thin, light, regular, medium, semibold, bold }
+
 public struct RGBA: Equatable {
     public var r, g, b, a: Double
 
@@ -73,6 +76,12 @@ public struct Config {
         public var grain: Double
         /// A 2 pt bar at the left edge of the selected row; nil for none.
         public var marker: RGBA?
+        /// Stroke weight of the SF Symbols on command rows.
+        public var symbolWeight: SymbolWeight
+        /// A 1 px line between neighbouring rows of different kinds; nil for none.
+        public var rule: RGBA?
+        /// A sketchybar-app-font icon_map.sh; apps it names show that font's glyph in place of their icon. Empty = icons.
+        public var appGlyphs: String
         /// Liquid glass behind the window, tinted with background; NSVisualEffectView blur before macOS 26.
         public var glass: Bool
         public var showIcons: Bool
@@ -251,6 +260,9 @@ public struct Config {
     corner_radius = 12
     grain = 0            # noise blended into the background: 0 = flat, 0.06 = a fine paper grain
     marker = ""          # color of a 2 pt bar at the left edge of the selected row; empty = none
+    symbol_weight = "regular" # stroke of the SF Symbols on command rows: ultralight, thin, light, regular, medium, semibold or bold
+    rule = ""            # color of a 1 px line between neighbouring rows of different kinds (an app, then a command); empty = none
+    app_glyphs = ""      # path of a sketchybar-app-font icon_map.sh: an app it names shows that font's glyph, in foreground, in place of its icon; empty = icons
     glass = false        # liquid glass behind the window, tinted with background (blur before macOS 26)
     show_icons = true
     eye = true           # an eye at the right of the search bar, in dimmed: iris and pupil follow the mouse pointer; false = no eye
@@ -735,6 +747,18 @@ public struct Config {
                 let hex = try get("appearance", "marker", \.string)
                 return hex.isEmpty ? nil : try RGBA(hex: hex)
             }(),
+            symbolWeight: try { () throws -> SymbolWeight in
+                let name = try get("appearance", "symbol_weight", \.string)
+                guard let weight = SymbolWeight(rawValue: name) else {
+                    throw ConfigError("appearance.symbol_weight must be one of \(SymbolWeight.allCases.map(\.rawValue).joined(separator: ", ")), not '\(name)'")
+                }
+                return weight
+            }(),
+            rule: try { () throws -> RGBA? in
+                let hex = try get("appearance", "rule", \.string)
+                return hex.isEmpty ? nil : try RGBA(hex: hex)
+            }(),
+            appGlyphs: try get("appearance", "app_glyphs", \.string),
             glass: try get("appearance", "glass", \.bool),
             showIcons: try get("appearance", "show_icons", \.bool),
             eye: try get("appearance", "eye", \.bool),

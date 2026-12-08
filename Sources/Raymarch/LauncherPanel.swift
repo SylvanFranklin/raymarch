@@ -85,6 +85,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var scrollRemainder: CGFloat = 0
     /// Symbols and ready-made images (color swatches) as pixels at icon size, made once each.
     private var symbolCache: [String: CGImage] = [:]
+    /// appearance.app_glyphs, read when the config is applied.
+    private var appGlyphs = AppGlyphs(script: "")
+    /// appearance.rule: one line for each row that can have another kind of row above it.
+    private var ruleViews: [NSView] = []
     private var readyImages: [ObjectIdentifier: (source: NSImage, pixels: CGImage)] = [:]
     /// Text metrics measured once per build rather than on every keystroke: the search field's and a
     /// row label's height, and the footer's.
@@ -231,6 +235,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func build(_ config: Config) {
         self.config = config
         symbolCache = [:]
+        let glyphMap = (config.appearance.appGlyphs as NSString).expandingTildeInPath
+        appGlyphs = AppGlyphs(script: glyphMap.isEmpty ? "" : (try? String(contentsOfFile: glyphMap, encoding: .utf8)) ?? "")
         readyImages = [:]
         let a = config.appearance
         font = a.font.isEmpty ? NSFont.systemFont(ofSize: a.fontSize)
@@ -312,6 +318,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             root.addSubview(row)
             return row
         }
+        // Over the rows, so a line shows on the selected row's edge too.
+        ruleViews.forEach { $0.removeFromSuperview() }
+        ruleViews = a.rule.map { color in
+            (0..<rowCapacity).map { _ in
+                let line = NSView()
+                line.wantsLayer = true
+                line.layer?.backgroundColor = NSColor(color).cgColor
+                line.isHidden = true
+                root.addSubview(line)
+                return line
+            }
+        } ?? []
         detailView.removeFromSuperview()
         detailView.style(a, font: font)
         detailView.isHidden = true
@@ -784,6 +802,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             }
             if !a.showIcons {
                 content.image = nil
+            } else if item.kind == .application, let glyph = appGlyphs.glyph(for: item.title) {
+                content.image = glyphImage(glyph)
             } else if let path = item.iconPath {
                 content.image = IconCache.shared.icon(for: path, points: points, scale: scale, space: space)
             } else if let ready = item.image {
@@ -795,6 +815,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         if (0..<shown).contains(where: { rows[$0].content != wanted[$0] || rows[$0].frame.width != listWidth }) { place(wanted) }
         for (i, row) in rows.enumerated() where row.isHidden != (i >= shown) { row.isHidden = i >= shown }
+        for (i, line) in ruleViews.enumerated() {
+            let divides = i > 0 && i < shown && results[offset + i].kind != results[offset + i - 1].kind
+            if divides { line.frame = NSRect(x: a.padding, y: headerHeight + Double(i) * a.rowHeight, width: listWidth, height: 1) }
+            if line.isHidden == divides { line.isHidden = !divides }
+        }
         let selectedRow = selected - offset
         if selectedRow >= 0 && selectedRow < shown {
             let frame = rows[selectedRow].frame
@@ -881,7 +906,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if symbol == "raymarch" {
             source = NSImage(cgImage: AppIcon.image(config.icon, pixels: 256), size: NSSize(width: size, height: size))
         } else if let sf = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: .regular)
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.7, weight: Self.fontWeight(config.appearance.symbolWeight))
                 .applying(NSImage.SymbolConfiguration(paletteColors: [color]))) {
             source = sf
         } else {
@@ -897,6 +922,39 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         let image = rasterized(source, points: size)
         symbolCache[symbol] = image
+        return image
+    }
+
+    private static func fontWeight(_ weight: SymbolWeight) -> NSFont.Weight {
+        switch weight {
+        case .ultralight: .ultraLight
+        case .thin: .thin
+        case .light: .light
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        }
+    }
+
+    /// An app's glyph from sketchybar-app-font, which draws ":name:" as one figure, in the text color.
+    /// nil without the font, so the app keeps its icon.
+    private func glyphImage(_ glyph: String) -> CGImage? {
+        if let cached = symbolCache[glyph] { return cached }
+        let size = Self.iconPoints(config)
+        guard let font = NSFont(name: "sketchybar-app-font", size: size * 0.7) else { return nil }
+        let text = NSAttributedString(string: glyph, attributes: [.font: font, .foregroundColor: NSColor(config.appearance.foreground)])
+        // Centered by its ink: the figures have more room after them than before.
+        let line = CTLineCreateWithAttributedString(text)
+        let source = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let ink = CTLineGetImageBounds(line, ctx)
+            ctx.textPosition = CGPoint(x: rect.midX - ink.midX, y: rect.midY - ink.midY)
+            CTLineDraw(line, ctx)
+            return true
+        }
+        let image = rasterized(source, points: size)
+        symbolCache[glyph] = image
         return image
     }
 

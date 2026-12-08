@@ -68,6 +68,15 @@ import Testing
         #expect(throws: (any Error).self) { try Config.parse("[appearance]\nmarker = \"ochre\"") }
     }
 
+    @Test func symbolWeightRuleAndAppGlyphsAreOffUntilSet() throws {
+        let d = Config.standard.appearance
+        #expect(d.symbolWeight == .regular && d.rule == nil && d.appGlyphs.isEmpty)
+        let c = try Config.parse("[appearance]\nsymbol_weight = \"light\"\nrule = \"#3B3A3D\"\napp_glyphs = \"~/icon_map.sh\"")
+        let hair = try RGBA(hex: "#3B3A3D")
+        #expect(c.appearance.symbolWeight == .light && c.appearance.rule == hair && c.appearance.appGlyphs == "~/icon_map.sh")
+        #expect(throws: (any Error).self) { try Config.parse("[appearance]\nsymbol_weight = \"hairline\"") }
+    }
+
     @Test func badValuesThrow() {
         #expect(throws: (any Error).self) { try Config.parse("hotkey = \"hyper+x\"") }
         #expect(throws: (any Error).self) { try Config.parse("[appearance]\nwidth = \"wide\"") }
