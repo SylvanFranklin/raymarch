@@ -133,18 +133,12 @@ public struct Config {
         public var placeholder: String
     }
 
-    /// The app icon, drawn from a geometric template or a picture when the bundle is built.
+    /// The app icon, a picture (assets/icons) put into the bundle when it is built.
     public struct Icon: Equatable {
-        public enum Style: String, CaseIterable { case trace, march, orbit, rings, prism, grid, chevron, sphere
-            /// Pictures (assets/icons). They have their own colors and shape.
+        public enum Style: String, CaseIterable {
             case eyeLight = "eye_light", eyeGreen = "eye_green", eyeDark = "eye_dark"
         }
-        public enum Shape: String, CaseIterable { case squircle, circle, square }
         public var style: Style
-        public var shape: Shape
-        public var background: RGBA
-        public var foreground: RGBA
-        public var accent: RGBA
     }
 
     public var hotkey: KeyCombo
@@ -310,18 +304,12 @@ public struct Config {
     max_items = 50
     placeholder = "search colors"
 
-    # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure or a picture.
-    # It is drawn into the bundle when the app is built, so run make install after changing it.
+    # The app icon shown in Finder, Spotlight and the launcher: a picture.
+    # It is put into the bundle when the app is built, so run make install after changing it.
     # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
     # raymarch:pick_icon shows every style, sets style, then builds and installs from the source if it is there.
     [icon]
-    # style: trace, march, orbit, rings, prism, grid, chevron or sphere are figures.
-    # eye_light, eye_green and eye_dark are pictures: shape and the colors do not apply to them.
-    style = "trace"
-    shape = "squircle"   # squircle, circle or square
-    background = ""      # empty = appearance.background
-    foreground = ""      # empty = appearance.foreground
-    accent = ""          # empty = appearance.accent
+    style = "eye_green"  # eye_light, eye_green or eye_dark
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise"), "raymarch" for Raymarch's logo ([icon]),
@@ -783,24 +771,11 @@ public struct Config {
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
         )
-        func iconColor(_ k: String, _ fallback: RGBA) throws -> RGBA {
-            let hex = try get("icon", k, \.string)
-            return hex.isEmpty ? fallback : try RGBA(hex: hex)
+        let iconStyle = try get("icon", "style", \.string)
+        guard let style = Icon.Style(rawValue: iconStyle.lowercased()) else {
+            throw ConfigError("icon.style must be one of \(Icon.Style.allCases.map(\.rawValue).joined(separator: ", ")), not '\(iconStyle)'")
         }
-        func choice<T: RawRepresentable & CaseIterable>(_ k: String, _: T.Type) throws -> T where T.RawValue == String {
-            let name = try get("icon", k, \.string)
-            guard let v = T(rawValue: name.lowercased()) else {
-                throw ConfigError("icon.\(k) must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")), not '\(name)'")
-            }
-            return v
-        }
-        icon = Icon(
-            style: try choice("style", Icon.Style.self),
-            shape: try choice("shape", Icon.Shape.self),
-            background: try iconColor("background", appearance.background),
-            foreground: try iconColor("foreground", appearance.foreground),
-            accent: try iconColor("accent", appearance.accent)
-        )
+        icon = Icon(style: style)
         func stringTable(_ section: String, _ key: String) throws -> [String: String] {
             try get(section, key) { v -> [String: String]? in
                 guard let t = v.table else { return nil }

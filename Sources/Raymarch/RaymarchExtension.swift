@@ -263,13 +263,13 @@ final class RaymarchExtension: LauncherExtension {
 
     // MARK: Pick icon
 
-    /// Row pictures, by icon and size.
+    /// Row pictures, by style and size.
     private var iconThumbs: [String: NSImage] = [:]
     private var iconsCleared = false
     private static let iconDir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Caches/dev.raymarch.Raymarch/icons")
 
-    /// Every icon style in the configured colors and shape, the selected one large beside the list.
+    /// Every icon style, the selected one large beside the list.
     var iconMode: PanelMode {
         PanelMode(name: "pick-icon", placeholder: "search icons", search: { [unowned self] q in
             let icon = (try? Config.load(from: ConfigLocation.url).icon) ?? Config.standard.icon
@@ -352,16 +352,8 @@ final class RaymarchExtension: LauncherExtension {
         host.refresh("pick-icon")
     }
 
-    /// Names one drawing: the style, and for a figure its shape and colors.
-    private static func iconKey(_ icon: Config.Icon) -> String {
-        guard IconArt.png[icon.style.rawValue] == nil else { return icon.style.rawValue }
-        let colors = [icon.background, icon.foreground, icon.accent].flatMap { [$0.r, $0.g, $0.b, $0.a] }
-            .map { String(Int(($0 * 255).rounded()), radix: 16) }.joined(separator: "-")
-        return "\(icon.style.rawValue)-\(icon.shape.rawValue)-\(colors)"
-    }
-
     private func iconThumb(_ icon: Config.Icon, points: CGFloat) -> NSImage {
-        let key = "\(Self.iconKey(icon))@\(Int(points))"
+        let key = "\(icon.style.rawValue)@\(Int(points))"
         if let hit = iconThumbs[key] { return hit }
         let made = NSImage(cgImage: AppIcon.image(icon, pixels: Int(points * 2)), size: NSSize(width: points, height: points))
         iconThumbs[key] = made
@@ -375,7 +367,7 @@ final class RaymarchExtension: LauncherExtension {
             iconsCleared = true
             try? fm.removeItem(at: Self.iconDir)
         }
-        let key = Self.iconKey(icon)
+        let key = icon.style.rawValue
         let url = Self.iconDir.appendingPathComponent(key + ".png")
         if !fm.fileExists(atPath: url.path) {
             do {
@@ -383,10 +375,8 @@ final class RaymarchExtension: LauncherExtension {
                 try AppIcon.writePNG(AppIcon.image(icon, pixels: 1024), to: url)
             } catch { NSLog("raymarch: pick_icon: \(error)") }
         }
-        let picture = IconArt.png[icon.style.rawValue] != nil
         return PanelDetail(id: "icon \(key) \(current)", preview: .image(url), information: [
             ("Style", icon.style.rawValue, nil),
-            ("Kind", picture ? "picture" : "figure", nil),
             ("Current", current ? "yes" : "no", nil),
             ("Enter", installTarget != nil ? "builds and restarts Raymarch" : "sets icon.style", nil),
         ])
