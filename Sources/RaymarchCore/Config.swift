@@ -509,9 +509,9 @@ public struct Config {
 
     # Uninstall: on an app in the root search, Actions > Uninstall (keybinds.uninstall, cmd+x) shows what
     # goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
-    # agents). Enter on a file keeps it; Enter on the first row uninstalls. An app that a Homebrew cask
-    # installed is removed with brew (uninstall --zap); what is left after that, and every other app, goes
-    # to the Trash, so it can be put back. Finder asks for an administrator when an item needs one.
+    # agents). Enter on a file keeps it; Enter on the first row uninstalls. The app and its files go to
+    # the Trash, so they can be put back. For an app that a Homebrew cask installed, brew then removes the
+    # cask (uninstall --zap --force). Finder asks for an administrator when an item needs one.
     # Apps of macOS have no such action.
     [extensions.uninstall]
     enabled = false

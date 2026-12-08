@@ -91,8 +91,9 @@ app through a socket that only your user can open. The key stays in the app. A l
 its files in `~/Library` (settings, caches, containers, saved state, logs, launch agents), each with its
 size. Enter on a file keeps it. Enter on the first row uninstalls:
 
-- An app that a Homebrew cask installed is removed with `brew uninstall --zap`, so Homebrew knows.
-- What is left after that, and every other app, goes to the Trash. You can put it back.
+- The app and its files go to the Trash. You can put them back.
+- For an app that a Homebrew cask installed, `brew uninstall --zap --force` then removes the cask, so Homebrew knows.
+  brew is stopped if it is not done after 2 minutes.
 - Finder asks for an administrator when an item needs one. Apps of macOS are not listed.
 
 ## Semantic search

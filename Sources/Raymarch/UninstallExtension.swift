@@ -3,10 +3,12 @@ import RaymarchCore
 
 /// Uninstall, in an app's actions menu (keybinds.uninstall), removes the app and what it left behind.
 /// It shows what goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
-/// agents). Enter on a file keeps it or marks it again; Enter on the first row uninstalls. An app that
-/// a Homebrew cask installed is removed with brew (uninstall --zap), so Homebrew knows; what is left
-/// after that, and every other app, goes to the Trash, so it can be put back. An item that Raymarch
-/// may not move is given to Finder, which asks for an administrator. Apps of macOS are not listed.
+/// agents). Enter on a file keeps it or marks it again; Enter on the first row uninstalls. The app and
+/// its files go to the Trash, so they can be put back. For an app that a Homebrew cask installed, brew
+/// then removes the cask (uninstall --zap --force), so Homebrew knows. The app goes first: brew copies
+/// an app back into its Caskroom before it removes it, which takes long, and a brew that stops there
+/// leaves a cask that it can't remove again. An item that Raymarch may not move is given to Finder,
+/// which asks for an administrator. Apps of macOS are not listed.
 @MainActor
 final class UninstallExtension: LauncherExtension {
     static let id = "uninstall"
@@ -138,7 +140,7 @@ final class UninstallExtension: LauncherExtension {
                 let known = going.compactMap { sizes[$0] }
                 let total = known.count == going.count ? Self.text(known.reduce(0, +)) : "…"
                 // brew's zap would take a file that is marked to stay.
-                let how = t.cask == nil ? "to the Trash" : keep.isEmpty ? "brew --zap, then the Trash" : "brew, then the Trash"
+                let how = t.cask == nil ? "to the Trash" : keep.isEmpty ? "to the Trash, then brew --zap" : "to the Trash, then brew"
                 var rows = [PanelItem(title: "Uninstall \(t.app.name)", iconPath: nil, symbol: "xmark.bin",
                                       kind: ItemKind(label: "\(going.count) \(going.count == 1 ? "item" : "items"), \(total): \(how)", standalone: true), keepsOpen: true) { [unowned self] in perform() },
                             PanelItem(title: (t.app.path as NSString).abbreviatingWithTildeInPath, iconPath: t.app.path,
@@ -178,20 +180,25 @@ final class UninstallExtension: LauncherExtension {
         Task {
             await Self.quit(path: t.app.path, bundleID: t.bundleID)
             var rows: [Row] = []
+            say("Moving the app to the Trash…")
+            let appItems = [appURL].filter { FileManager.default.fileExists(atPath: $0.path) }
+            var failed = await Task.detached(priority: .userInitiated) { Self.trash(appItems) }.value
             if let cask = t.cask, usesBrew {
                 say("brew uninstall \(cask)…")
-                let args = ["uninstall", "--cask"] + (kept.isEmpty ? ["--zap"] : []) + [cask]
+                let args = AppUninstall.brewArguments(cask: cask, zap: kept.isEmpty)
                 let problem = await Task.detached(priority: .userInitiated) { Self.brew(args) }.value
                 if let problem {
-                    rows.append(Row(title: "Homebrew did not remove \(cask): \(problem)", symbol: "exclamationmark.triangle", label: "Moved to the Trash instead"))
+                    rows.append(Row(title: "Homebrew did not remove \(cask): \(problem)", symbol: "exclamationmark.triangle", label: "brew still lists it"))
                 } else {
                     rows.append(Row(title: "Homebrew removed the cask \(cask)", symbol: "shippingbox"))
                 }
             }
             say("Moving files to the Trash…")
-            let items = ([appURL] + t.leftovers).filter { !kept.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
-            let failed = await Task.detached(priority: .userInitiated) { Self.trash(items) }.value
-            let moved = items.count - failed.count
+            let rest = t.leftovers.filter { !kept.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
+            failed += await Task.detached(priority: .userInitiated) { Self.trash(rest) }.value
+            // brew can remove what Raymarch could not.
+            failed = failed.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+            let moved = appItems.count + rest.count - failed.count
             let gone = !FileManager.default.fileExists(atPath: t.app.path)
             var first = Row(title: gone ? "Uninstalled \(t.app.name)" : "\(t.app.name) is still there", symbol: gone ? "checkmark.circle" : "xmark.octagon")
             if moved > 0 { first.label = "\(moved) \(moved == 1 ? "item" : "items") in the Trash" }
@@ -224,8 +231,10 @@ final class UninstallExtension: LauncherExtension {
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
 
-    /// Runs brew with no questions; nil when it succeeded, else why it did not.
-    private nonisolated static func brew(_ args: [String]) -> String? {
+    /// Runs brew with no questions; nil when it succeeded, else why it did not. A brew that is not done
+    /// after 'limit' seconds is stopped. Its output goes to a file: a pipe stays open for as long as a
+    /// process that brew started has it, and reading it to the end would wait for that process.
+    private nonisolated static func brew(_ args: [String], limit: TimeInterval = 120) -> String? {
         guard let path = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             return "Homebrew was not found"
         }
@@ -240,14 +249,24 @@ final class UninstallExtension: LauncherExtension {
         // With no terminal, sudo can't ask: a cask that needs an administrator fails, and the Trash takes over.
         env["SUDO_ASKPASS"] = "/usr/bin/false"
         p.environment = env
-        let out = Pipe()
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-brew-\(UUID().uuidString).log")
+        guard FileManager.default.createFile(atPath: log.path, contents: nil), let out = try? FileHandle(forWritingTo: log) else {
+            return "no file for brew's output"
+        }
+        defer { try? out.close(); try? FileManager.default.removeItem(at: log) }
         p.standardOutput = out
         p.standardError = out
         p.standardInput = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
         do { try p.run() } catch { return error.localizedDescription }
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
+        if done.wait(timeout: .now() + limit) == .timedOut {
+            p.terminate()
+            if done.wait(timeout: .now() + 3) == .timedOut { kill(p.processIdentifier, SIGKILL) }
+            return "brew was not done after \(Int(limit)) seconds"
+        }
         guard p.terminationStatus != 0 else { return nil }
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
         let lines = text.split(separator: "\n").map(String.init)
         return lines.last(where: Brew.isError).flatMap(Brew.status(forLine:)) ?? "brew exited with status \(p.terminationStatus)"
     }

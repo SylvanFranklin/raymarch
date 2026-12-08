@@ -60,4 +60,9 @@ import Testing
         #expect(casks.token(appPath: "/Applications/Renamed.app", bundleID: nil) == "karabiner-elements")
         #expect(casks.token(appPath: "/Applications/Other.app", bundleID: "com.other") == nil)
     }
+
+    @Test func brewForgetsACaskWhoseAppIsGone() {
+        #expect(AppUninstall.brewArguments(cask: "firefox", zap: true) == ["uninstall", "--cask", "--force", "--zap", "firefox"])
+        #expect(AppUninstall.brewArguments(cask: "firefox", zap: false) == ["uninstall", "--cask", "--force", "firefox"])
+    }
 }

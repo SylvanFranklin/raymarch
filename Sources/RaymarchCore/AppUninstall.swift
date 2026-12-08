@@ -51,6 +51,13 @@ public enum AppUninstall {
         return out
     }
 
+    /// What brew gets to remove a cask after its app went to the Trash. --force, because without it brew
+    /// stops at a cask whose app is not in place, or whose app is in the Caskroom (a brew that stopped
+    /// before). --zap also removes the files the cask lists; not when a file is marked to stay.
+    public static func brewArguments(cask: String, zap: Bool) -> [String] {
+        ["uninstall", "--cask", "--force"] + (zap ? ["--zap"] : []) + [cask]
+    }
+
     /// Why an app can't be uninstalled; nil when it can.
     public static func refusal(appPath: String, bundleID: String?) -> String? {
         if appPath.hasPrefix("/System/") { return "macOS owns this app" }
