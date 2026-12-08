@@ -64,8 +64,10 @@ final class PDFExtension: LauncherExtension {
             let found = PDFs.list(in: folders)
             await MainActor.run { [weak self] in
                 guard let self, self.listing == generation else { return }
+                // The first listing always redraws: an empty one must replace the "Listing PDFs…" row too.
+                let first = !self.loaded
                 self.loaded = true
-                if found != self.docs {
+                if first || found != self.docs {
                     self.docs = found
                     self.host.refresh(Self.modeName)
                 }
@@ -77,6 +79,10 @@ final class PDFExtension: LauncherExtension {
         PanelMode(name: Self.modeName, placeholder: placeholder) { [unowned self] q in
             if !loaded {
                 return PanelResults([PanelItem(title: "Listing PDFs…", iconPath: nil, keepsOpen: true, busy: true) {}])
+            }
+            if docs.isEmpty {
+                let places = folders.map { FileSearch.folder(of: $0 + "/x", home: home) }.joined(separator: ", ")
+                return PanelResults([PanelItem(title: "No PDFs in \(places)", iconPath: nil, keepsOpen: true) {}])
             }
             let shown = PDFs.search(docs, q)
             return PanelResults(count: shown.count) { [unowned self] i in
