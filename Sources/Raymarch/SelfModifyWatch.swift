@@ -15,8 +15,9 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
         .flatMap { try? JSONDecoder().decode(SelfModifyRuns.self, from: $0) } ?? SelfModifyRuns()
     var notify = true
     var opensAgent = true
-    /// The work of reading every agent; set by the rex extension while it is on.
-    var fetch: (() -> (@Sendable () async -> [RexAgents.Agent]?)?)? { didSet { watch() } }
+    /// The work of reading the agents in the given panes (nil: every agent); set by the rex extension
+    /// while it is on.
+    var fetch: (() -> (@Sendable (Set<String>?) async -> [RexAgents.Agent]?)?)? { didSet { watch() } }
     /// Opens the launcher, for a click on the notification.
     var show: () -> Void = {}
     /// Brings Rex forward on an agent's pane; set by the rex extension.
@@ -119,13 +120,15 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
             while true {
                 let panes = runs.watching
                 guard !panes.isEmpty, let work = fetch?() else { polling = false; return }
-                if let agents = await work() {
+                if let agents = await work(panes) {
                     var found: [String: RexAgents.Agent] = [:]
                     for a in agents where panes.contains(a.terminal.blockID) { found[a.terminal.blockID] = a }
                     let before = runs
                     let done = runs.update(found.mapValues(\.state))
                     if runs != before { save() }
                     for r in done { post(r, found[r.pane]) }
+                    // The rows show the finished agents at once, with no new fetch.
+                    if !done.isEmpty { pendingChanged() }
                 }
                 try? await Task.sleep(for: .seconds(3))
             }
@@ -161,7 +164,7 @@ final class SelfModifyWatch: NSObject, UNUserNotificationCenterDelegate {
     /// Shows the agent the notification was about, or the launcher when it can't be found.
     private func clicked(_ pane: String?) async {
         if opensAgent, let pane, let showAgent, let work = fetch?(),
-           let agent = await work()?.first(where: { $0.terminal.blockID == pane }) {
+           let agent = await work([pane])?.first(where: { $0.terminal.blockID == pane }) {
             showAgent(agent)
             opened(pane)
         } else {

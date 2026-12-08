@@ -217,7 +217,10 @@ final class AgentList<Agent: Sendable> {
     }
 
     private func rows(for query: String) -> [PanelItem] {
-        if !polling { polling = true; load() }
+        // A search for the hidden panel does not start the repeated fetches, which go on only while the
+        // launcher is open. It fetches one time when there is nothing yet, so the first opening has rows.
+        if host.warming() { if fetched == nil, !polling { load() } }
+        else if !polling { polling = true; load() }
         guard case .loaded(let found) = state else { return [] }
         let shown = query.trimmingCharacters(in: .whitespaces).isEmpty
             ? found.labels.indices.filter { found.labels[$0].finished != nil }

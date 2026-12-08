@@ -2,6 +2,18 @@ import AppKit
 import CryptoKit
 import RaymarchCore
 
+/// The TIFF of a copied image, made only when an app asks for it. Most apps take the PNG, and the TIFF
+/// of a large image takes 70 ms to make, which would delay the paste.
+private final class TIFFProvider: NSObject, NSPasteboardItemDataProvider {
+    private let png: Data
+    init(png: Data) { self.png = png }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .tiff, let tiff = NSImage(data: png)?.tiffRepresentation else { return }
+        item.setData(tiff, forType: .tiff)
+    }
+}
+
 /// Polls the general pasteboard for new text and images and keeps the history (and its files) up to date.
 @MainActor
 final class ClipboardMonitor {
@@ -11,6 +23,11 @@ final class ClipboardMonitor {
     private var lastChange = NSPasteboard.general.changeCount
     /// Row-sized thumbnails by image file, kept so each row finds the same image again.
     private var thumbnails: [String: NSImage] = [:]
+    private var thumbnailsAsked: Set<String> = []
+    /// A thumbnail that was asked for is ready.
+    var onThumbnail: () -> Void = {}
+    /// Kept while its image is on the pasteboard.
+    private var tiffProvider: TIFFProvider?
 
     /// Pasteboard types apps use to say a copy must not be recorded (see nspasteboard.org).
     private static let ignoredTypes: Set<String> = [
@@ -115,8 +132,12 @@ final class ClipboardMonitor {
         pb.clearContents()
         if let image = entry.image {
             guard let png = try? Data(contentsOf: imageURL(image)) else { return }
-            pb.setData(png, forType: .png)
-            if let tiff = NSImage(data: png)?.tiffRepresentation { pb.setData(tiff, forType: .tiff) }
+            let item = NSPasteboardItem()
+            item.setData(png, forType: .png)
+            let provider = TIFFProvider(png: png)
+            tiffProvider = provider
+            item.setDataProvider(provider, forTypes: [.tiff])
+            pb.writeObjects([item])
         } else {
             pb.setString(entry.text, forType: .string)
         }
@@ -126,18 +147,26 @@ final class ClipboardMonitor {
         if history.add(again) { save() }
     }
 
-    /// A small version of an entry's image for its row.
+    /// A small version of an entry's image for its row. Making one reads the whole image (70 ms for a
+    /// large one), so it is made off the main thread: nil until it is ready, then `onThumbnail` runs.
     func thumbnail(_ image: ClipImage, points: CGFloat) -> NSImage? {
         if let hit = thumbnails[image.file] { return hit }
-        let url = imageURL(image) as CFURL
-        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                       kCGImageSourceThumbnailMaxPixelSize: Int(points * 4)] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-        let made = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        if thumbnails.count > 512 { thumbnails = [:] }
-        thumbnails[image.file] = made
-        return made
+        // One that is being made, or could not be made, is not started again.
+        guard thumbnailsAsked.insert(image.file).inserted else { return nil }
+        let url = imageURL(image), file = image.file, edge = Int(points * 4)
+        Task.detached(priority: .userInitiated) {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return }
+            await MainActor.run {
+                if self.thumbnails.count > 512 { self.thumbnails = [:]; self.thumbnailsAsked = [] }
+                self.thumbnails[file] = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                self.thumbnailsAsked.remove(file)
+                self.onThumbnail()
+            }
+        }
+        return nil
     }
 
     private func save() {

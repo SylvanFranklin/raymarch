@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import RaymarchCore
 
 /// The selected item's preview above a table of information, beside the list. Coordinates are flipped.
@@ -133,9 +134,58 @@ final class DetailView: FlippedView {
             text.isHidden = true
             terminal.isHidden = true
             image.isHidden = false
-            image.image = NSImage(contentsOf: url)
             image.frame = area
+            showImage(url, id: detail.id, in: area.size)
         }
+    }
+
+    /// The last image previews, at the size they were shown.
+    private static let previews: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 8
+        return cache
+    }()
+
+    /// Shows the image file, no larger than `area`. Reading a large image takes 100 ms, so it is read off
+    /// the main thread, at the size it shows and no larger; the pane is empty until then.
+    private func showImage(_ url: URL, id: String, in area: NSSize) {
+        let scale = window?.backingScaleFactor ?? 2
+        let key = "\(url.path) \(Int(area.width))x\(Int(area.height))@\(scale)" as NSString
+        if let hit = Self.previews.object(forKey: key) { image.image = hit; return }
+        image.image = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let (pixels, size) = DetailView.preview(url, fitting: area, scale: scale) else { return }
+            DispatchQueue.main.async { [weak self] in
+                let made = NSImage(cgImage: pixels, size: size)
+                DetailView.previews.setObject(made, forKey: key)
+                // The selection may have moved on.
+                if let self, self.shown == id { self.image.image = made }
+            }
+        }
+    }
+
+    /// The image's pixels for a preview in `area`, and the size in points to show them at: the image's
+    /// own size (a Retina screenshot is half its pixels), made smaller to fit, never larger.
+    nonisolated private static func preview(_ url: URL, fitting area: NSSize, scale: CGFloat) -> (CGImage, NSSize)? {
+        guard area.width > 0, area.height > 0, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              var w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              var h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, w > 0, h > 0 else { return nil }
+        var dpiW = (props[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
+        var dpiH = (props[kCGImagePropertyDPIHeight] as? NSNumber)?.doubleValue ?? 72
+        if dpiW <= 0 { dpiW = 72 }
+        if dpiH <= 0 { dpiH = 72 }
+        // Orientations 5 to 8 turn the image on its side.
+        if let o = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue, o >= 5 { swap(&w, &h); swap(&dpiW, &dpiH) }
+        let points = NSSize(width: w * 72 / dpiW, height: h * 72 / dpiH)
+        let k = min(1, area.width / points.width, area.height / points.height)
+        let shown = NSSize(width: points.width * k, height: points.height * k)
+        let edge = min(max(w, h), (max(shown.width, shown.height) * scale).rounded(.up))
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceShouldCacheImmediately: true,
+                       kCGImageSourceThumbnailMaxPixelSize: Int(max(1, edge))] as CFDictionary
+        guard let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        return (pixels, shown)
     }
 
     /// The lines that fit, ending `termBack` lines before the last.
@@ -174,8 +224,16 @@ final class DetailView: FlippedView {
         let base = (a.fontSize * 0.7).rounded()
         let plain = NSFont.monospacedSystemFont(ofSize: base, weight: .regular)
         guard a.terminalFit else { return plain }
+        // The widest line, without the spaces at its end; counted in place, with no copy of the text.
         let cols = lines.map { line in
-            String(line.map(\.text).joined().reversed().drop(while: \.isWhitespace).reversed()).count
+            var count = 0, trailing = 0
+            for run in line {
+                for ch in run.text {
+                    count += 1
+                    trailing = ch.isWhitespace ? trailing + 1 : 0
+                }
+            }
+            return count - trailing
         }.max() ?? 0
         guard cols > 0 else { return plain }
         let advance = ("M" as NSString).size(withAttributes: [.font: plain]).width

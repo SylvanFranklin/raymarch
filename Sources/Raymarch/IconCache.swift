@@ -26,6 +26,9 @@ final class IconCache: @unchecked Sendable {
         return dir
     }()
 
+    /// Writes the icon files, one at a time.
+    private let writes = DispatchQueue(label: "raymarch.icons", qos: .utility)
+
     /// The pixel layout shared by the icons and the rows they are drawn into.
     static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
@@ -53,9 +56,14 @@ final class IconCache: @unchecked Sendable {
                 source.draw(in: whole)
                 NSGraphicsContext.restoreGraphicsState()
             }
-            if let image, let out = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil) {
-                CGImageDestinationAddImage(out, image, nil)
-                CGImageDestinationFinalize(out)
+            // The file is for later launches; the thread that asked (the main thread, for a file not
+            // loaded ahead) does not wait for it.
+            if let image {
+                writes.async {
+                    guard let out = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil) else { return }
+                    CGImageDestinationAddImage(out, image, nil)
+                    CGImageDestinationFinalize(out)
+                }
             }
         }
         guard let image else { return nil }
