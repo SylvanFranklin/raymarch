@@ -8,7 +8,8 @@ import RaymarchCore
 final class KeePassXCExtension: LauncherExtension {
     static let id = "keepassxc"
     private static let modeName = "keepassxc"
-    private static let keychainService = "Raymarch KeePassXC"
+    /// The vault extension reads the master password from here too, for its import.
+    static let keychainService = "Raymarch KeePassXC"
 
     private let host: ExtensionHost
     private var database = "", keyFile = "", placeholder = ""
@@ -146,7 +147,7 @@ final class KeePassXCExtension: LauncherExtension {
             guard let self else { return }
             let r = await run("show", ["-s", "-a", "Password", database, entry], password: password)
             guard r.code == 0 else { NSLog("raymarch: keepassxc: \(failure(r))"); return }
-            copy(KeePassXC.attribute(fromShow: r.stdout))
+            SecretClipboard.copy(KeePassXC.attribute(fromShow: r.stdout), clearAfter: clearAfter)
             if paste { host.paste() }
         }
     }
@@ -159,23 +160,6 @@ final class KeePassXCExtension: LauncherExtension {
         }
         let line = r.stderr.split(separator: "\n").first { !$0.hasPrefix("Enter password") }
         return line.map(String.init) ?? "keepassxc-cli exited with status \(r.code)"
-    }
-
-    /// Copies marked concealed and transient, and cleared after clear_after seconds if still on the clipboard.
-    private func copy(_ secret: String) {
-        let pb = NSPasteboard.general
-        let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-        let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
-        pb.clearContents()
-        pb.declareTypes([.string, concealed, transient], owner: nil)
-        pb.setString(secret, forType: .string)
-        pb.setString("", forType: concealed)
-        pb.setString("", forType: transient)
-        guard clearAfter > 0 else { return }
-        let change = pb.changeCount
-        DispatchQueue.main.asyncAfter(deadline: .now() + clearAfter) {
-            if pb.changeCount == change { pb.clearContents() }
-        }
     }
 
     // MARK: Master password
