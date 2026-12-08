@@ -82,7 +82,7 @@ app through a socket that only your user can open. The key stays in the app. A l
 
 ## Uninstall
 
-`[extensions.uninstall]` adds `uninstall:app`. It lists the apps. Enter on one shows what goes: the app, and
+`[extensions.uninstall]` adds Uninstall to the actions of each app (⌘K, or ⌘X on the app). It shows what goes: the app, and
 its files in `~/Library` (settings, caches, containers, saved state, logs, launch agents), each with its
 size. Enter on a file keeps it. Enter on the first row uninstalls:
 

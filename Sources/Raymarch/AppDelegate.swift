@@ -298,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
         if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
             let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
-            return next.hasSuffix(".app") ? uninstaller.reviewMode(forAppAt: next) : uninstaller.listMode
+            if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }
         }
         if CommandLine.arguments.contains("--prompt") {
             return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
@@ -340,7 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
     ]
-    /// Kept by name for --uninstall.
+    /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
+    private var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
+    /// Kept by name for the Uninstall action of an app's row, and for --uninstall.
     private lazy var uninstaller = UninstallExtension(host: extensionHost)
     /// Kept by name for --pick-icon.
     private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
@@ -546,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func item(for hit: Hit, key: String, typed: String? = nil) -> PanelItem {
         switch hit {
         case .app(let entry):
-            return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
+            var row = PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                              shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path]?.keys,
                              // A suggested shortcut is marked with the icon of the app that defines it.
                              shortcutBadge: hotkey(for: .app(entry.name)) == nil ? appShortcuts[entry.path].flatMap { badgePath($0.source) } : nil,
@@ -557,6 +559,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    configuration: NSWorkspace.OpenConfiguration())
                 recordLaunch(key)
             }
+            if uninstallOn, UninstallExtension.offers(entry.path) {
+                row.uninstall = { [unowned self] in uninstaller.review(path: entry.path, name: entry.name) }
+            }
+            return row
         case .command(let c):
             return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
                              kind: .command,

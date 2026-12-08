@@ -123,6 +123,8 @@ public struct Config {
         public var saveLink: [KeyCombo]
         /// On a saved link: open a view that takes the link's alias.
         public var setAlias: [KeyCombo]
+        /// On an app, with the uninstall extension on: show what uninstalling it removes.
+        public var uninstall: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -281,6 +283,9 @@ public struct Config {
     # On a saved link, with link_aliases on: type an alias for it and press Enter (Actions > Set Alias).
     # With nothing typed, Enter removes the alias the link has.
     set_alias = ["cmd+e"]
+    # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
+    # Nothing is removed before Enter in that view.
+    uninstall = ["cmd+x"]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -339,7 +344,6 @@ public struct Config {
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
-    "uninstall:app" = "xmark.bin"
     "system_settings:search" = "gearshape.2"
     "menu_bar:search" = "menubar.rectangle"
     "screenshot:screen" = "display"
@@ -480,11 +484,12 @@ public struct Config {
     [extensions.brew]
     enabled = true
 
-    # Uninstall: uninstall:app lists the apps; Enter on one shows what goes: the app, and its files in
-    # ~/Library (settings, caches, containers, saved state, logs, launch agents). Enter on a file keeps
-    # it; Enter on the first row uninstalls. An app that a Homebrew cask installed is removed with brew
-    # (uninstall --zap); what is left after that, and every other app, goes to the Trash, so it can be
-    # put back. Finder asks for an administrator when an item needs one. Apps of macOS are not listed.
+    # Uninstall: on an app in the root search, Actions > Uninstall (keybinds.uninstall, cmd+x) shows what
+    # goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
+    # agents). Enter on a file keeps it; Enter on the first row uninstalls. An app that a Homebrew cask
+    # installed is removed with brew (uninstall --zap); what is left after that, and every other app, goes
+    # to the Trash, so it can be put back. Finder asks for an administrator when an item needs one.
+    # Apps of macOS have no such action.
     [extensions.uninstall]
     enabled = false
     brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
@@ -768,7 +773,8 @@ public struct Config {
             openInApp: try combos("open_in_app"),
             closeAgent: try combos("close_agent"),
             saveLink: try combos("save_link"),
-            setAlias: try combos("set_alias")
+            setAlias: try combos("set_alias"),
+            uninstall: try combos("uninstall")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))

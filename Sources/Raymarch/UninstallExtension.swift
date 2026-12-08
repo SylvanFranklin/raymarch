@@ -1,8 +1,8 @@
 import AppKit
 import RaymarchCore
 
-/// uninstall:app removes an app and what it left behind. It lists the apps; Enter on one shows what
-/// goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
+/// Uninstall, in an app's actions menu (keybinds.uninstall), removes the app and what it left behind.
+/// It shows what goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
 /// agents). Enter on a file keeps it or marks it again; Enter on the first row uninstalls. An app that
 /// a Homebrew cask installed is removed with brew (uninstall --zap), so Homebrew knows; what is left
 /// after that, and every other app, goes to the Trash, so it can be put back. An item that Raymarch
@@ -10,7 +10,7 @@ import RaymarchCore
 @MainActor
 final class UninstallExtension: LauncherExtension {
     static let id = "uninstall"
-    private static let listName = "uninstall", reviewName = "uninstall-review"
+    private static let reviewName = "uninstall-review"
     private let host: ExtensionHost
     private var usesBrew = true
     private var casks = AppUninstall.Casks()
@@ -19,47 +19,28 @@ final class UninstallExtension: LauncherExtension {
 
     func apply(_ s: ExtensionSettings) throws { usesBrew = try s.bool("brew") }
 
-    var commands: [Command] {
-        [Command(id: "app", title: "app", keepsOpen: true) { [unowned self] in
-            casks = usesBrew ? AppUninstall.casks() : AppUninstall.Casks()
-            host.present(listMode, "")
-        }]
-    }
-
-    // MARK: The list of apps
+    // MARK: The app
 
     private struct App {
         let path: String
         let name: String
     }
 
+    /// The other apps, whose files must stay.
     private var apps: [App] {
         let all = host.catalog()
         var out: [App] = []
-        for (key, name) in zip(all.keys, all.names) where key.hasPrefix("app:") {
-            let path = String(key.dropFirst(4))
-            if path.hasPrefix("/System/") || path == Bundle.main.bundlePath { continue }
-            out.append(App(path: path, name: name))
-        }
-        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for (key, name) in zip(all.keys, all.names) where key.hasPrefix("app:") { out.append(App(path: String(key.dropFirst(4)), name: name)) }
+        return out
     }
 
-    /// Also what --snapshot --uninstall draws.
-    var listMode: PanelMode {
-        let all = apps
-        if casks.byApp.isEmpty, usesBrew { casks = AppUninstall.casks() }
-        return PanelMode(name: Self.listName, placeholder: "uninstall an app") { [unowned self] q in
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: { $0.name })
-            if shown.isEmpty { return PanelResults([PanelItem(title: "No app matches", iconPath: nil, symbol: "questionmark.app", keepsOpen: true) {}]) }
-            return PanelResults(count: shown.count) { [unowned self] i in
-                let app = shown[i]
-                let cask = casks.byApp[(app.path as NSString).lastPathComponent.lowercased()]
-                return PanelItem(title: app.name, iconPath: app.path, kind: ItemKind(label: cask.map { "Homebrew: \($0)" } ?? "Uninstall", standalone: true),
-                                 keepsOpen: true) { [unowned self] in review(app) }
-            }
-        } onClose: { [unowned self] in
-            host.root("")
-        }
+    /// Whether an app's row gets the Uninstall action: not an app of macOS, and not Raymarch itself.
+    static func offers(_ path: String) -> Bool { !path.hasPrefix("/System/") && path != Bundle.main.bundlePath }
+
+    /// The Uninstall action of an app's row: shows what goes. Nothing is removed before Enter there.
+    func review(path: String, name: String) {
+        casks = usesBrew ? AppUninstall.casks() : AppUninstall.Casks()
+        review(App(path: path, name: name))
     }
 
     // MARK: One app
@@ -158,7 +139,7 @@ final class UninstallExtension: LauncherExtension {
                 let total = known.count == going.count ? Self.text(known.reduce(0, +)) : "…"
                 // brew's zap would take a file that is marked to stay.
                 let how = t.cask == nil ? "to the Trash" : keep.isEmpty ? "brew --zap, then the Trash" : "brew, then the Trash"
-                var rows = [PanelItem(title: "Uninstall \(t.app.name)", iconPath: nil, symbol: host.symbol(Self.qualified("app"), "xmark.bin"),
+                var rows = [PanelItem(title: "Uninstall \(t.app.name)", iconPath: nil, symbol: "xmark.bin",
                                       kind: ItemKind(label: "\(going.count) \(going.count == 1 ? "item" : "items"), \(total): \(how)", standalone: true), keepsOpen: true) { [unowned self] in perform() },
                             PanelItem(title: (t.app.path as NSString).abbreviatingWithTildeInPath, iconPath: t.app.path,
                                       kind: ItemKind(label: sizes[appURL].map(Self.text) ?? "…", standalone: true), keepsOpen: true) {}]
@@ -178,9 +159,7 @@ final class UninstallExtension: LauncherExtension {
                 return PanelResults(rows)
             }
         } onClose: { [unowned self] in
-            if case .working = phase { host.root(""); return }
-            if case .done = phase { host.root(""); return }
-            host.show(listMode, "")
+            host.root("")
         }
     }
 

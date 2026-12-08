@@ -608,6 +608,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 alias()
             })
         }
+        if let uninstall = item.uninstall {
+            entries.append(MenuEntry(title: "Uninstall", keys: config.keybinds.uninstall.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                uninstall()
+            })
+        }
         if let open = item.openInApp {
             entries.append(MenuEntry(title: open.title, keys: config.keybinds.openInApp.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in
@@ -1108,6 +1115,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.setHotkey.contains(combo) { recordSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
             else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { overlay = .none; alias() }
+            else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
             else if let how = appControl(for: combo) { control(how) }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
             return nil
@@ -1143,6 +1151,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.previous.contains(combo) { move(-1) }
         else if k.saveLink.contains(combo), selected < results.count, results[selected].saveLink != nil { saveLinkSelected() }
         else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { alias() }
+        else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { uninstall() }
         else if k.closeAgent.contains(combo), selected < results.count, let close = results[selected].closeAgent {
             close.run()
         }
