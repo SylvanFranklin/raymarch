@@ -11,7 +11,7 @@ final class RegionSelector {
 
     /// `done` gets the rectangle in the coordinates of screencapture -R (points, origin at the top left
     /// of the main display), or nil after a cancel. The windows are off the screen before `done` runs.
-    func begin(border: Border, done: @escaping (CGRect?) -> Void) {
+    func begin(border: Border, color: NSColor, done: @escaping (CGRect?) -> Void) {
         guard windows.isEmpty else { return }
         self.done = done
         let top = NSScreen.screens.first?.frame.maxY ?? 0
@@ -19,6 +19,7 @@ final class RegionSelector {
             let frame = screen.frame
             let view = RegionView(frame: NSRect(origin: .zero, size: frame.size))
             view.border = border
+            view.color = color
             view.finish = { [weak self] rect in
                 self?.end(rect.map {
                     CGRect(x: frame.minX + $0.minX, y: top - (frame.minY + $0.maxY), width: $0.width, height: $0.height)
@@ -56,6 +57,7 @@ private final class RegionWindow: NSPanel {
 
 private final class RegionView: NSView {
     var border = RegionSelector.Border.solid
+    var color = NSColor.white
     var finish: ((NSRect?) -> Void)?
     private var origin: NSPoint?
     private var selection = NSRect.zero
@@ -98,16 +100,16 @@ private final class RegionView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard selection.width > 0, selection.height > 0 else { return }
-        NSColor(white: 1, alpha: 0.08).setFill()
+        color.withAlphaComponent(0.08).setFill()
         selection.fill()
-        // A dark line below a white one, so the border shows on light and on dark content.
+        // A dark line below the colored one, so the border shows on light and on dark content.
         let path = NSBezierPath(rect: selection.insetBy(dx: 0.5, dy: 0.5))
         path.lineWidth = 2
         NSColor(white: 0, alpha: 0.5).setStroke()
         path.stroke()
         path.lineWidth = 1
         if border == .dashed { path.setLineDash([6, 4], count: 2, phase: 0) }
-        NSColor.white.setStroke()
+        color.withAlphaComponent(1).setStroke()
         path.stroke()
     }
 }
