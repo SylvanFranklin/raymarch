@@ -13,6 +13,7 @@ final class SystemSettingsExtension: LauncherExtension {
     private var inSearch = true
     private var maxResults = 3
     private var minLength = 2
+    private var symbols = true
     /// Read once, off the main thread, the first time the extension is turned on.
     private var index: SystemSettings.Index?
     private var loading = false
@@ -23,6 +24,7 @@ final class SystemSettingsExtension: LauncherExtension {
         inSearch = try s.bool("in_search")
         maxResults = max(1, try s.int("max_results"))
         minLength = max(1, try s.int("min_length"))
+        symbols = try s.bool("symbols")
         load()
     }
 
@@ -32,7 +34,7 @@ final class SystemSettingsExtension: LauncherExtension {
 
     func trail(for query: String) -> [PanelItem] {
         guard inSearch, let index, query.trimmingCharacters(in: .whitespaces).count >= minLength else { return [] }
-        return index.search(query, limit: maxResults).map(item)
+        return index.search(query, limit: maxResults).map { item($0, prefix: true) }
     }
 
     private var mode: PanelMode {
@@ -41,12 +43,14 @@ final class SystemSettingsExtension: LauncherExtension {
             let text = q.trimmingCharacters(in: .whitespaces)
             // With nothing typed, list the panes.
             let shown = text.isEmpty ? index.entries.filter { $0.anchor == nil } : index.search(text, limit: 200)
-            return PanelResults(shown.map(item))
+            return PanelResults(shown.map { item($0, prefix: false) })
         }, onClose: { [unowned self] in host.root("") })
     }
 
-    private func item(_ e: SystemSettings.Entry) -> PanelItem {
-        PanelItem(title: "system: " + e.title.lowercased().replacingOccurrences(of: " ", with: "_"), iconPath: nil, symbol: e.symbol ?? "gearshape",
+    /// `prefix` marks the row as a setting in the main search; the command's own list has no need of it.
+    private func item(_ e: SystemSettings.Entry, prefix: Bool) -> PanelItem {
+        PanelItem(title: (prefix ? "system: " : "") + e.title.lowercased().replacingOccurrences(of: " ", with: "_"), iconPath: nil,
+                  symbol: symbols ? e.symbol ?? "gearshape" : nil,
                   kind: ItemKind(label: e.anchor == nil ? "System Settings" : e.pane), restoresFocus: false) {
             if let url = e.url { NSWorkspace.shared.open(url) }
         }

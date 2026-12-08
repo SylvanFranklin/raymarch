@@ -528,6 +528,7 @@ public struct Config {
     in_search = true     # also show the best matches in the main search, after apps and commands
     max_results = 3      # how many the main search shows
     min_length = 2       # characters typed before the main search shows any
+    symbols = true       # show the symbol of the pane on each row; false = text only
 
     # Menu bar: menu_bar:search lists every menu item of the app in front, as File › Save, with its
     # shortcut; type to search them and Enter chooses the item, as a click on it would. With the launcher
