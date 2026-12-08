@@ -259,7 +259,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // --wait N gives rows that load later (semantic search) N more milliseconds.
             let wait = args.firstIndex(of: "--wait").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
+            // --uninstall PATH --run uninstalls that app first; the picture is of the result after the wait.
+            let runs = args.contains("--uninstall") && args.contains("--run")
+            let after = runs ? uninstaller.runForSnapshot() : nil
             try? await Task.sleep(for: .milliseconds(300 + max(0, wait)))
+            if let after { panel.preview(after) }
             if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
                 // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
                 panel.displayIfNeeded()
@@ -286,9 +290,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Modes
 
-    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
+    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps, and
+    /// `--pick-icon` the icon styles.
     private var startMode: PanelMode {
-        CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
+        if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
+        // For looking at the views that ask a question in the launcher, and at raymarch:usage.
+        if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
+        if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
+            let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
+            if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }
+        }
+        if CommandLine.arguments.contains("--prompt") {
+            return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
+                                                             [.secret("Master password")], "Unlock")
+        }
+        if CommandLine.arguments.contains("--prompt-file") {
+            return PanelPrompt(host: extensionHost).fileMode("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.",
+                                                             types: ["csv"], button: "Import")
+        }
+        return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
     // MARK: Commands
@@ -310,16 +330,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
-        RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
-        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
+        raymarch,
+        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension { [unowned self] in NSColor(config.appearance.accent) },
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
-        KeePassXCExtension(host: extensionHost), VaultExtension(host: extensionHost), SpotifyExtension(),
+        KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
-        SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
+        SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
     ]
+    /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
+    private var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
+    /// Kept by name for the Uninstall action of an app's row, and for --uninstall.
+    private lazy var uninstaller = UninstallExtension(host: extensionHost)
+    /// Kept by name for --pick-icon.
+    private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
     /// Kept by name: the files extension opens PDFs through it.
@@ -339,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
+            uses: { [unowned self] in usage.count($0) },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
     }()
     private var activeExtensions: [LauncherExtension] = []
@@ -521,7 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func item(for hit: Hit, key: String, typed: String? = nil) -> PanelItem {
         switch hit {
         case .app(let entry):
-            return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
+            var row = PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                              shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path]?.keys,
                              // A suggested shortcut is marked with the icon of the app that defines it.
                              shortcutBadge: hotkey(for: .app(entry.name)) == nil ? appShortcuts[entry.path].flatMap { badgePath($0.source) } : nil,
@@ -532,6 +559,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    configuration: NSWorkspace.OpenConfiguration())
                 recordLaunch(key)
             }
+            if uninstallOn, UninstallExtension.offers(entry.path) {
+                row.uninstall = { [unowned self] in uninstaller.review(path: entry.path, name: entry.name) }
+            }
+            return row
         case .command(let c):
             return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
                              kind: .command,

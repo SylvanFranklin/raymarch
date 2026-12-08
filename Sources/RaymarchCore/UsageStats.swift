@@ -9,13 +9,28 @@ public struct UsageStats: Codable, Equatable, Sendable {
     }
 
     public private(set) var records: [String: Record] = [:]
+    /// How many times each result was launched, in all. These do not decay and are not pruned.
+    public private(set) var counts: [String: Int] = [:]
     public static let halfLife: TimeInterval = 3 * 24 * 3600
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey { case records, counts }
+
+    /// A file from before the counts has none.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        records = try c.decodeIfPresent([String: Record].self, forKey: .records) ?? [:]
+        counts = try c.decodeIfPresent([String: Int].self, forKey: .counts) ?? [:]
+    }
+
     public mutating func record(_ key: String, at date: Date = Date()) {
         records[key] = Record(score: value(key, at: date) + 1, last: date)
+        counts[key, default: 0] += 1
     }
+
+    /// How many times it was launched since the counts began; 0 for never.
+    public func count(_ key: String) -> Int { counts[key] ?? 0 }
 
     /// The decayed score now; 0 for never launched.
     public func value(_ key: String, at date: Date = Date()) -> Double {

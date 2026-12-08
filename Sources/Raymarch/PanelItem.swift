@@ -70,6 +70,8 @@ struct PanelItem {
     /// What the save_link keybind does on a web address, and its name in the menu ("Save Link" or
     /// "Remove Link"); returns a message for the footer.
     var saveLink: (title: String, run: () -> String)? = nil
+    /// What the uninstall keybind does on an app: opens the view of what uninstalling it removes.
+    var uninstall: (() -> Void)? = nil
     /// What the set_alias keybind does on a saved link: opens the view that takes its alias.
     var setAlias: (() -> Void)? = nil
     let action: () -> Void
@@ -134,4 +136,6 @@ struct PanelMode {
     var showsDetail = false
     /// With showsDetail, the detail takes the whole panel and the list is hidden; keys still act on its rows.
     var detailOnly = false
+    /// The typed text is a secret, e.g. a master password: the field shows dots.
+    var secret = false
 }

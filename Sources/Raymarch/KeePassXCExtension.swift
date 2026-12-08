@@ -8,7 +8,7 @@ import RaymarchCore
 final class KeePassXCExtension: LauncherExtension {
     static let id = "keepassxc"
     private static let modeName = "keepassxc"
-    /// The vault extension reads the master password from here too, for its import.
+    /// The passwords extension reads the master password from here too, for its import.
     static let keychainService = "Raymarch KeePassXC"
 
     private let host: ExtensionHost
@@ -47,7 +47,7 @@ final class KeePassXCExtension: LauncherExtension {
 
     private func open() {
         guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode, ""); return }
-        guard password(asking: true) != nil else { return }
+        guard saved != nil else { askForPassword(); return }
         if case .loading = state {} else if stale { load() }
         host.present(mode, "")
     }
@@ -125,7 +125,7 @@ final class KeePassXCExtension: LauncherExtension {
     }
 
     private func load() {
-        guard let password = password(asking: false) else { state = .idle; return }
+        guard let password = saved else { state = .idle; return }
         state = .loading
         let stamp = modified
         Task { [weak self] in
@@ -142,7 +142,7 @@ final class KeePassXCExtension: LauncherExtension {
     }
 
     private func fill(_ entry: String) {
-        guard let password = password(asking: false) else { return }
+        guard let password = saved else { return }
         Task { [weak self] in
             guard let self else { return }
             let r = await run("show", ["-s", "-a", "Password", database, entry], password: password)
@@ -164,29 +164,17 @@ final class KeePassXCExtension: LauncherExtension {
 
     // MARK: Master password
 
-    /// The master password from the keychain; with `asking`, a missing one is asked for and saved.
-    private func password(asking: Bool) -> String? {
-        if let saved = Keychain.read(service: Self.keychainService, account: database) { return saved }
-        guard asking, let typed = askForPassword() else { return nil }
-        Keychain.save(typed, service: Self.keychainService, account: database)
-        state = .idle
-        return typed
-    }
+    /// The master password from the keychain.
+    private var saved: String? { Keychain.read(service: Self.keychainService, account: database) }
 
-    private func askForPassword() -> String? {
-        let front = NSWorkspace.shared.frontmostApplication
-        let alert = NSAlert()
-        alert.messageText = "Unlock \(name)"
-        alert.informativeText = "Raymarch keeps the master password in your keychain."
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Unlock")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        NSApp.activate(ignoringOtherApps: true)
-        let ok = alert.runModal() == .alertFirstButtonReturn
-        // Hand focus back, so the panel that opens next pastes where you were typing.
-        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { front?.activate(options: []) }
-        return ok && !field.stringValue.isEmpty ? field.stringValue : nil
+    /// Asks for the master password in the launcher, saves it and lists the database.
+    private func askForPassword() {
+        PanelPrompt(host: host).ask("Unlock \(name)", "Raymarch keeps the master password in your keychain.",
+                                    [.secret("Master password")], button: "Unlock") { [unowned self] typed in
+            Keychain.save(typed[0], service: Self.keychainService, account: database)
+            state = .idle
+            load()
+            host.show(mode, "")
+        }
     }
 }

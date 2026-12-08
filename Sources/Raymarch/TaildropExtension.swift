@@ -123,17 +123,10 @@ final class TaildropExtension: LauncherExtension {
         }
     }
 
-    /// Files to send from an open panel, when nothing is selected in Finder or copied.
+    /// A file to send, chosen in the launcher, when nothing is selected in Finder or copied.
     private func pickFiles() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Send"
-        panel.message = "Choose files to send with Taildrop"
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        start(panel.urls)
+        PanelPrompt(host: host).file("Choose a file to send with Taildrop", "To send more than one, select them in Finder first.",
+                                     types: [], button: "Send") { [unowned self] in start([$0]) }
     }
 
     // MARK: Receiving

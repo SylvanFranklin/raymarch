@@ -123,6 +123,8 @@ public struct Config {
         public var saveLink: [KeyCombo]
         /// On a saved link: open a view that takes the link's alias.
         public var setAlias: [KeyCombo]
+        /// On an app, with the uninstall extension on: show what uninstalling it removes.
+        public var uninstall: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -133,18 +135,12 @@ public struct Config {
         public var placeholder: String
     }
 
-    /// The app icon, drawn from a geometric template or a picture when the bundle is built.
+    /// The app icon, a picture (assets/icons) put into the bundle when it is built.
     public struct Icon: Equatable {
-        public enum Style: String, CaseIterable { case trace, march, orbit, rings, prism, grid, chevron, sphere
-            /// Pictures (assets/icons). They have their own colors and shape.
+        public enum Style: String, CaseIterable {
             case eyeLight = "eye_light", eyeGreen = "eye_green", eyeDark = "eye_dark"
         }
-        public enum Shape: String, CaseIterable { case squircle, circle, square }
         public var style: Style
-        public var shape: Shape
-        public var background: RGBA
-        public var foreground: RGBA
-        public var accent: RGBA
     }
 
     public var hotkey: KeyCombo
@@ -287,6 +283,9 @@ public struct Config {
     # On a saved link, with link_aliases on: type an alias for it and press Enter (Actions > Set Alias).
     # With nothing typed, Enter removes the alias the link has.
     set_alias = ["cmd+e"]
+    # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
+    # Nothing is removed before Enter in that view.
+    uninstall = ["cmd+x"]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -310,17 +309,12 @@ public struct Config {
     max_items = 50
     placeholder = "search colors"
 
-    # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure or a picture.
-    # It is drawn into the bundle when the app is built, so run make install after changing it.
+    # The app icon shown in Finder, Spotlight and the launcher: a picture.
+    # It is put into the bundle when the app is built, so run make install after changing it.
     # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
+    # raymarch:pick_icon shows every style, sets style, then builds and installs from the source if it is there.
     [icon]
-    # style: trace, march, orbit, rings, prism, grid, chevron or sphere are figures.
-    # eye_light, eye_green and eye_dark are pictures: shape and the colors do not apply to them.
-    style = "trace"
-    shape = "squircle"   # squircle, circle or square
-    background = ""      # empty = appearance.background
-    foreground = ""      # empty = appearance.foreground
-    accent = ""          # empty = appearance.accent
+    style = "eye_green"  # eye_light, eye_green or eye_dark
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise"), "raymarch" for Raymarch's logo ([icon]),
@@ -340,6 +334,8 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:usage" = "chart.bar"
+    "raymarch:pick_icon" = "photo.on.rectangle"
     "raymarch:self_modify" = "raymarch"
     "raymarch:close_self_modify" = "xmark.circle"
     "raymarch:home_agent" = "house"
@@ -354,13 +350,16 @@ public struct Config {
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
-    "vault:search" = "lock.shield"
-    "vault:username" = "person.text.rectangle"
-    "vault:add" = "plus.rectangle.on.rectangle"
-    "vault:sync" = "arrow.triangle.2.circlepath"
-    "vault:import_keepassxc" = "square.and.arrow.down"
-    "vault:import_proton_pass" = "square.and.arrow.down.on.square"
-    "vault:lock" = "lock"
+    "passwords:search" = "lock.shield"
+    "passwords:username" = "person.text.rectangle"
+    "passwords:add" = "plus.rectangle.on.rectangle"
+    "passwords:sync" = "arrow.triangle.2.circlepath"
+    "passwords:import_keepassxc" = "square.and.arrow.down"
+    "passwords:import_proton_pass" = "square.and.arrow.down.on.square"
+    "passwords:import_apple_passwords" = "apple.logo"
+    "passwords:browser_setup" = "puzzlepiece.extension"
+    "passwords:sites" = "link"
+    "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
     "transcribe:record" = "mic"
@@ -384,7 +383,9 @@ public struct Config {
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
-    # new value, written into this file.
+    # new value, written into this file. raymarch:usage lists every command with how many times it was run,
+    # by the launcher or a hotkey, the most used first. raymarch:pick_icon lists the icon styles with a picture of each;
+    # Enter sets icon.style, then builds and installs Raymarch from its source (self_modify_dir) and restarts it.
     [extensions.raymarch]
     enabled = true
     settings = true                      # list raymarch:settings
@@ -483,8 +484,19 @@ public struct Config {
     [extensions.brew]
     enabled = true
 
+    # Uninstall: on an app in the root search, Actions > Uninstall (keybinds.uninstall, cmd+x) shows what
+    # goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
+    # agents). Enter on a file keeps it; Enter on the first row uninstalls. An app that a Homebrew cask
+    # installed is removed with brew (uninstall --zap); what is left after that, and every other app, goes
+    # to the Trash, so it can be put back. Finder asks for an administrator when an item needs one.
+    # Apps of macOS have no such action.
+    [extensions.uninstall]
+    enabled = false
+    brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
+
     # System Settings: system_settings:search searches the panes of System Settings and the options in
     # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.
+    # In search.fallbacks, or by a key under [hotkeys.launcher], it searches for the text typed in the main search.
     [extensions.system_settings]
     enabled = false
     in_search = true     # also show the best matches in the main search, after apps and commands
@@ -517,18 +529,24 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
-    # Vault: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
+    # Passwords: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
     # that the master password opens; the key is kept in the macOS keychain, so the master password is
-    # asked for once on each device. vault:search lists the entries; Enter pastes the password.
-    # vault:username pastes the user name instead. vault:add makes an entry with a random password.
-    # vault:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
-    # vault:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
-    # twice, or on two devices, adds nothing twice. vault:lock forgets the key on this device.
+    # asked for once on each device. passwords:search lists the entries; Enter pastes the password.
+    # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
+    # passwords:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
+    # passwords:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
+    # twice, or on two devices, adds nothing twice. passwords:import_apple_passwords copies in the CSV of
+    # Passwords (File › Export All Passwords to File). passwords:lock forgets the key on this device.
+    # Browser: passwords:browser_setup writes an extension for Chrome and browsers made from it, and shows
+    # how to load it. On a login field the extension lists the logins of that site; a click fills one.
+    # It asks this app through a socket that only your user can open; the key stays here. A login is
+    # for a site by its address, or after you chose it there in the extension's popup. passwords:sites
+    # lists the pages where a login was filled; Enter opens one.
     # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
     # Each listens on its Tailscale address only (port) and answers your own devices only; what they
     # send is sealed with the vault's key. The first use on a new device finds the vault of another
-    # device that is on and asks for its master password. vault:sync syncs now and lists each device.
-    [extensions.vault]
+    # device that is on and asks for its master password. passwords:sync syncs now and lists each device.
+    [extensions.passwords]
     enabled = false
     dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
@@ -536,9 +554,10 @@ public struct Config {
     sync = true          # sync with your other devices through Tailscale
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
-    keepassxc_database = ""   # for vault:import_keepassxc; empty = choose the file each time
+    browser = true       # answer the browser extension
+    keepassxc_database = ""   # for passwords:import_keepassxc; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
-    placeholder = "search vault"
+    placeholder = "search passwords"
 
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
@@ -754,7 +773,8 @@ public struct Config {
             openInApp: try combos("open_in_app"),
             closeAgent: try combos("close_agent"),
             saveLink: try combos("save_link"),
-            setAlias: try combos("set_alias")
+            setAlias: try combos("set_alias"),
+            uninstall: try combos("uninstall")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
@@ -770,24 +790,11 @@ public struct Config {
             maxItems: max(1, try get("color_picker", "max_items", \.int)),
             placeholder: try get("color_picker", "placeholder", \.string)
         )
-        func iconColor(_ k: String, _ fallback: RGBA) throws -> RGBA {
-            let hex = try get("icon", k, \.string)
-            return hex.isEmpty ? fallback : try RGBA(hex: hex)
+        let iconStyle = try get("icon", "style", \.string)
+        guard let style = Icon.Style(rawValue: iconStyle.lowercased()) else {
+            throw ConfigError("icon.style must be one of \(Icon.Style.allCases.map(\.rawValue).joined(separator: ", ")), not '\(iconStyle)'")
         }
-        func choice<T: RawRepresentable & CaseIterable>(_ k: String, _: T.Type) throws -> T where T.RawValue == String {
-            let name = try get("icon", k, \.string)
-            guard let v = T(rawValue: name.lowercased()) else {
-                throw ConfigError("icon.\(k) must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")), not '\(name)'")
-            }
-            return v
-        }
-        icon = Icon(
-            style: try choice("style", Icon.Style.self),
-            shape: try choice("shape", Icon.Shape.self),
-            background: try iconColor("background", appearance.background),
-            foreground: try iconColor("foreground", appearance.foreground),
-            accent: try iconColor("accent", appearance.accent)
-        )
+        icon = Icon(style: style)
         func stringTable(_ section: String, _ key: String) throws -> [String: String] {
             try get(section, key) { v -> [String: String]? in
                 guard let t = v.table else { return nil }

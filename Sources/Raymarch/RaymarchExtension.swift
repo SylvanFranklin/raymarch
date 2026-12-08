@@ -9,6 +9,11 @@ import RaymarchCore
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
+/// raymarch:usage lists every command with how many times it was run, by the launcher or a hotkey, the
+/// most used first; Enter puts the command in the root search.
+/// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
+/// writes icon.style, then builds and installs Raymarch from its source (scripts/install.sh) and restarts
+/// it, because the bundle gets the icon when the app is built. With no source, only the setting changes.
 /// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
@@ -91,10 +96,34 @@ final class RaymarchExtension: LauncherExtension {
             update.start()
             host.root("")
          },
+         Command(id: "pick_icon", title: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
+         Command(id: "usage", title: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
         return all
+    }
+
+    /// Every command and how many times it was run, the most used first.
+    var usageMode: PanelMode {
+        PanelMode(name: "raymarch-usage", placeholder: "command usage") { [unowned self] q in
+            let all = host.catalog()
+            var rows: [(id: String, name: String, uses: Int)] = []
+            for (key, name) in zip(all.keys, all.names) where key.hasPrefix("command:") {
+                rows.append((String(key.dropFirst("command:".count)), name, host.uses(key)))
+            }
+            rows.sort { a, b in a.uses != b.uses ? a.uses > b.uses : a.name < b.name }
+            if !q.trimmingCharacters(in: .whitespaces).isEmpty { rows = Fuzzy.rank(q, rows, limit: .max, name: { $0.name }) }
+            let shown = rows
+            return PanelResults(count: shown.count) { [unowned self] i in
+                let r = shown[i]
+                let label = r.uses == 0 ? "Not used" : r.uses == 1 ? "1 use" : "\(r.uses) uses"
+                return PanelItem(title: r.name, iconPath: nil, symbol: host.symbol(r.id, "command"),
+                                 kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(r.name) }
+            }
+        } onClose: { [unowned self] in
+            host.root("")
+        }
     }
 
     /// Quits, then opens Raymarch again once this process has exited.
@@ -255,6 +284,127 @@ final class RaymarchExtension: LauncherExtension {
         NSLog("raymarch: self_modify: \(why)")
         selfModifyError = why
         host.present(selfModifyMode, "")
+    }
+
+    // MARK: Pick icon
+
+    /// Row pictures, by style and size.
+    private var iconThumbs: [String: NSImage] = [:]
+    private var iconsCleared = false
+    private static let iconDir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Caches/dev.raymarch.Raymarch/icons")
+
+    /// Every icon style, the selected one large beside the list.
+    var iconMode: PanelMode {
+        PanelMode(name: "pick-icon", placeholder: "search icons", search: { [unowned self] q in
+            let icon = (try? Config.load(from: ConfigLocation.url).icon) ?? Config.standard.icon
+            let query = q.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: " ", with: "_")
+            let styles = Config.Icon.Style.allCases.filter { query.isEmpty || $0.rawValue.contains(query) }
+            if styles.isEmpty { return PanelResults([message("No icon matches \u{201C}\(q)\u{201D}")]) }
+            let points = (host.iconPoints)()
+            var note: [PanelItem] = []
+            if let style = iconInstalling {
+                note = [PanelItem(title: "Building Raymarch with \(style)", iconPath: nil, kind: ItemKind(label: "Install", standalone: true),
+                                  keepsOpen: true, working: true) {}]
+            } else if let e = iconError {
+                note = [PanelItem(title: e, iconPath: nil, symbol: "xmark.octagon", kind: ItemKind(label: "Open Log", standalone: true)) {
+                    _ = NSWorkspace.shared.open(Self.installLog)
+                }]
+            }
+            let rows = PanelResults(count: styles.count) { [unowned self] i in
+                var shown = icon
+                shown.style = styles[i]
+                let current = styles[i] == icon.style
+                return PanelItem(title: styles[i].rawValue, iconPath: nil, image: iconThumb(shown, points: points),
+                                 kind: current ? ItemKind(label: "Current", standalone: true) : nil, keepsOpen: true,
+                                 detail: { [unowned self] in iconDetail(shown, current: current) }) { [unowned self] in
+                    pickIcon(styles[i], current: current)
+                }
+            }
+            return PanelResults(count: styles.count + note.count) { i in i < note.count ? note[i] : rows[i - note.count] }
+        }, onClose: { [unowned self] in host.root("") }, showsDetail: true)
+    }
+
+    /// The style a build is under way for, and why the last build failed.
+    private var iconInstalling: String?
+    private var iconError: String?
+    private static let installLog = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Caches/dev.raymarch.Raymarch/install.log")
+
+    /// Raymarch's source, if it is there, and the folder of the running bundle; nil for a run with no bundle.
+    private var installTarget: (script: String, dir: String)? {
+        let source = selfModify.dir.isEmpty ? Self.builtFrom : selfModify.dir
+        let script = source + "/scripts/install.sh", bundle = Bundle.main.bundlePath
+        guard bundle.hasSuffix(".app"), FileManager.default.isExecutableFile(atPath: script) else { return nil }
+        return (script, (bundle as NSString).deletingLastPathComponent)
+    }
+
+    /// Writes icon.style, then installs a build with that icon in place of the running bundle.
+    private func pickIcon(_ style: Config.Icon.Style, current: Bool) {
+        guard iconInstalling == nil else { return }
+        iconError = nil
+        if !current {
+            guard let s = settings().first(where: { $0.path == "icon.style" }) else { return }
+            if let error = write(s, literal: SettingsCatalog.literal(.string(style.rawValue))) {
+                iconError = error
+                return host.refresh("pick-icon")
+            }
+        }
+        guard let target = installTarget else { return }
+        // The output goes to a file: install.sh stops this app, and must not stop with it.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "exec \"$1\" > \"$2\" 2>&1 < /dev/null", "sh", target.script, Self.installLog.path]
+        var env = ProcessInfo.processInfo.environment
+        env["INSTALL_DIR"] = target.dir
+        p.environment = env
+        p.terminationHandler = { p in
+            let failed = p.terminationStatus != 0
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.iconInstalling = nil
+                    // A good install restarts Raymarch, so only a failure gets here with something to tell.
+                    if failed { self.iconError = "The build failed; the installed Raymarch did not change" }
+                    self.host.refresh("pick-icon")
+                }
+            }
+        }
+        do {
+            try FileManager.default.createDirectory(at: Self.installLog.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try p.run()
+            iconInstalling = style.rawValue
+        } catch { iconError = "Could not start the build: \(error)" }
+        host.refresh("pick-icon")
+    }
+
+    private func iconThumb(_ icon: Config.Icon, points: CGFloat) -> NSImage {
+        let key = "\(icon.style.rawValue)@\(Int(points))"
+        if let hit = iconThumbs[key] { return hit }
+        let made = NSImage(cgImage: AppIcon.image(icon, pixels: Int(points * 2)), size: NSSize(width: points, height: points))
+        iconThumbs[key] = made
+        return made
+    }
+
+    /// The icon as a picture file, drawn on first use; files of an earlier run are removed.
+    private func iconDetail(_ icon: Config.Icon, current: Bool) -> PanelDetail {
+        let fm = FileManager.default
+        if !iconsCleared {
+            iconsCleared = true
+            try? fm.removeItem(at: Self.iconDir)
+        }
+        let key = icon.style.rawValue
+        let url = Self.iconDir.appendingPathComponent(key + ".png")
+        if !fm.fileExists(atPath: url.path) {
+            do {
+                try fm.createDirectory(at: Self.iconDir, withIntermediateDirectories: true)
+                try AppIcon.writePNG(AppIcon.image(icon, pixels: 1024), to: url)
+            } catch { NSLog("raymarch: pick_icon: \(error)") }
+        }
+        return PanelDetail(id: "icon \(key) \(current)", preview: .image(url), information: [
+            ("Style", icon.style.rawValue, nil),
+            ("Current", current ? "yes" : "no", nil),
+            ("Enter", installTarget != nil ? "builds and restarts Raymarch" : "sets icon.style", nil),
+        ])
     }
 
     private func settings() -> [Setting] {
