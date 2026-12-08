@@ -38,6 +38,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }()
     private var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     private let field = NSTextField()
+    /// Takes the typing in place of the search field while a mode asks for a secret: it shows dots, and
+    /// macOS keeps other apps from reading the keys.
+    private let secretField = NSSecureTextField()
+    /// The field that takes the typing in the current mode.
+    private var input: NSTextField { mode.secret ? secretField : field }
+
+    /// Shows the field of the current mode. The other one is emptied, so a secret does not stay behind.
+    private func chooseInput() {
+        guard field.isHidden != mode.secret else { return }
+        field.isHidden = mode.secret
+        secretField.isHidden = !mode.secret
+        field.stringValue = ""
+        secretField.stringValue = ""
+        query = ""
+    }
     /// The search field's editor with macOS's typing aids off: autocomplete, inline predictions, Writing
     /// Tools and AutoFill each pop a window of their own over the field, which in this borderless panel
     /// shows up as a large blank rectangle.
@@ -166,6 +181,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         delegate = self
         field.delegate = self
+        secretField.delegate = self
         apply(config: config)
     }
 
@@ -201,10 +217,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Rebuilding swaps the content view, which drops keyboard focus from the search field.
     private func refocusAfterBuild() {
         if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
-        makeFirstResponder(field)
-        if let editor = field.currentEditor() as? NSTextView {
+        makeFirstResponder(input)
+        if let editor = input.currentEditor() as? NSTextView {
             editor.insertionPointColor = NSColor(config.appearance.foreground)
-            editor.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+            editor.selectedRange = NSRange(location: (input.stringValue as NSString).length, length: 0)
         }
     }
 
@@ -267,6 +283,15 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         rowLabelHeight = Self.lineHeight(font)
         setPlaceholder()
         root.addSubview(field)
+        secretField.removeFromSuperview()
+        secretField.isBordered = false
+        secretField.drawsBackground = false
+        secretField.focusRingType = .none
+        secretField.font = searchFont
+        secretField.textColor = NSColor(a.foreground)
+        secretField.isHidden = !mode.secret
+        field.isHidden = mode.secret
+        root.addSubview(secretField)
         let pad = a.padding
         var fieldWidth = a.width - pad * 3
         eye.removeFromSuperview()
@@ -282,6 +307,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         eye.setActive(a.eye && isVisible)
         field.frame = NSRect(x: pad * 1.5, y: headerInset, width: fieldWidth, height: fieldHeight)
+        secretField.frame = field.frame
         placeholder.frame = field.frame.insetBy(dx: 2, dy: 0)
 
         // The footer's height decides how many rows fit, so it is measured first.
@@ -642,8 +668,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func prewarm(_ mode: PanelMode, query: String = "") {
         guard !isVisible else { return }
         self.mode = mode
+        chooseInput()
         setPlaceholder()
-        if self.query != query || field.stringValue != query { field.stringValue = query }
+        if self.query != query || input.stringValue != query { input.stringValue = query }
         self.query = query
         results = mode.search(query)
         selected = 0
@@ -661,8 +688,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// must never steal what the user is typing elsewhere.
     func preview(_ mode: PanelMode, query: String = "", actions: Bool = false, record: Bool = false) {
         self.mode = mode
+        chooseInput()
         setPlaceholder()
-        field.stringValue = query
+        input.stringValue = query
         self.query = query
         results = mode.search(query)
         selected = 0
@@ -933,10 +961,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
     func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
         self.mode = mode
+        chooseInput()
         setPlaceholder()
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         // A panel got ready while hidden already has this text, and its editor is left alone.
-        if self.query != query { field.stringValue = query }
+        if self.query != query { input.stringValue = query }
         self.query = query
         results = mode.search(query)
         selected = 0
@@ -977,10 +1006,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 NSLog("raymarch: frontmost after opening: \(front?.localizedName ?? "none")")
             }
         }
-        makeFirstResponder(field)
-        if selectQuery { field.currentEditor()?.selectAll(nil) }
-        else { (field.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
-        (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
+        makeFirstResponder(input)
+        if selectQuery { input.currentEditor()?.selectAll(nil) }
+        else { (input.currentEditor() as? NSTextView)?.selectedRange = NSRange(location: (query as NSString).length, length: 0) }
+        (input.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
                 guard let self else { return e }
@@ -1257,7 +1286,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func updateResults() {
         guard isVisible, overlay == .none else { return }
         let keep = selected
-        query = field.stringValue
+        query = input.stringValue
         results = mode.search(query)
         selected = min(keep, max(0, results.count - 1))
         refresh()
@@ -1266,13 +1295,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.
     func reloadResults() {
         let keep = selected
-        query = field.stringValue
+        query = input.stringValue
         results = mode.search(query)
         selected = min(keep, max(0, results.count - 1))
         offset = min(offset, selected)
         refresh()
-        makeFirstResponder(field)
-        (field.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
+        makeFirstResponder(input)
+        (input.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
     }
 
     func controlTextDidChange(_ obj: Notification) { requery() }
@@ -1280,12 +1309,12 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
     /// Replaces the search text and searches again, e.g. clearing a brew command once it starts.
     func setQuery(_ query: String) {
-        field.stringValue = query
+        input.stringValue = query
         requery()
     }
 
     func requery() {
-        query = field.stringValue
+        query = input.stringValue
         results = mode.search(query)
         selected = 0
         offset = 0

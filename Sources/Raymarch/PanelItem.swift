@@ -134,4 +134,6 @@ struct PanelMode {
     var showsDetail = false
     /// With showsDetail, the detail takes the whole panel and the list is hidden; keys still act on its rows.
     var detailOnly = false
+    /// The typed text is a secret, e.g. a master password: the field shows dots.
+    var secret = false
 }

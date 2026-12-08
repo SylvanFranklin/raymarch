@@ -1,6 +1,5 @@
 import AppKit
 import RaymarchCore
-import UniformTypeIdentifiers
 import VaultKit
 
 /// Raymarch's own password manager (the Vault submodule): entries sealed on disk with a key that the
@@ -52,7 +51,7 @@ final class PasswordsExtension: LauncherExtension {
         browser = try s.bool("browser")
         if browser { startBridge() } else { stopBridge() }
         // With the key in the keychain the vault opens with no question, so it syncs from the start.
-        _ = unlock(asking: false)
+        _ = unlockSaved()
     }
 
     func disable() {
@@ -79,7 +78,13 @@ final class PasswordsExtension: LauncherExtension {
     private var field = Field.password
 
     private func open(_ f: Field) {
-        guard ready() else { return }
+        guard unlockSaved() else {
+            ready { [unowned self] in
+                field = f
+                host.show(searchMode, "")
+            }
+            return
+        }
         field = f
         host.present(searchMode, "")
         if let last = lastSync, Date().timeIntervalSince(last) < 30 {} else { sync() }
@@ -90,7 +95,7 @@ final class PasswordsExtension: LauncherExtension {
             guard vault != nil else {
                 return PanelResults([PanelItem(title: "The vault is locked", iconPath: nil, symbol: "lock",
                                                kind: ItemKind(label: "Unlock", standalone: true), keepsOpen: true) { [unowned self] in
-                    if unlock(asking: true) { host.refresh(Self.searchName) }
+                    ready { [unowned self] in host.show(searchMode, "") }
                 }])
             }
             if entries.isEmpty {
@@ -132,36 +137,37 @@ final class PasswordsExtension: LauncherExtension {
 
     // MARK: Unlocking
 
-    /// Whether the vault is open. A locked one asks for the master password; with no vault on this
-    /// device, the setup starts and this is false.
-    private func ready() -> Bool {
-        if unlock(asking: true) { return true }
-        if Vault.header(at: directory) == nil { setUp() }
-        return false
+    private var prompt: PanelPrompt { PanelPrompt(host: host) }
+
+    /// Runs 'then' with the vault open. A locked one asks for the master password first, in the
+    /// launcher; with no vault on this device, the setup starts and 'then' does not run.
+    private func ready(_ then: @escaping () -> Void) {
+        if unlockSaved() { then(); return }
+        if Vault.header(at: directory) == nil { setUp(); return }
+        askUnlock("Raymarch keeps the vault's key in your keychain. This is asked once.", then)
     }
 
-    private func unlock(asking: Bool) -> Bool {
+    /// Opens the vault with the key in the keychain; false when the key is not there.
+    private func unlockSaved() -> Bool {
         if vault != nil { return true }
-        guard let header = Vault.header(at: directory) else { return false }
-        if let saved = Keychain.read(service: Self.keychainService, account: header.id.uuidString),
-           let key = Data(base64Encoded: saved), let v = try? Vault.open(at: directory, key: key) {
-            use(v)
-            return true
-        }
-        guard asking else { return false }
-        var info = "Raymarch keeps the vault's key in your keychain, so this is asked once."
-        while let typed = Prompt.ask("Unlock the vault", info, [.secret("Master password")], button: "Unlock")?.first {
+        guard let header = Vault.header(at: directory),
+              let saved = Keychain.read(service: Self.keychainService, account: header.id.uuidString),
+              let key = Data(base64Encoded: saved), let v = try? Vault.open(at: directory, key: key) else { return false }
+        use(v)
+        return true
+    }
+
+    private func askUnlock(_ info: String, _ then: @escaping () -> Void) {
+        prompt.ask("Unlock the vault", info, [.secret("Master password")], button: "Unlock") { [unowned self] typed in
             do {
-                use(try Vault.unlock(at: directory, password: typed), remember: true)
-                return true
+                use(try Vault.unlock(at: directory, password: typed[0]), remember: true)
+                then()
             } catch VaultError.wrongPassword {
-                info = "Wrong master password. Try again."
+                askUnlock("Wrong master password. Try again.", then)
             } catch {
-                Prompt.tell("The vault did not open", "\(error)")
-                return false
+                show([Row(title: "The vault did not open: \(error)", symbol: "xmark.octagon")])
             }
         }
-        return false
     }
 
     private func use(_ v: Vault, remember: Bool = false) {
@@ -218,89 +224,100 @@ final class PasswordsExtension: LauncherExtension {
         }
     }
 
-    private func join(_ header: VaultHeader, of device: Tailnet.Device) {
-        var info = "\(device.name) has a vault. Type its master password to use it on this device too."
-        while let typed = Prompt.ask("Join the vault of \(device.name)", info, [.secret("Master password")], button: "Join")?.first {
-            do {
-                use(try Vault.adopt(header, at: directory, password: typed), remember: true)
-                host.show(searchMode, "")
-                sync()
-                return
-            } catch VaultError.wrongPassword {
-                info = "Wrong master password. Try again."
-            } catch {
-                show([Row(title: "\(error)", symbol: "xmark.octagon")])
-                return
-            }
-        }
+    private func noVault() {
         show([Row(title: "No vault on this device", symbol: "lock", label: "Set up") { [unowned self] in setUp() }])
     }
 
-    private func create() {
-        var info = "None of your other devices that are on now has a vault. This makes a new one. If another device has one, cancel, wake that device and try again.\n\nChoose a master password. It can't be recovered."
-        while let typed = Prompt.ask("Make a new vault", info, [.secret("Master password"), .secret("Again")], button: "Make") {
-            guard !typed[0].isEmpty, typed[0] == typed[1] else {
-                info = typed[0].isEmpty ? "The master password can't be empty." : "The two did not match. Try again."
-                continue
+    private func join(_ header: VaultHeader, of device: Tailnet.Device, _ info: String? = nil) {
+        prompt.ask("Join the vault of \(device.name)", info ?? "\(device.name) has a vault. Type its master password to use it on this device too.",
+                   [.secret("Master password")], button: "Join", cancel: { [unowned self] in noVault() }) { [unowned self] typed in
+            do {
+                use(try Vault.adopt(header, at: directory, password: typed[0]), remember: true)
+                host.show(searchMode, "")
+                sync()
+            } catch VaultError.wrongPassword {
+                join(header, of: device, "Wrong master password. Try again.")
+            } catch {
+                show([Row(title: "\(error)", symbol: "xmark.octagon")])
             }
+        }
+    }
+
+    private func create(_ info: String? = nil) {
+        let first = "None of your other devices that are on has a vault. This makes a new one. If another device has one, close this and wake that device. Choose a master password. It can't be recovered."
+        prompt.ask("Make a new vault", info ?? first, [.secret("Master password"), .secret("Master password again")], button: "Make",
+                   cancel: { [unowned self] in noVault() }) { [unowned self] typed in
+            guard typed[0] == typed[1] else { create("The two did not match. Try again."); return }
             do {
                 use(try Vault.create(at: directory, password: typed[0]), remember: true)
                 host.show(searchMode, "")
             } catch {
                 show([Row(title: "\(error)", symbol: "xmark.octagon")])
             }
-            return
         }
-        show([Row(title: "No vault on this device", symbol: "lock", label: "Set up") { [unowned self] in setUp() }])
     }
 
     // MARK: Adding
 
     private func add() {
-        guard ready(), let vault else { return }
-        guard let typed = Prompt.ask("New vault entry", "The password is a new random one; type over it to use another.",
-                                     [.text("Title"), .text("User name"), .text("Address (optional)"), .text("Password", PasswordGenerator.make())],
-                                     button: "Add") else { return }
-        guard !typed[0].isEmpty || !typed[1].isEmpty else { return }
-        do {
-            let e = try vault.save(Entry(title: typed[0], username: typed[1], password: typed[3], url: typed[2]))
-            reload()
-            SecretClipboard.copy(e.password, clearAfter: clearAfter)
-            show([Row(title: "Added \(e.title); its password is on the clipboard", symbol: "checkmark.circle")])
-            sync()
-        } catch {
-            show([Row(title: "\(error)", symbol: "xmark.octagon")])
+        ready { [unowned self] in
+            prompt.ask("New vault entry", "The password is a new random one. Type over it to use another.",
+                       [.text("Title"), .text("User name"), .text("Address (optional)"), .text("Password", PasswordGenerator.make())],
+                       button: "Add", symbol: "plus.rectangle.on.rectangle") { [unowned self] typed in
+                guard let vault else { return }
+                guard !typed[0].isEmpty || !typed[1].isEmpty else {
+                    show([Row(title: "Not added: an entry needs a title or a user name", symbol: "xmark.octagon")])
+                    return
+                }
+                do {
+                    let e = try vault.save(Entry(title: typed[0], username: typed[1], password: typed[3], url: typed[2]))
+                    reload()
+                    SecretClipboard.copy(e.password, clearAfter: clearAfter)
+                    show([Row(title: "Added \(e.title); its password is on the clipboard", symbol: "checkmark.circle")])
+                    sync()
+                } catch {
+                    show([Row(title: "\(error)", symbol: "xmark.octagon")])
+                }
+            }
         }
     }
 
     // MARK: Importing
 
     private func importKeePassXC() {
-        guard ready() else { return }
-        let database: String
-        if !keepassxcDatabase.isEmpty { database = keepassxcDatabase }
-        else if let url = Prompt.file("Choose the KeePassXC database (.kdbx)", types: ["kdbx"]) { database = url.path }
-        else { return }
+        ready { [unowned self] in
+            if !keepassxcDatabase.isEmpty { importKeePassXC(keepassxcDatabase); return }
+            prompt.file("Choose the KeePassXC database", types: ["kdbx"], button: "Import") { [unowned self] in importKeePassXC($0.path) }
+        }
+    }
+
+    private func importKeePassXC(_ database: String) {
         let name = (database as NSString).lastPathComponent
-        // The password keepassxc:search saved, else asked for.
-        let saved = Keychain.read(service: KeePassXCExtension.keychainService, account: database)
-        guard let password = saved ?? Prompt.ask("Unlock \(name)", "Its entries are copied into the vault. The database stays as it is.",
-                                                 [.secret("Master password of \(name)")], button: "Import")?.first else { return }
         let keyFile = keepassxcKeyFile
-        take("Reading \(name)…", from: name) { try Importer.keepassxc(database: database, keyFile: keyFile, password: password) }
+        let read = { [unowned self] (password: String) in
+            take("Reading \(name)…", from: name) { try Importer.keepassxc(database: database, keyFile: keyFile, password: password) }
+        }
+        // The password keepassxc:search saved, else asked for.
+        if let saved = Keychain.read(service: KeePassXCExtension.keychainService, account: database) { read(saved); return }
+        prompt.ask("Unlock \(name)", "Its entries are copied into the vault. The database stays as it is.",
+                   [.secret("Master password of \(name)")], button: "Import") { read($0[0]) }
     }
 
     private func importProtonPass() {
-        guard ready() else { return }
-        guard let url = Prompt.file("Choose the Proton Pass export: in Proton Pass, Settings › Export, with no passphrase",
-                                    types: ["zip", "json", "csv"]) else { return }
-        take("Reading \(url.lastPathComponent)…", from: "Proton Pass", plainFile: url) { try Importer.protonPass(file: url) }
+        ready { [unowned self] in
+            prompt.file("Choose the Proton Pass export", "In Proton Pass: Settings › Export, with no passphrase.",
+                        types: ["zip", "json", "csv"], button: "Import") { [unowned self] url in
+                take("Reading \(url.lastPathComponent)…", from: "Proton Pass", plainFile: url) { try Importer.protonPass(file: url) }
+            }
+        }
     }
 
     private func importApplePasswords() {
-        guard ready() else { return }
-        guard let url = Prompt.file("Choose the Passwords export: in Passwords, File › Export All Passwords to File", types: ["csv"]) else { return }
-        take("Reading \(url.lastPathComponent)…", from: "Apple Passwords", plainFile: url) { try Importer.applePasswords(file: url) }
+        ready { [unowned self] in
+            prompt.file("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.", types: ["csv"], button: "Import") { [unowned self] url in
+                take("Reading \(url.lastPathComponent)…", from: "Apple Passwords", plainFile: url) { try Importer.applePasswords(file: url) }
+            }
+        }
     }
 
     /// Reads another password manager off the main thread and adds what the vault does not have.
@@ -390,7 +407,7 @@ final class PasswordsExtension: LauncherExtension {
 
     /// The pages where the extension filled a login, the last used first. Enter opens the page.
     private func showSites() {
-        guard ready(), let vault else { return }
+        guard unlockSaved(), let vault else { ready { [unowned self] in showSites() }; return }
         let byID = Swift.Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var rows: [(visit: Visit, entry: Entry)] = []
         for (id, visits) in vault.allHistory {
@@ -511,7 +528,7 @@ final class PasswordsExtension: LauncherExtension {
     }
 
     private func showSync() {
-        guard ready() else { return }
+        guard unlockSaved() else { ready { [unowned self] in showSync() }; return }
         guard syncs else { show([Row(title: "Sync is off (extensions.passwords.sync)", symbol: "xmark.octagon")]); return }
         results = []
         sync()
@@ -569,68 +586,4 @@ private final class AllowList: @unchecked Sendable {
     private var addresses: Set<String> = []
     func set(_ new: Set<String>) { lock.withLock { addresses = new } }
     func contains(_ address: String) -> Bool { lock.withLock { addresses.contains(address) } }
-}
-
-/// Small modal questions.
-@MainActor
-enum Prompt {
-    enum Field {
-        case text(String, String = "")
-        case secret(String)
-    }
-
-    /// Asks for the fields in an alert; nil when cancelled. Focus goes back to the app that had it.
-    static func ask(_ title: String, _ info: String, _ fields: [Field], button: String) -> [String]? {
-        let front = NSWorkspace.shared.frontmostApplication
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = info
-        let height = CGFloat(fields.count) * 24 + CGFloat(fields.count - 1) * 8
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: height))
-        var views: [NSTextField] = []
-        for (i, f) in fields.enumerated() {
-            let frame = NSRect(x: 0, y: height - CGFloat(i + 1) * 24 - CGFloat(i) * 8, width: 300, height: 24)
-            let view: NSTextField
-            switch f {
-            case .text(let name, let value):
-                view = NSTextField(frame: frame)
-                view.placeholderString = name
-                view.stringValue = value
-            case .secret(let name):
-                view = NSSecureTextField(frame: frame)
-                view.placeholderString = name
-            }
-            box.addSubview(view)
-            views.append(view)
-        }
-        for (a, b) in zip(views, views.dropFirst()) { a.nextKeyView = b }
-        alert.accessoryView = box
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = views.first
-        NSApp.activate(ignoringOtherApps: true)
-        let ok = alert.runModal() == .alertFirstButtonReturn
-        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { front?.activate(options: []) }
-        return ok ? views.map(\.stringValue) : nil
-    }
-
-    static func tell(_ title: String, _ info: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = info
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-
-    static func file(_ message: String, types: [String]) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) }
-        panel.message = message
-        panel.prompt = "Import"
-        NSApp.activate(ignoringOtherApps: true)
-        return panel.runModal() == .OK ? panel.url : nil
-    }
 }
