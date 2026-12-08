@@ -81,6 +81,8 @@ struct ExtensionHost {
     let paste: () -> Void
     /// The same, at once: for when the launcher is not open, so there is no closing to wait for.
     let pasteAtOnce: () -> Void
+    /// Writes one string into the config file and reloads; returns why it could not, or nil.
+    let setConfig: (_ table: String, _ key: String, _ value: String) -> String?
     /// The symbol configured under [commands.symbols] for a qualified id, or the fallback.
     let symbol: (_ id: String, _ fallback: String) -> String
     /// Edge length of a row's icon, in points, for making thumbnails.

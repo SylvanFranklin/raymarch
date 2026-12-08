@@ -16,7 +16,7 @@ let package = Package(
     dependencies: [
         // Speech to text for the dictation extension. No traits: its speech recognition only, without
         // text to speech, diarization or the prebuilt text normalization binary.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5", traits: []),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6", traits: []),
     ] + (hasVault ? [.package(path: "Vault")] : []),
     targets: [
         // Release builds optimize across the two modules, so the app's calls into the core are inlined

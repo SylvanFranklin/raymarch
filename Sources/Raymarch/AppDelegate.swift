@@ -347,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
             pasteAtOnce: { [unowned self] in pasteIntoFrontApp(after: 0) },
+            setConfig: { [unowned self] table, key, value in setConfig(table, key, value) },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
             markColor: { [unowned self] in NSColor(config.appearance.marker ?? config.appearance.accent) },
@@ -723,6 +724,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .app(let name): appHotkeyIndex[name.lowercased()]
         case .command(let id): config.commandHotkeys[id]
         }
+    }
+
+    /// Writes one string into the config file, then reloads. The config can be a link into a dotfiles
+    /// repository, so the file it points at is the one written.
+    private func setConfig(_ table: String, _ key: String, _ value: String) -> String? {
+        guard let url = configURL?.resolvingSymlinksInPath(), let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Couldn't read the config"
+        }
+        let changed = ConfigWriter.set(text, table: table, key: key, value: value)
+        do {
+            _ = try Config.parse(changed)
+            try changed.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return "Couldn't save: \(error)"
+        }
+        reloadNow()
+        return nil
     }
 
     /// Writes a hotkey for an item into the config file (nil removes it), then reloads.

@@ -7,6 +7,7 @@ import RaymarchSpeech
 /// recognized on this Mac, in one pass when the key is released. With tap on, a tap of the key starts
 /// a recording that the next tap ends. Every dictation is appended to
 /// dictation.jsonl, and dictation:history lists them, newest first; choosing one pastes it again.
+/// dictation:model lists the models in the models folder; choosing one writes it to the config as model.
 @MainActor
 final class DictationExtension: LauncherExtension {
     static let id = "dictation"
@@ -20,6 +21,7 @@ final class DictationExtension: LauncherExtension {
     private var transcriber = Transcriber()
     /// The folder the model was loaded from.
     private var model: String?
+    private var models = ""
     private var monitors: [Any] = []
     /// A short bar at the bottom of the screen while the microphone is open. After a tap the key is no
     /// longer held, and nothing else would say that a recording is still going.
@@ -45,6 +47,7 @@ final class DictationExtension: LauncherExtension {
         self.key = key
         placeholder = try s.string("placeholder")
         hold.tapLatches = try s.bool("tap")
+        models = try s.path("models")
         let model = try s.path("model")
         if model != self.model {
             // Loading takes a few seconds, so it is done now and the model kept, not at the first dictation.
@@ -80,6 +83,8 @@ final class DictationExtension: LauncherExtension {
         [Command(id: "history", title: "history") { [unowned self] in
             entries = DictationLog.load(from: DictationLog.storeURL)
             host.present(mode, "")
+        }, Command(id: "model", title: "model") { [unowned self] in
+            host.present(modelMode, "")
         }]
     }
 
@@ -187,6 +192,27 @@ final class DictationExtension: LauncherExtension {
             items.first?.setString("", forType: Self.transient)
             pasteboard.writeObjects(items)
         }
+    }
+
+    // MARK: Models
+
+    private var modelMode: PanelMode {
+        PanelMode(name: "dictation-model", placeholder: "", search: { [unowned self] q in
+            let directory = URL(fileURLWithPath: models)
+            let symbol = host.symbol(Self.qualified("model"), "cpu")
+            let found = Transcriber.models(in: directory)
+                .filter { q.isEmpty || Fuzzy.score(q, $0) != nil }
+                .map { (url: directory.appendingPathComponent($0), name: $0) }
+            return PanelResults(count: found.count) { [unowned self] i in
+                let current = found[i].url.standardizedFileURL.path == model.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+                return PanelItem(title: found[i].name, iconPath: nil, symbol: symbol, kind: current ? ItemKind(label: "in use", standalone: true) : nil) { [unowned self] in
+                    let path = (found[i].url.path as NSString).abbreviatingWithTildeInPath
+                    if let message = host.setConfig("extensions.dictation", "model", path) { NSLog("raymarch: dictation: \(message)") }
+                }
+            }
+        }, onClose: { [unowned self] in
+            host.root("")
+        })
     }
 
     // MARK: History

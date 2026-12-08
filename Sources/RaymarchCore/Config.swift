@@ -378,6 +378,7 @@ public struct Config {
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
     "dictation:history" = "waveform"
+    "dictation:model" = "cpu"
     "transcribe:record" = "mic"
     "transcribe:record_send" = "return"
     "transcribe:history" = "text.quote"
@@ -559,8 +560,10 @@ public struct Config {
     enabled = false
 
     # Dictation: hold the key, speak, release, and what you said is pasted at the cursor. The speech is
-    # recognized on this Mac by Parakeet, through FluidAudio; model is the folder holding the Core ML
-    # models from huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml, which Raymarch does not fetch.
+    # recognized on this Mac through FluidAudio; model is the folder holding the Core ML models, which
+    # Raymarch does not fetch: huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml or -v3-coreml, or the q8 folder
+    # of huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml (fewer errors, about 100 ms
+    # against 30 for a 5 s recording on an M5 Pro; fillers are left out).
     # Needs Microphone and Accessibility permission. Each dictation is appended to
     # $XDG_DATA_HOME/raymarch/dictation.jsonl; dictation:history lists them, newest first, and Enter pastes one again.
     [extensions.dictation]
@@ -568,6 +571,7 @@ public struct Config {
     key = "right_option" # held alone: right_option, right_command, right_control, right_shift or fn
     tap = false          # true: a tap of the key also starts a dictation, which the next tap ends, leaving the hands free
     model = "~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v2-coreml"
+    models = "~/Library/Application Support/FluidAudio/Models" # dictation:model lists the models in here and sets model to the one chosen
     placeholder = "search dictations"
 
     # Ask: type # and a question, e.g. "# capital of france". Enter closes the launcher and runs command
