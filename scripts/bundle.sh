@@ -47,6 +47,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>RaymarchCommit</key><string>$COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>

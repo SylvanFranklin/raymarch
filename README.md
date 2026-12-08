@@ -62,6 +62,14 @@ they sync directly, with no server and no account.
 The first use makes a vault, or joins the one another device of yours has: it asks for that vault's
 master password.
 
+## Semantic search
+
+`[extensions.semantic]` finds apps and commands by what they are: "video editor" finds iMovie, "turn off
+computer" finds `macos:shut_down`. It needs an OpenAI-compatible embeddings server on this Mac, e.g.
+[oMLX](https://github.com/jundot/omlx) with EmbeddingGemma 2 (`url`, `model`). Each app (name, category,
+document kinds) and command (name) is embedded once. The matches show after the ones found by name.
+Files are not searched.
+
 ## Transcription
 
 Plugin: [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe), a separate project
