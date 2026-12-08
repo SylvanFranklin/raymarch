@@ -8,7 +8,7 @@ import RaymarchCore
 final class KeePassXCExtension: LauncherExtension {
     static let id = "keepassxc"
     private static let modeName = "keepassxc"
-    /// The vault extension reads the master password from here too, for its import.
+    /// The passwords extension reads the master password from here too, for its import.
     static let keychainService = "Raymarch KeePassXC"
 
     private let host: ExtensionHost

@@ -4,13 +4,13 @@ import UniformTypeIdentifiers
 import VaultKit
 
 /// Raymarch's own password manager (the Vault submodule): entries sealed on disk with a key that the
-/// master password opens, and synced between your devices inside the tailnet. vault:search lists the
-/// entries; Enter pastes the password, as keepassxc:search does. vault:username pastes the user name.
+/// master password opens, and synced between your devices inside the tailnet. passwords:search lists the
+/// entries; Enter pastes the password, as keepassxc:search does. passwords:username pastes the user name.
 /// The vault's key lives in the keychain, so the master password is asked for once on each device.
 @MainActor
-final class VaultExtension: LauncherExtension {
-    static let id = "vault"
-    private static let searchName = "vault", statusName = "vault-status"
+final class PasswordsExtension: LauncherExtension {
+    static let id = "passwords"
+    private static let searchName = "passwords", statusName = "passwords-status"
     private static let keychainService = "Raymarch Vault"
 
     private let host: ExtensionHost
@@ -33,7 +33,7 @@ final class VaultExtension: LauncherExtension {
         let dir = try s.path("dir")
         let url = dir.isEmpty ? Vault.defaultDirectory : URL(fileURLWithPath: dir)
         let p = try s.int("port")
-        guard (1024...65535).contains(p) else { throw ConfigError("'extensions.vault.port' must be from 1024 to 65535") }
+        guard (1024...65535).contains(p) else { throw ConfigError("'extensions.passwords.port' must be from 1024 to 65535") }
         let on = try s.bool("sync")
         let every = try s.double("sync_interval")
         if url != directory || UInt16(p) != port || on != syncs || every != interval { close() }
@@ -154,7 +154,7 @@ final class VaultExtension: LauncherExtension {
 
     private func use(_ v: Vault, remember: Bool = false) {
         if remember { Keychain.save(v.keyData.base64EncodedString(), service: Self.keychainService, account: v.header.id.uuidString) }
-        if v.damaged > 0 { NSLog("raymarch: vault: \(v.damaged) entry files did not open") }
+        if v.damaged > 0 { NSLog("raymarch: passwords: \(v.damaged) entry files did not open") }
         vault = v
         entries = v.entries
         startSyncing()
@@ -398,16 +398,16 @@ final class VaultExtension: LauncherExtension {
             server = s
             serverAddress = address
         } catch {
-            NSLog("raymarch: vault: \(error)")
+            NSLog("raymarch: passwords: \(error)")
         }
     }
 
     private func showSync() {
         guard ready() else { return }
-        guard syncs else { show([Row(title: "Sync is off (extensions.vault.sync)", symbol: "xmark.octagon")]); return }
+        guard syncs else { show([Row(title: "Sync is off (extensions.passwords.sync)", symbol: "xmark.octagon")]); return }
         results = []
         sync()
-        host.show(PanelMode(name: Self.statusName, placeholder: "vault sync") { [unowned self] _ in
+        host.show(PanelMode(name: Self.statusName, placeholder: "passwords sync") { [unowned self] _ in
             if let syncProblem { return PanelResults([PanelItem(title: syncProblem, iconPath: nil, symbol: "xmark.octagon", keepsOpen: true) {}]) }
             if syncing && results.isEmpty {
                 return PanelResults([PanelItem(title: "Syncing…", iconPath: nil, keepsOpen: true, busy: true) {}])
@@ -436,7 +436,7 @@ final class VaultExtension: LauncherExtension {
 
     /// Shows rows that say what happened; Enter on one with an action runs it.
     private func show(_ rows: [Row]) {
-        host.show(PanelMode(name: Self.statusName, placeholder: "vault") { _ in
+        host.show(PanelMode(name: Self.statusName, placeholder: "passwords") { _ in
             PanelResults(rows.map { r in
                 PanelItem(title: r.title, iconPath: nil, symbol: r.symbol,
                           kind: r.label.isEmpty ? nil : ItemKind(label: r.label, standalone: true), keepsOpen: true, busy: r.busy) { r.action?() }

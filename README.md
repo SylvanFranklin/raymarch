@@ -45,19 +45,19 @@ The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager
 in Swift. Clone with `git clone --recurse-submodules`, or run `git submodule update --init`.
 
-`[extensions.vault]` turns it on. Entries are sealed on disk with a key that the master password opens;
+`[extensions.passwords]` turns it on. Entries are sealed on disk with a key that the master password opens;
 the key stays in the macOS keychain. Your devices in one tailnet that run Raymarch keep the same entries:
 they sync directly, with no server and no account.
 
 | Command | Does |
 | --- | --- |
-| `vault:search` | lists the entries; Enter pastes the password |
-| `vault:username` | the same list; Enter pastes the user name |
-| `vault:add` | makes an entry with a random password |
-| `vault:import_keepassxc` | copies in a KeePassXC database |
-| `vault:import_proton_pass` | copies in a Proton Pass export (Settings › Export, no passphrase) |
-| `vault:sync` | syncs now and lists each device |
-| `vault:lock` | forgets the key on this device |
+| `passwords:search` | lists the entries; Enter pastes the password |
+| `passwords:username` | the same list; Enter pastes the user name |
+| `passwords:add` | makes an entry with a random password |
+| `passwords:import_keepassxc` | copies in a KeePassXC database |
+| `passwords:import_proton_pass` | copies in a Proton Pass export (Settings › Export, no passphrase) |
+| `passwords:sync` | syncs now and lists each device |
+| `passwords:lock` | forgets the key on this device |
 
 The first use makes a vault, or joins the one another device of yours has: it asks for that vault's
 master password.

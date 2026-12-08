@@ -354,13 +354,13 @@ public struct Config {
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
-    "vault:search" = "lock.shield"
-    "vault:username" = "person.text.rectangle"
-    "vault:add" = "plus.rectangle.on.rectangle"
-    "vault:sync" = "arrow.triangle.2.circlepath"
-    "vault:import_keepassxc" = "square.and.arrow.down"
-    "vault:import_proton_pass" = "square.and.arrow.down.on.square"
-    "vault:lock" = "lock"
+    "passwords:search" = "lock.shield"
+    "passwords:username" = "person.text.rectangle"
+    "passwords:add" = "plus.rectangle.on.rectangle"
+    "passwords:sync" = "arrow.triangle.2.circlepath"
+    "passwords:import_keepassxc" = "square.and.arrow.down"
+    "passwords:import_proton_pass" = "square.and.arrow.down.on.square"
+    "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
     "transcribe:record" = "mic"
@@ -517,18 +517,18 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
-    # Vault: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
+    # Passwords: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
     # that the master password opens; the key is kept in the macOS keychain, so the master password is
-    # asked for once on each device. vault:search lists the entries; Enter pastes the password.
-    # vault:username pastes the user name instead. vault:add makes an entry with a random password.
-    # vault:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
-    # vault:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
-    # twice, or on two devices, adds nothing twice. vault:lock forgets the key on this device.
+    # asked for once on each device. passwords:search lists the entries; Enter pastes the password.
+    # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
+    # passwords:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
+    # passwords:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
+    # twice, or on two devices, adds nothing twice. passwords:lock forgets the key on this device.
     # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
     # Each listens on its Tailscale address only (port) and answers your own devices only; what they
     # send is sealed with the vault's key. The first use on a new device finds the vault of another
-    # device that is on and asks for its master password. vault:sync syncs now and lists each device.
-    [extensions.vault]
+    # device that is on and asks for its master password. passwords:sync syncs now and lists each device.
+    [extensions.passwords]
     enabled = false
     dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
@@ -536,9 +536,9 @@ public struct Config {
     sync = true          # sync with your other devices through Tailscale
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
-    keepassxc_database = ""   # for vault:import_keepassxc; empty = choose the file each time
+    keepassxc_database = ""   # for passwords:import_keepassxc; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
-    placeholder = "search vault"
+    placeholder = "search passwords"
 
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]

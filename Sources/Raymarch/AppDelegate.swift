@@ -313,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
         clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
-        KeePassXCExtension(host: extensionHost), VaultExtension(host: extensionHost), SpotifyExtension(),
+        KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
