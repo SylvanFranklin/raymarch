@@ -83,4 +83,7 @@ struct ExtensionHost {
     let symbol: (_ id: String, _ fallback: String) -> String
     /// Edge length of a row's icon, in points, for making thumbnails.
     let iconPoints: () -> CGFloat
+    /// True while the hidden panel is made ready for its next opening. A search then shows nothing to
+    /// the user, so it must not start work that repeats.
+    let warming: () -> Bool
 }

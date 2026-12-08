@@ -234,8 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Draws the apps list into the hidden panel, so the main hotkey has nothing left to do but show it.
     private func prewarm() {
         guard !panel.isVisible, !apps.isEmpty else { return }
+        warming = true
+        defer { warming = false }
         panel.prewarm(appsMode, query: rootQuery)
     }
+    /// True during `prewarm`: the search it runs is for a hidden panel.
+    private var warming = false
 
     /// Renders the open launcher to a PNG and quits; for checking the look without screen recording.
     private func snapshot(to path: String) {
@@ -329,7 +333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
-            iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) })
+            iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
+            warming: { [unowned self] in warming })
     }()
     private var activeExtensions: [LauncherExtension] = []
 
