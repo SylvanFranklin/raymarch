@@ -259,7 +259,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // --wait N gives rows that load later (semantic search) N more milliseconds.
             let wait = args.firstIndex(of: "--wait").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
+            // --uninstall PATH --run uninstalls that app first; the picture is of the result after the wait.
+            let runs = args.contains("--uninstall") && args.contains("--run")
+            let after = runs ? uninstaller.runForSnapshot() : nil
             try? await Task.sleep(for: .milliseconds(300 + max(0, wait)))
+            if let after { panel.preview(after) }
             if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
                 // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
                 panel.displayIfNeeded()
@@ -292,6 +296,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
         // For looking at the views that ask a question in the launcher, and at raymarch:usage.
         if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
+        if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
+            let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
+            return next.hasSuffix(".app") ? uninstaller.reviewMode(forAppAt: next) : uninstaller.listMode
+        }
         if CommandLine.arguments.contains("--prompt") {
             return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
                                                              [.secret("Master password")], "Unlock")
@@ -330,8 +338,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
-        SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
+        SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
     ]
+    /// Kept by name for --uninstall.
+    private lazy var uninstaller = UninstallExtension(host: extensionHost)
     /// Kept by name for --pick-icon.
     private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.

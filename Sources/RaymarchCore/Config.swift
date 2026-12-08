@@ -339,6 +339,7 @@ public struct Config {
     "brew:install" = "shippingbox"
     "brew:uninstall" = "trash"
     "brew:upgrade" = "arrow.triangle.2.circlepath"
+    "uninstall:app" = "xmark.bin"
     "system_settings:search" = "gearshape.2"
     "menu_bar:search" = "menubar.rectangle"
     "screenshot:screen" = "display"
@@ -478,6 +479,15 @@ public struct Config {
     # type a name and choose the entry to run it in place. brew:upgrade upgrades every outdated formula and cask.
     [extensions.brew]
     enabled = true
+
+    # Uninstall: uninstall:app lists the apps; Enter on one shows what goes: the app, and its files in
+    # ~/Library (settings, caches, containers, saved state, logs, launch agents). Enter on a file keeps
+    # it; Enter on the first row uninstalls. An app that a Homebrew cask installed is removed with brew
+    # (uninstall --zap); what is left after that, and every other app, goes to the Trash, so it can be
+    # put back. Finder asks for an administrator when an item needs one. Apps of macOS are not listed.
+    [extensions.uninstall]
+    enabled = false
+    brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
 
     # System Settings: system_settings:search searches the panes of System Settings and the options in
     # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.

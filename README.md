@@ -80,6 +80,16 @@ folder that Finder shows.
 The browser starts Raymarch's binary as the extension's host; the host passes each request to the running
 app through a socket that only your user can open. The key stays in the app. A locked vault fills nothing.
 
+## Uninstall
+
+`[extensions.uninstall]` adds `uninstall:app`. It lists the apps. Enter on one shows what goes: the app, and
+its files in `~/Library` (settings, caches, containers, saved state, logs, launch agents), each with its
+size. Enter on a file keeps it. Enter on the first row uninstalls:
+
+- An app that a Homebrew cask installed is removed with `brew uninstall --zap`, so Homebrew knows.
+- What is left after that, and every other app, goes to the Trash. You can put it back.
+- Finder asks for an administrator when an item needs one. Apps of macOS are not listed.
+
 ## Semantic search
 
 `[extensions.semantic]` finds apps and commands by what they are: "video editor" finds iMovie, "turn off
