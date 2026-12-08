@@ -36,12 +36,12 @@ import Testing
 
     @Test func holdingAndReleasingTheKey() {
         var hold = DictationHold()
-        #expect(hold.handle(.keyUp) == nil && hold.state == .idle)
+        #expect(hold.handle(.keyUp(after: 1)) == nil && hold.state == .idle)
         #expect(hold.handle(.keyDown) == .startRecording && hold.state == .recording)
         #expect(hold.handle(.keyDown) == nil && hold.state == .recording) // the key repeating
-        #expect(hold.handle(.keyUp) == .stopAndTranscribe && hold.state == .transcribing)
+        #expect(hold.handle(.keyUp(after: 1)) == .stopAndTranscribe && hold.state == .transcribing)
         // Until the text is out, the key does nothing.
-        #expect(hold.handle(.keyDown) == nil && hold.handle(.keyUp) == nil && hold.handle(.otherKey) == nil)
+        #expect(hold.handle(.keyDown) == nil && hold.handle(.keyUp(after: 1)) == nil && hold.handle(.otherKey) == nil)
         #expect(hold.state == .transcribing)
         #expect(hold.handle(.finished) == nil && hold.state == .idle)
         #expect(hold.handle(.keyDown) == .startRecording)
@@ -52,7 +52,26 @@ import Testing
         #expect(hold.handle(.otherKey) == nil && hold.state == .idle) // ordinary typing
         _ = hold.handle(.keyDown)
         #expect(hold.handle(.otherKey) == .discardRecording && hold.state == .idle)
-        #expect(hold.handle(.keyUp) == nil && hold.state == .idle) // the release that follows pastes nothing
+        #expect(hold.handle(.keyUp(after: 1)) == nil && hold.state == .idle) // the release that follows pastes nothing
+    }
+
+    @Test func aTapKeepsRecordingUntilTheNextPressWhenTapIsOn() {
+        var hold = DictationHold()
+        // Off: a tap is a very short hold, which ends the recording.
+        _ = hold.handle(.keyDown)
+        #expect(hold.handle(.keyUp(after: 0.1)) == .stopAndTranscribe)
+        _ = hold.handle(.finished)
+
+        hold.tapLatches = true
+        #expect(hold.handle(.keyDown) == .startRecording)
+        #expect(hold.handle(.keyUp(after: 0.1)) == nil && hold.state == .latched)
+        // Hands free: other keys and their releases leave the recording alone.
+        #expect(hold.handle(.otherKey) == nil && hold.handle(.keyUp(after: 5)) == nil && hold.state == .latched)
+        #expect(hold.handle(.keyDown) == .stopAndTranscribe && hold.state == .transcribing)
+        #expect(hold.handle(.keyUp(after: 0.1)) == nil && hold.handle(.finished) == nil && hold.state == .idle)
+        // Holding still works with tap on.
+        _ = hold.handle(.keyDown)
+        #expect(hold.handle(.keyUp(after: DictationHold.tap)) == .stopAndTranscribe)
     }
 
     @Test func holdKeysAndDefaults() throws {
@@ -61,6 +80,7 @@ import Testing
         #expect(Set(HoldKey.allCases.map(\.keyCode)).count == HoldKey.allCases.count)
         let d = try #require(Config.standard.extensions["dictation"])
         #expect(!d.enabled)
+        #expect(try !d.bool("tap"))
         #expect(try HoldKey(rawValue: d.string("key")) == .rightOption)
         #expect(try d.path("model").hasSuffix("/FluidAudio/Models/parakeet-tdt-0.6b-v2-coreml"))
         #expect(Config.standard.commandSymbols["dictation:history"] == "waveform")

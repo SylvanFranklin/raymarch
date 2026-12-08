@@ -4,7 +4,8 @@ import RaymarchCore
 import RaymarchSpeech
 
 /// Dictation: hold a key, speak, release, and what was said is pasted at the cursor. The speech is
-/// recognized on this Mac, in one pass when the key is released. Every dictation is appended to
+/// recognized on this Mac, in one pass when the key is released. With tap on, a tap of the key starts
+/// a recording that the next tap ends. Every dictation is appended to
 /// dictation.jsonl, and dictation:history lists them, newest first; choosing one pastes it again.
 @MainActor
 final class DictationExtension: LauncherExtension {
@@ -13,6 +14,7 @@ final class DictationExtension: LauncherExtension {
     private var key = HoldKey.rightOption
     private var placeholder = ""
     private var hold = DictationHold()
+    private var pressed = DispatchTime.now()
     /// Made when the extension is turned on, so that nothing touches the microphone while it is off.
     private var recorder: Recorder?
     private var transcriber = Transcriber()
@@ -31,6 +33,7 @@ final class DictationExtension: LauncherExtension {
         }
         self.key = key
         placeholder = try s.string("placeholder")
+        hold.tapLatches = try s.bool("tap")
         let model = try s.path("model")
         if model != self.model {
             // Loading takes a few seconds, so it is done now and the model kept, not at the first dictation.
@@ -72,7 +75,9 @@ final class DictationExtension: LauncherExtension {
 
     private func saw(_ event: NSEvent) {
         if event.type == .flagsChanged, event.keyCode == key.keyCode {
-            handle(event.modifierFlags.rawValue & key.downMask != 0 ? .keyDown : .keyUp)
+            let down = event.modifierFlags.rawValue & key.downMask != 0
+            if down, hold.state == .idle { pressed = .now() }
+            handle(down ? .keyDown : .keyUp(after: Double(DispatchTime.now().uptimeNanoseconds - pressed.uptimeNanoseconds) / 1e9))
         } else {
             handle(.otherKey)
         }
@@ -82,6 +87,7 @@ final class DictationExtension: LauncherExtension {
         guard let recorder else { return }
         switch hold.handle(event) {
         case .startRecording:
+            Task { [transcriber] in await transcriber.wake() }
             do { try recorder.start() } catch {
                 NSLog("raymarch: could not record: \(error)")
                 NSSound.beep()

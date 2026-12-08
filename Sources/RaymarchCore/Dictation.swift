@@ -129,9 +129,16 @@ public enum HoldKey: String, CaseIterable, Sendable {
 
 /// Hold to dictate: what the key going down and up, another key, and a transcription ending each do.
 public struct DictationHold: Equatable, Sendable {
-    public enum State: Equatable, Sendable { case idle, recording, transcribing }
+    public enum State: Equatable, Sendable {
+        case idle, recording
+        /// Recording with the key let go, after a tap; the next press ends it.
+        case latched
+        case transcribing
+    }
     public enum Event: Equatable, Sendable {
-        case keyDown, keyUp
+        case keyDown
+        /// The key was let go, this many seconds after it went down.
+        case keyUp(after: TimeInterval)
         /// Another key was pressed during the hold: the held key is being used as a modifier.
         case otherKey
         /// The transcription of the last recording is done with, pasted or not.
@@ -139,7 +146,12 @@ public struct DictationHold: Equatable, Sendable {
     }
     public enum Effect: Equatable, Sendable { case startRecording, stopAndTranscribe, discardRecording }
 
+    /// A key let go sooner than this was tapped, not held.
+    public static let tap: TimeInterval = 0.3
+
     public private(set) var state = State.idle
+    /// Whether a tap keeps recording until the next press, which leaves the hands free meanwhile.
+    public var tapLatches = false
 
     public init() {}
 
@@ -149,11 +161,14 @@ public struct DictationHold: Equatable, Sendable {
         let next: (State, Effect?)
         switch (state, event) {
         case (.idle, .keyDown): next = (.recording, .startRecording)
+        case (.recording, .keyUp(let held)) where tapLatches && held < Self.tap: next = (.latched, nil)
         case (.recording, .keyUp): next = (.transcribing, .stopAndTranscribe)
         case (.recording, .otherKey): next = (.idle, .discardRecording)
+        case (.latched, .keyDown): next = (.transcribing, .stopAndTranscribe)
         case (.transcribing, .finished): next = (.idle, nil)
         case (.idle, .keyUp), (.idle, .otherKey), (.idle, .finished),
              (.recording, .keyDown), (.recording, .finished),
+             (.latched, .keyUp), (.latched, .otherKey), (.latched, .finished),
              (.transcribing, .keyDown), (.transcribing, .keyUp), (.transcribing, .otherKey):
             next = (state, nil)
         }

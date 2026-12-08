@@ -363,6 +363,7 @@ public struct Config {
     [extensions.dictation]
     enabled = false
     key = "right_option" # held alone: right_option, right_command, right_control, right_shift or fn
+    tap = false          # true: a tap of the key also starts a dictation, which the next tap ends, leaving the hands free
     model = "~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v2-coreml"
     placeholder = "search dictations"
 
