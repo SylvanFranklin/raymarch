@@ -257,7 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     CATransaction.flush()
                 }
             }
-            try? await Task.sleep(for: .milliseconds(300))
+            // --wait N gives rows that load later (semantic search) N more milliseconds.
+            let wait = args.firstIndex(of: "--wait").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
+            try? await Task.sleep(for: .milliseconds(300 + max(0, wait)))
             if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
                 // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
                 panel.displayIfNeeded()
@@ -316,6 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
+        SemanticExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
@@ -334,7 +337,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             paste: { [unowned self] in pasteIntoFrontApp() },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
-            warming: { [unowned self] in warming })
+            warming: { [unowned self] in warming },
+            catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
+            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
     }()
     private var activeExtensions: [LauncherExtension] = []
 
@@ -392,6 +397,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hits: [Hit]
         /// Usage keys, "app:<path>" or "command:<id>".
         let keys: [String]
+        /// The name shown for each hit, which the index searches.
+        let names: [String]
         let index: SearchIndex
         /// Usage bonus per hit, and the order of the list with nothing typed. Usage decays over days,
         /// so these are worked out again only after a launch or once they are a minute old.
@@ -410,9 +417,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func catalog(at now: Date) -> Catalog {
         var c = catalogStore ?? {
             let hits = commands.map(Hit.command) + apps.map(Hit.app)
+            let names = hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }
             return Catalog(hits: hits,
                            keys: hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } },
-                           index: SearchIndex(names: hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }))
+                           names: names, index: SearchIndex(names: names))
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
             let ranked = config.search.rankByUsage
@@ -435,6 +443,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let catalog = catalog(at: Date())
             let blank = Self.isBlank(q)
             let found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)
+            rootFound = found
+            rootExtra = []
             var lead = activeExtensions.flatMap { $0.lead(for: q) }
             let useAliases = config.search.linkAliases
             // "alias address" gives the address an alias when it is saved.
@@ -472,9 +482,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         return config.search.fallbacks.compactMap { id in
             guard let hit = catalog.keys.firstIndex(of: "command:" + id), seen.insert(hit).inserted,
-                  !found.contains(hit) else { return nil }
+                  !found.contains(hit), !rootExtra.contains(hit) else { return nil }
             return item(for: catalog.hits[hit], key: catalog.keys[hit], typed: text)
         }
+    }
+
+    /// The hits of the root search under way, and the ones an extension added to it through
+    /// ExtensionHost.catalogRows; neither gets a second row.
+    private var rootFound: [Int] = []
+    private var rootExtra: Set<Int> = []
+
+    /// ExtensionHost.catalogRows.
+    private func catalogRows(_ keys: [String], limit: Int) -> [PanelItem] {
+        guard limit > 0, !keys.isEmpty else { return [] }
+        let catalog = catalog(at: Date())
+        var rows: [PanelItem] = []
+        for key in keys where rows.count < limit {
+            guard let hit = catalog.keys.firstIndex(of: key), !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
+            let row = catalog.rows.made[hit] ?? item(for: catalog.hits[hit], key: key)
+            catalog.rows.made[hit] = row
+            rows.append(row)
+        }
+        return rows
     }
 
     /// Where the app that defines suggested shortcuts from `source` is installed, looked up once.

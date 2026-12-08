@@ -562,6 +562,21 @@ public struct Config {
     refresh = 10         # seconds between scans while the list is open; 0 = scan once
     placeholder = "join a network"
 
+    # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
+    # embedding model compares the typed text with each app (its name, its App Store category and the
+    # document kinds it opens) and each command (its name). The ones that stand out show after the apps
+    # and commands that match by name. Needs an OpenAI-compatible embeddings server on this Mac, e.g.
+    # oMLX with EmbeddingGemma 2; nothing leaves the Mac. Each app and command is embedded once; the
+    # vectors are kept in ~/Library/Caches/dev.raymarch.Raymarch/embeddings.json. Files are not searched.
+    [extensions.semantic]
+    enabled = false
+    url = "http://127.0.0.1:8000/v1"   # the server; /embeddings is added
+    model = "embeddinggemma-2-bf16"
+    api_key = ""         # sent as a Bearer token; empty = none
+    limit = 4            # the most rows shown
+    threshold = 3        # how far a match must stand out from the rest, in standard deviations; lower shows more
+    min_chars = 3        # typed characters before it searches
+
     # Speech to text with NVIDIA Parakeet on device, through raymarch-transcribe (a separate project;
     # make install there). transcribe:record records while its hotkey (F5) is held; letting go
     # transcribes, copies and pastes. From the launcher it starts, and its row at the top stops it.
