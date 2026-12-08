@@ -306,6 +306,7 @@ public struct Config {
     "clipboard:history" = "alt+v"   # an empty string turns a default hotkey off
     "transcribe:record" = "f5"      # hold to record
     "transcribe:paste_last" = "cmd+alt+v"
+    "downloads:show_last_media" = "alt+shift+f"
 
     # Commands (by id) whose keys work only while the launcher is open, so other apps keep them,
     # e.g. "raymarch:self_modify" = "cmd+s". With text typed, self_modify's and home_agent's keys start
@@ -390,6 +391,7 @@ public struct Config {
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
     "downloads:show_last" = "arrow.down.doc"
+    "downloads:show_last_media" = "photo.on.rectangle"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -597,9 +599,11 @@ public struct Config {
 
     # Downloads: downloads:show_last shows the file added last to path, selected in Finder. Hidden files
     # and downloads that are not complete (.crdownload, .download, .part) are skipped.
+    # downloads:show_last_media (⌥⇧F) does the same for the movie or picture added last under media_paths.
     [extensions.downloads]
     enabled = false
     path = "~/Downloads"
+    media_paths = ["~/Movies", "~/Pictures"]   # folders searched, with everything under them; a Photos library is not searched
 
     # Wi-Fi: wifi:join lists the networks in range: the connected one first, then saved ones, then the
     # strongest. Type to search them. Enter joins an open or saved network at once; for another it opens
