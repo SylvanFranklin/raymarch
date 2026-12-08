@@ -10,7 +10,8 @@ import RaymarchCore
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
 /// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
-/// writes icon.style. The bundle gets the icon when the app is built, so it shows after make install.
+/// writes icon.style, then builds and installs Raymarch from its source (scripts/install.sh) and restarts
+/// it, because the bundle gets the icon when the app is built. With no source, only the setting changes.
 /// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
@@ -276,18 +277,79 @@ final class RaymarchExtension: LauncherExtension {
             let styles = Config.Icon.Style.allCases.filter { query.isEmpty || $0.rawValue.contains(query) }
             if styles.isEmpty { return PanelResults([message("No icon matches \u{201C}\(q)\u{201D}")]) }
             let points = (host.iconPoints)()
-            return PanelResults(count: styles.count) { [unowned self] i in
+            var note: [PanelItem] = []
+            if let style = iconInstalling {
+                note = [PanelItem(title: "Building Raymarch with \(style)", iconPath: nil, kind: ItemKind(label: "Install", standalone: true),
+                                  keepsOpen: true, working: true) {}]
+            } else if let e = iconError {
+                note = [PanelItem(title: e, iconPath: nil, symbol: "xmark.octagon", kind: ItemKind(label: "Open Log", standalone: true)) {
+                    _ = NSWorkspace.shared.open(Self.installLog)
+                }]
+            }
+            let rows = PanelResults(count: styles.count) { [unowned self] i in
                 var shown = icon
                 shown.style = styles[i]
                 let current = styles[i] == icon.style
                 return PanelItem(title: styles[i].rawValue, iconPath: nil, image: iconThumb(shown, points: points),
                                  kind: current ? ItemKind(label: "Current", standalone: true) : nil, keepsOpen: true,
                                  detail: { [unowned self] in iconDetail(shown, current: current) }) { [unowned self] in
-                    guard !current, let s = settings().first(where: { $0.path == "icon.style" }) else { return }
-                    if let error = write(s, literal: SettingsCatalog.literal(.string(styles[i].rawValue))) { NSLog("raymarch: \(error)") }
+                    pickIcon(styles[i], current: current)
                 }
             }
+            return PanelResults(count: styles.count + note.count) { i in i < note.count ? note[i] : rows[i - note.count] }
         }, onClose: { [unowned self] in host.root("") }, showsDetail: true)
+    }
+
+    /// The style a build is under way for, and why the last build failed.
+    private var iconInstalling: String?
+    private var iconError: String?
+    private static let installLog = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Caches/dev.raymarch.Raymarch/install.log")
+
+    /// Raymarch's source, if it is there, and the folder of the running bundle; nil for a run with no bundle.
+    private var installTarget: (script: String, dir: String)? {
+        let source = selfModify.dir.isEmpty ? Self.builtFrom : selfModify.dir
+        let script = source + "/scripts/install.sh", bundle = Bundle.main.bundlePath
+        guard bundle.hasSuffix(".app"), FileManager.default.isExecutableFile(atPath: script) else { return nil }
+        return (script, (bundle as NSString).deletingLastPathComponent)
+    }
+
+    /// Writes icon.style, then installs a build with that icon in place of the running bundle.
+    private func pickIcon(_ style: Config.Icon.Style, current: Bool) {
+        guard iconInstalling == nil else { return }
+        iconError = nil
+        if !current {
+            guard let s = settings().first(where: { $0.path == "icon.style" }) else { return }
+            if let error = write(s, literal: SettingsCatalog.literal(.string(style.rawValue))) {
+                iconError = error
+                return host.refresh("pick-icon")
+            }
+        }
+        guard let target = installTarget else { return }
+        // The output goes to a file: install.sh stops this app, and must not stop with it.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "exec \"$1\" > \"$2\" 2>&1 < /dev/null", "sh", target.script, Self.installLog.path]
+        var env = ProcessInfo.processInfo.environment
+        env["INSTALL_DIR"] = target.dir
+        p.environment = env
+        p.terminationHandler = { p in
+            let failed = p.terminationStatus != 0
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.iconInstalling = nil
+                    // A good install restarts Raymarch, so only a failure gets here with something to tell.
+                    if failed { self.iconError = "The build failed; the installed Raymarch did not change" }
+                    self.host.refresh("pick-icon")
+                }
+            }
+        }
+        do {
+            try FileManager.default.createDirectory(at: Self.installLog.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try p.run()
+            iconInstalling = style.rawValue
+        } catch { iconError = "Could not start the build: \(error)" }
+        host.refresh("pick-icon")
     }
 
     /// Names one drawing: the style, and for a figure its shape and colors.
@@ -326,7 +388,7 @@ final class RaymarchExtension: LauncherExtension {
             ("Style", icon.style.rawValue, nil),
             ("Kind", picture ? "picture" : "figure", nil),
             ("Current", current ? "yes" : "no", nil),
-            ("Shows", "after make install", nil),
+            ("Enter", installTarget != nil ? "builds and restarts Raymarch" : "sets icon.style", nil),
         ])
     }
 
