@@ -1,5 +1,10 @@
 import AppKit
 import RaymarchCore
+import VaultKit
+
+// A browser started this program as the host of the passwords extension (its origin is the argument):
+// pass its messages to the running Raymarch and exit. No app starts.
+if NativeHost.isCall(CommandLine.arguments) { NativeHost.run() }
 
 let args = CommandLine.arguments.dropFirst()
 

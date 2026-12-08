@@ -56,11 +56,29 @@ they sync directly, with no server and no account.
 | `passwords:add` | makes an entry with a random password |
 | `passwords:import_keepassxc` | copies in a KeePassXC database |
 | `passwords:import_proton_pass` | copies in a Proton Pass export (Settings › Export, no passphrase) |
+| `passwords:import_apple_passwords` | copies in the CSV of Passwords (File › Export All Passwords to File) |
+| `passwords:browser_setup` | writes the browser extension and shows how to load it |
+| `passwords:sites` | lists the pages where a login was filled; Enter opens one |
 | `passwords:sync` | syncs now and lists each device |
 | `passwords:lock` | forgets the key on this device |
 
 The first use makes a vault, or joins the one another device of yours has: it asks for that vault's
 master password.
+
+### Browser extension
+
+For Chrome and browsers made from it (Brave, Edge, Arc, Vivaldi, Helium). Run `passwords:browser_setup`,
+then in the browser open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose the
+folder that Finder shows.
+
+- A login field shows the logins of that site. A click fills one. ⌘⇧L fills the one used last.
+- The toolbar button lists them too, and searches all logins. A login chosen from the search is filled
+  and linked to the site, so the field offers it there from then on.
+- ⋯ on a login shows the pages it was used on, as links. × removes one. The history syncs with the vault.
+- A password goes only to an HTTPS page of the login's site, and only after your click.
+
+The browser starts Raymarch's binary as the extension's host; the host passes each request to the running
+app through a socket that only your user can open. The key stays in the app. A locked vault fills nothing.
 
 ## Semantic search
 

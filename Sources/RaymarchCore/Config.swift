@@ -360,6 +360,9 @@ public struct Config {
     "passwords:sync" = "arrow.triangle.2.circlepath"
     "passwords:import_keepassxc" = "square.and.arrow.down"
     "passwords:import_proton_pass" = "square.and.arrow.down.on.square"
+    "passwords:import_apple_passwords" = "apple.logo"
+    "passwords:browser_setup" = "puzzlepiece.extension"
+    "passwords:sites" = "link"
     "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
@@ -523,7 +526,13 @@ public struct Config {
     # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
     # passwords:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
     # passwords:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
-    # twice, or on two devices, adds nothing twice. passwords:lock forgets the key on this device.
+    # twice, or on two devices, adds nothing twice. passwords:import_apple_passwords copies in the CSV of
+    # Passwords (File › Export All Passwords to File). passwords:lock forgets the key on this device.
+    # Browser: passwords:browser_setup writes an extension for Chrome and browsers made from it, and shows
+    # how to load it. On a login field the extension lists the logins of that site; a click fills one.
+    # It asks this app through a socket that only your user can open; the key stays here. A login is
+    # for a site by its address, or after you chose it there in the extension's popup. passwords:sites
+    # lists the pages where a login was filled; Enter opens one.
     # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
     # Each listens on its Tailscale address only (port) and answers your own devices only; what they
     # send is sealed with the vault's key. The first use on a new device finds the vault of another
@@ -536,6 +545,7 @@ public struct Config {
     sync = true          # sync with your other devices through Tailscale
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
+    browser = true       # answer the browser extension
     keepassxc_database = ""   # for passwords:import_keepassxc; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
     placeholder = "search passwords"

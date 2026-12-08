@@ -7,10 +7,12 @@ import VaultKit
 /// master password opens, and synced between your devices inside the tailnet. passwords:search lists the
 /// entries; Enter pastes the password, as keepassxc:search does. passwords:username pastes the user name.
 /// The vault's key lives in the keychain, so the master password is asked for once on each device.
+/// The browser extension (passwords:browser_setup) asks this app for the logins of a page through a socket
+/// that only this user can open; passwords:sites lists the pages where it filled one.
 @MainActor
 final class PasswordsExtension: LauncherExtension {
     static let id = "passwords"
-    private static let searchName = "passwords", statusName = "passwords-status"
+    private static let searchName = "passwords", statusName = "passwords-status", sitesName = "passwords-sites"
     private static let keychainService = "Raymarch Vault"
 
     private let host: ExtensionHost
@@ -22,6 +24,7 @@ final class PasswordsExtension: LauncherExtension {
     private var port = Sync.defaultPort
     private var interval = 300.0
     private var keepassxcDatabase = "", keepassxcKeyFile = ""
+    private var browser = true
 
     private var vault: Vault?
     /// The vault's entries that are not deleted, by title.
@@ -46,11 +49,16 @@ final class PasswordsExtension: LauncherExtension {
         placeholder = try s.string("placeholder")
         keepassxcDatabase = try s.path("keepassxc_database")
         keepassxcKeyFile = try s.path("keepassxc_key_file")
+        browser = try s.bool("browser")
+        if browser { startBridge() } else { stopBridge() }
         // With the key in the keychain the vault opens with no question, so it syncs from the start.
         _ = unlock(asking: false)
     }
 
-    func disable() { close() }
+    func disable() {
+        close()
+        stopBridge()
+    }
 
     var commands: [Command] {
         [Command(id: "search", title: "search") { [unowned self] in open(.password) },
@@ -59,6 +67,9 @@ final class PasswordsExtension: LauncherExtension {
          Command(id: "sync", title: "sync", keepsOpen: true) { [unowned self] in showSync() },
          Command(id: "import_keepassxc", title: "import_keepassxc", keepsOpen: true) { [unowned self] in importKeePassXC() },
          Command(id: "import_proton_pass", title: "import_proton_pass", keepsOpen: true) { [unowned self] in importProtonPass() },
+         Command(id: "import_apple_passwords", title: "import_apple_passwords", keepsOpen: true) { [unowned self] in importApplePasswords() },
+         Command(id: "browser_setup", title: "browser_setup", keepsOpen: true) { [unowned self] in browserSetup() },
+         Command(id: "sites", title: "sites", keepsOpen: true) { [unowned self] in showSites() },
          Command(id: "lock", title: "lock", keepsOpen: true) { [unowned self] in lock() }]
     }
 
@@ -87,6 +98,7 @@ final class PasswordsExtension: LauncherExtension {
                     PanelItem(title: "The vault is empty", iconPath: nil, symbol: "tray", keepsOpen: true) {},
                     PanelItem(title: "Import from KeePassXC", iconPath: nil, symbol: "square.and.arrow.down", keepsOpen: true) { [unowned self] in importKeePassXC() },
                     PanelItem(title: "Import from Proton Pass", iconPath: nil, symbol: "square.and.arrow.down.on.square", keepsOpen: true) { [unowned self] in importProtonPass() },
+                    PanelItem(title: "Import from Apple Passwords", iconPath: nil, symbol: "apple.logo", keepsOpen: true) { [unowned self] in importApplePasswords() },
                 ])
             }
             let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? entries
@@ -156,6 +168,7 @@ final class PasswordsExtension: LauncherExtension {
         if remember { Keychain.save(v.keyData.base64EncodedString(), service: Self.keychainService, account: v.header.id.uuidString) }
         if v.damaged > 0 { NSLog("raymarch: passwords: \(v.damaged) entry files did not open") }
         vault = v
+        shared.set(v)
         entries = v.entries
         startSyncing()
     }
@@ -168,6 +181,7 @@ final class PasswordsExtension: LauncherExtension {
         server = nil
         serverAddress = ""
         vault = nil
+        shared.set(nil)
         entries = []
         lastSync = nil
         results = []
@@ -283,6 +297,12 @@ final class PasswordsExtension: LauncherExtension {
         take("Reading \(url.lastPathComponent)…", from: "Proton Pass", plainFile: url) { try Importer.protonPass(file: url) }
     }
 
+    private func importApplePasswords() {
+        guard ready() else { return }
+        guard let url = Prompt.file("Choose the Passwords export: in Passwords, File › Export All Passwords to File", types: ["csv"]) else { return }
+        take("Reading \(url.lastPathComponent)…", from: "Apple Passwords", plainFile: url) { try Importer.applePasswords(file: url) }
+    }
+
     /// Reads another password manager off the main thread and adds what the vault does not have.
     private func take(_ doing: String, from source: String, plainFile: URL? = nil, read: @escaping @Sendable () throws -> Importer.Result) {
         show([Row(title: doing, busy: true)])
@@ -315,6 +335,94 @@ final class PasswordsExtension: LauncherExtension {
         if present > 0 { parts.append("\(present) were here already") }
         if skipped > 0 { parts.append("\(skipped) left out") }
         return parts.joined(separator: ", ")
+    }
+
+    // MARK: Browser
+
+    /// The open vault, for the browser extension's requests; they come on other threads.
+    private let shared = VaultBox()
+    private var bridge: BrowserServer?
+
+    /// Answers the browser extension. A locked vault answers too: it says that it is locked.
+    private func startBridge() {
+        guard bridge == nil else { return }
+        let shared = shared
+        let b = BrowserServer { shared.get() }
+        do {
+            try b.start()
+            bridge = b
+        } catch {
+            NSLog("raymarch: passwords: browser: \(error)")
+        }
+        // An installed extension gets the files of this version; the browser loads them at its next start.
+        if Bundle.main.bundlePath.hasSuffix(".app"), FileManager.default.fileExists(atPath: ChromeExtension.defaultDirectory.path) {
+            _ = try? ChromeExtension.write()
+            _ = try? ChromeExtension.installHost(binary: Self.hostBinary)
+        }
+    }
+
+    private func stopBridge() {
+        bridge?.stop()
+        bridge = nil
+    }
+
+    /// The browser starts this same program as the extension's host; main.swift sees the extension's origin.
+    private static var hostBinary: String { Bundle.main.executablePath ?? CommandLine.arguments[0] }
+
+    private func browserSetup() {
+        guard browser else { show([Row(title: "The browser extension is off (extensions.passwords.browser)", symbol: "xmark.octagon")]); return }
+        do {
+            let dir = try ChromeExtension.write()
+            let browsers = try ChromeExtension.installHost(binary: Self.hostBinary)
+            startBridge()
+            let reveal = { NSWorkspace.shared.activateFileViewerSelecting([dir]) }
+            reveal()
+            show([Row(title: "1. In the browser, open chrome://extensions and turn on Developer mode", symbol: "1.circle", label: "Copy address") {
+                      NSPasteboard.general.clearContents()
+                      NSPasteboard.general.setString("chrome://extensions", forType: .string)
+                  },
+                  Row(title: "2. Click Load unpacked and choose the chrome-extension folder that Finder shows", symbol: "2.circle", label: "Show folder", action: reveal),
+                  Row(title: "Raymarch answers the extension in \(browsers.joined(separator: ", "))", symbol: "checkmark.circle")])
+        } catch {
+            show([Row(title: "\(error)", symbol: "xmark.octagon")])
+        }
+    }
+
+    /// The pages where the extension filled a login, the last used first. Enter opens the page.
+    private func showSites() {
+        guard ready(), let vault else { return }
+        let byID = Swift.Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var rows: [(visit: Visit, entry: Entry)] = []
+        for (id, visits) in vault.allHistory {
+            guard let e = byID[id] else { continue }
+            for v in visits where !v.removed { rows.append((v, e)) }
+        }
+        rows.sort { a, b in a.visit.last != b.visit.last ? a.visit.last > b.visit.last : a.visit.url < b.visit.url }
+        let dates = RelativeDateTimeFormatter()
+        host.show(PanelMode(name: Self.sitesName, placeholder: "sites where a password was filled") { q in
+            var shown = rows
+            if !q.trimmingCharacters(in: .whitespaces).isEmpty {
+                shown = Fuzzy.rank(q, rows, limit: .max, name: { "\($0.visit.url) \($0.entry.title) \($0.entry.username)" })
+            }
+            if shown.isEmpty {
+                return PanelResults([PanelItem(title: rows.isEmpty ? "The browser extension filled no login yet" : "No site matches",
+                                               iconPath: nil, symbol: "link", keepsOpen: true) {}])
+            }
+            return PanelResults(count: shown.count) { i in
+                let (v, e) = shown[i]
+                let name = !e.title.isEmpty ? e.title : e.username
+                let when = dates.localizedString(for: Date(timeIntervalSince1970: Double(v.last) / 1000), relativeTo: Date())
+                var title = v.url
+                for prefix in ["https://", "http://"] where title.hasPrefix(prefix) { title.removeFirst(prefix.count) }
+                if title.hasSuffix("/") { title.removeLast() }
+                return PanelItem(title: title, iconPath: nil, symbol: "link", kind: ItemKind(label: "\(name) · \(when)", standalone: true),
+                                 restoresFocus: false) {
+                    if let url = URL(string: v.url) { NSWorkspace.shared.open(url) }
+                }
+            }
+        } onClose: { [unowned self] in
+            host.root("")
+        }, "")
     }
 
     // MARK: Sync
@@ -445,6 +553,14 @@ final class PasswordsExtension: LauncherExtension {
             host.root("")
         }, "")
     }
+}
+
+/// The open vault, read from the browser extension's threads.
+private final class VaultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var vault: Vault?
+    func set(_ new: Vault?) { lock.withLock { vault = new } }
+    func get() -> Vault? { lock.withLock { vault } }
 }
 
 /// The tailnet addresses that may sync, read from the listener's thread.
