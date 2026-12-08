@@ -248,6 +248,9 @@ final class TranscribeExtension: LauncherExtension {
             guard let self else { return }
             let text = String(decoding: reply.data, as: UTF8.self).trimmingCharacters(in: .newlines)
             guard reply.ok, !text.isEmpty else { fail("no transcriptions yet"); return }
+            // From a hotkey the keys are still held, and the held modifiers join the cmd+v that pastes
+            // (alt+shift+v made it cmd+alt+shift+v, which pastes nothing). Wait until they are let go.
+            if await HotKey.keysReleased(within: 3) { try? await Task.sleep(for: .milliseconds(50)) }
             copyAndPaste(text)
         }
     }
