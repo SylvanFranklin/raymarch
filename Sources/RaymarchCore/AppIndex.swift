@@ -74,9 +74,14 @@ public enum Fuzzy {
         return hits.prefix(limit).map(\.item)
     }
 
-    /// Higher is better; nil means no match. Prefix > word start > substring > subsequence. A space in
-    /// the query also matches a separator (: - _ . /), so "raymarch restart" finds "raymarch:restart",
-    /// and the subsequence step skips the query's spaces.
+    /// search.any_word_order: a query of two or more words that doesn't match as written matches a name
+    /// that each of its words matches, in any order.
+    public static var anyWordOrder = true
+
+    /// Higher is better; nil means no match. Prefix > word start > substring > subsequence > words in
+    /// any order. A space in the query also matches a separator (: - _ . /), so "raymarch restart" finds
+    /// "raymarch:restart", and the subsequence step skips the query's spaces. With `anyWordOrder`,
+    /// "import p" finds "passwords:import": 1 to 301, a tenth of the worst word's score.
     public static func score(_ query: String, _ candidate: String) -> Int? {
         score(lowercased: query.lowercased(), candidate.lowercased())
     }
@@ -112,6 +117,25 @@ public enum Fuzzy {
     /// The score for lowercased ASCII bytes; the same rules as `score(characters:)`.
     @inline(__always)
     static func score(ascii q: UnsafeBufferPointer<UInt8>, _ c: UnsafeBufferPointer<UInt8>) -> Int? {
+        if let s = ordered(ascii: q, c) { return s }
+        guard anyWordOrder, q.contains(0x20) else { return nil }
+        var worst = Int.max, words = 0, i = 0
+        let n = q.count
+        while i < n {
+            if q[i] == 0x20 { i += 1; continue }
+            var j = i
+            while j < n && q[j] != 0x20 { j += 1 }
+            guard let s = ordered(ascii: UnsafeBufferPointer(rebasing: q[i..<j]), c) else { return nil }
+            worst = min(worst, s)
+            words += 1
+            i = j
+        }
+        return words > 1 ? 1 + worst / 10 : nil
+    }
+
+    /// The score of the query as written.
+    @inline(__always)
+    static func ordered(ascii q: UnsafeBufferPointer<UInt8>, _ c: UnsafeBufferPointer<UInt8>) -> Int? {
         let n = q.count, m = c.count
         if n == 0 { return 0 }
         if n > m { return nil }
@@ -146,6 +170,19 @@ public enum Fuzzy {
     }
 
     static func score(characters q: String, _ c: String) -> Int? {
+        if let s = ordered(characters: q, c) { return s }
+        guard anyWordOrder else { return nil }
+        let words = q.split(separator: " ")
+        guard words.count > 1 else { return nil }
+        var worst = Int.max
+        for w in words {
+            guard let s = ordered(characters: String(w), c) else { return nil }
+            worst = min(worst, s)
+        }
+        return 1 + worst / 10
+    }
+
+    static func ordered(characters q: String, _ c: String) -> Int? {
         if q.isEmpty { return 0 }
         let qs = Array(q), cs = Array(c)
         if qs.count > cs.count { return nil }

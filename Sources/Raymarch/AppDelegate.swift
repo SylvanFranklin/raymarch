@@ -411,6 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
         AgentRows.typedLast = config.search.agentsLast
+        Fuzzy.anyWordOrder = config.search.anyWordOrder
         colorPicker.apply(config.colorPicker)
         registerHotKey()
         watchConfig()

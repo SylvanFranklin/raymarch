@@ -37,6 +37,8 @@ public struct Config {
         public var keepQuery: Bool
         /// Saved links can have aliases: `alias address` saves one, and the alias finds the link.
         public var linkAliases: Bool
+        /// Typed words that don't match in their order match in any order.
+        public var anyWordOrder: Bool
         /// Command ids listed last in the root search for any typed text, also text that matches nothing.
         public var fallbacks: [String]
     }
@@ -214,6 +216,9 @@ public struct Config {
     # alias to find the link; with exactly the alias typed, the link is first, so Enter opens it.
     # false = the alias is not used.
     link_aliases = true
+    # true = two or more typed words that match nothing in their order match in any order, after all
+    # other matches: `import p` finds passwords:import. false = only in the order typed.
+    any_word_order = true
     # Commands (by id) that are always listed last when text is typed, also when nothing matches, e.g.
     # ["raymarch:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
     # text if it takes text: self_modify starts the agent on it, the others open with it as their search.
@@ -723,6 +728,7 @@ public struct Config {
             agentsLast: try get("search", "agents_last", \.bool),
             keepQuery: try get("search", "keep_query", \.bool),
             linkAliases: try get("search", "link_aliases", \.bool),
+            anyWordOrder: try get("search", "any_word_order", \.bool),
             fallbacks: try strings("search", "fallbacks")
         )
         appearance = Appearance(
