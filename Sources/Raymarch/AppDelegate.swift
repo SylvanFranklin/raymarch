@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:sleep", title: "macos:sleep") { Power.sleep() },
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
+            Command(id: "macos:empty_trash", title: "macos:empty_trash") { Trash.empty() },
         ]
         return list + activeExtensions.flatMap { $0.qualifiedCommands }
     }

@@ -328,6 +328,7 @@ public struct Config {
     "macos:sleep" = "moon"
     "macos:restart" = "restart"
     "macos:shut_down" = "power"
+    "macos:empty_trash" = "trash"
     "raymarch:restart" = "arrow.clockwise"
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
