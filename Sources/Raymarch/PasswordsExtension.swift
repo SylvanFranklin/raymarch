@@ -49,6 +49,14 @@ final class PasswordsExtension: LauncherExtension {
         keepassxcDatabase = try s.path("keepassxc_database")
         keepassxcKeyFile = try s.path("keepassxc_key_file")
         browser = try s.bool("browser")
+        var keys: [String: [String]] = [:]
+        for action in BrowserBridge.defaultKeys.keys {
+            keys[action] = try s.strings("browser_" + action).map { text in
+                guard let combo = try KeyCombo(parsing: text).configString else { throw ConfigError("'\(text)' can't be a key of 'extensions.passwords.browser_\(action)'") }
+                return combo
+            }
+        }
+        browserKeys.set(keys)
         if browser { startBridge() } else { stopBridge() }
         // With the key in the keychain the vault opens with no question, so it syncs from the start.
         _ = unlockSaved()
@@ -424,19 +432,21 @@ final class PasswordsExtension: LauncherExtension {
 
     /// The open vault, for the browser extension's requests; they come on other threads.
     private let shared = VaultBox()
+    /// The extension's keys from the config, read from those threads too.
+    private let browserKeys = KeysBox()
     private var bridge: BrowserServer?
 
     /// Answers the browser extension. A locked vault answers too: it says that it is locked.
     private func startBridge() {
         guard bridge == nil else { return }
-        let shared = shared
+        let shared = shared, browserKeys = browserKeys
         // A login that the extension saved shows in the search at once and goes to the other devices.
         let b = BrowserServer(vault: { shared.get() }, changed: { [weak self] in
             Task { @MainActor in
                 self?.reload()
                 self?.sync()
             }
-        })
+        }, keys: { browserKeys.get() })
         do {
             try b.start()
             bridge = b
@@ -656,6 +666,14 @@ private final class VaultBox: @unchecked Sendable {
     private var vault: Vault?
     func set(_ new: Vault?) { lock.withLock { vault = new } }
     func get() -> Vault? { lock.withLock { vault } }
+}
+
+/// The browser extension's keys, read from its threads.
+private final class KeysBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys = BrowserBridge.defaultKeys
+    func set(_ new: [String: [String]]) { lock.withLock { keys = new } }
+    func get() -> [String: [String]] { lock.withLock { keys } }
 }
 
 /// The tailnet addresses that may sync, read from the listener's thread.

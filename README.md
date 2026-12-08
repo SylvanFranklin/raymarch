@@ -74,6 +74,9 @@ folder that Finder shows.
   and linked to the site, so the field offers it there from then on.
 - When you sign in with a login that the vault does not have, a bar on the page asks to save it. With a
   new password for a login that it has, the bar asks to update it.
+- Keys: in the list under a field, ↓ or ⌃N and ↑ or ⌃P choose a login, ↩ fills it, ⎋ closes the list and
+  ⌥↓ shows it again. On the save bar, ⌥↩ saves and ⌥⎋ says no. Change them with `browser_*` under
+  `[extensions.passwords]`. Set ⌘⇧L and the key of the popup at `chrome://extensions/shortcuts`.
 - ⋯ on a login shows the pages it was used on, as links. × removes one. The history syncs with the vault.
 - A password goes only to an HTTPS page of the login's site, and only after your click.
 

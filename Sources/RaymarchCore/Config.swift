@@ -578,6 +578,18 @@ public struct Config {
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
     browser = true       # answer the browser extension
+    # Keys of the browser extension on a page and in its popup, written as in [keybinds]; [] = no key.
+    # A changed key works in a page after the page loads again. In the list of logins under a field:
+    browser_next = ["down", "ctrl+n"]      # choose the next login
+    browser_previous = ["up", "ctrl+p"]    # choose the previous login
+    browser_fill = ["return"]              # fill the chosen login; with none chosen the key goes to the page
+    browser_close = ["escape"]             # close the list
+    browser_open = ["alt+down"]            # in a login field: show the list again
+    # On the bar that asks to save a login or to update its password:
+    browser_save = ["alt+return"]          # save or update
+    browser_dismiss = ["alt+escape"]       # not now
+    # The key that fills the login used last (cmd+shift+l) and the key that opens the popup are the
+    # browser's: set them at chrome://extensions/shortcuts.
     keepassxc_database = ""   # for passwords:import from KeePassXC; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
     placeholder = "search passwords"
