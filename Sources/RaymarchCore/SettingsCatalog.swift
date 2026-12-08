@@ -144,6 +144,7 @@ public enum SettingsCatalog {
         "color_picker.format": ColorFormat.allCases.map(\.rawValue),
         "icon.style": Config.Icon.Style.allCases.map(\.rawValue),
         "icon.shape": Config.Icon.Shape.allCases.map(\.rawValue),
+        "extensions.dictation.key": HoldKey.allCases.map(\.rawValue),
     ]
 
     /// A value as shown in a list: text without its quotes ("(empty)" for none), a list of text as

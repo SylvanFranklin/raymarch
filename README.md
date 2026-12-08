@@ -25,7 +25,7 @@ brew trust sylvanfranklin/raymarch   # newer Homebrew only loads casks from trus
 brew install --cask raymarch
 ```
 
-Apple Silicon, macOS 13 or later. `make release` publishes a new version to the tap.
+Apple Silicon, macOS 14 or later. `make release` publishes a new version to the tap.
 
 ## Usage
 

@@ -293,6 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), AskExtension(host: extensionHost),
+        DictationExtension(host: extensionHost),
     ]
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
@@ -306,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setQuery: { [unowned self] in panel.setQuery($0) },
             refresh: { [unowned self] name in if panel.mode.name == name { panel.updateResults() } },
             paste: { [unowned self] in pasteIntoFrontApp() },
+            pasteAtOnce: { [unowned self] in pasteIntoFrontApp(after: 0) },
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) })
     }()
@@ -511,13 +513,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Sends cmd+v to whichever app had focus; the panel never activates Raymarch, so that app is still frontmost.
-    private func pasteIntoFrontApp() {
+    /// The wait gives a closing launcher time to hand focus back; with nothing to close, pass 0.
+    private func pasteIntoFrontApp(after delay: TimeInterval = 0.05) {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         guard AXIsProcessTrustedWithOptions(options) else {
             NSLog("raymarch: grant Accessibility permission to paste; the entry was only copied")
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        let post = {
             let src = CGEventSource(stateID: .combinedSessionState)
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down) // 'v'
@@ -525,6 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 e?.post(tap: .cghidEventTap)
             }
         }
+        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: post) } else { post() }
     }
 
     private func toggle(_ mode: @autoclosure () -> PanelMode, named name: String, query: @autoclosure () -> String = "") {

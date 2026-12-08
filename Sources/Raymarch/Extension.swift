@@ -69,6 +69,8 @@ struct ExtensionHost {
     let refresh: (_ mode: String) -> Void
     /// Pastes the clipboard into the frontmost app (needs Accessibility permission).
     let paste: () -> Void
+    /// The same, at once: for when the launcher is not open, so there is no closing to wait for.
+    let pasteAtOnce: () -> Void
     /// The symbol configured under [commands.symbols] for a qualified id, or the fallback.
     let symbol: (_ id: String, _ fallback: String) -> String
     /// Edge length of a row's icon, in points, for making thumbnails.

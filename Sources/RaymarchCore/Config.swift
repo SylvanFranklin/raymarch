@@ -253,6 +253,7 @@ public struct Config {
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
     "spotify:play_pause" = "playpause"
+    "dictation:history" = "waveform"
     "taildrop:send" = "paperplane"
     "taildrop:receive" = "tray.and.arrow.down"
     "taildrop:clipboard" = "doc.on.clipboard"
@@ -353,6 +354,17 @@ public struct Config {
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
     enabled = false
+
+    # Dictation: hold the key, speak, release, and what you said is pasted at the cursor. The speech is
+    # recognized on this Mac by Parakeet, through FluidAudio; model is the folder holding the Core ML
+    # models from huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml, which Raymarch does not fetch.
+    # Needs Microphone and Accessibility permission. Each dictation is appended to
+    # $XDG_DATA_HOME/raymarch/dictation.jsonl; dictation:history lists them, newest first, and Enter pastes one again.
+    [extensions.dictation]
+    enabled = false
+    key = "right_option" # held alone: right_option, right_command, right_control, right_shift or fn
+    model = "~/Library/Application Support/FluidAudio/Models/parakeet-tdt-0.6b-v2-coreml"
+    placeholder = "search dictations"
 
     # Ask: type # and a question, e.g. "# capital of france". Enter closes the launcher and runs command
     # with the question as its last argument; what it prints is copied when it finishes, and is the first

@@ -39,9 +39,10 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key><string>0.1.$BUILD</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>RaymarchCommit</key><string>$COMMIT</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Raymarch records while you hold the dictation key and turns what you say into text on this Mac.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
