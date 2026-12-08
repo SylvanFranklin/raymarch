@@ -112,17 +112,23 @@ final class PasswordsExtension: LauncherExtension {
             return PanelResults(count: shown.count) { [unowned self] i in
                 let e = shown[i]
                 let title = !e.title.isEmpty ? e.title : !e.url.isEmpty ? e.url : e.username
-                return PanelItem(title: title, iconPath: nil, symbol: symbol,
-                                 kind: e.username.isEmpty || e.username == title ? .password : ItemKind(label: e.username, standalone: true)) { [unowned self] in
-                    fill(wanted == .password ? e.password : e.username)
+                let text = wanted == .password ? e.password : e.username
+                var item = PanelItem(title: title, iconPath: nil, symbol: symbol,
+                                     kind: e.username.isEmpty || e.username == title ? .password : ItemKind(label: e.username, standalone: true)) { [unowned self] in
+                    fill(text, paste: paste)
                 }
+                // The copy keybind (⌘C) copies the same text and does not paste it.
+                if !text.isEmpty {
+                    item.copy = (wanted == .password ? "Copy Password" : "Copy User Name", { [unowned self] in fill(text, paste: false) })
+                }
+                return item
             }
         } onClose: { [unowned self] in
             host.root("")
         }
     }
 
-    private func fill(_ text: String) {
+    private func fill(_ text: String, paste: Bool) {
         guard !text.isEmpty else { return }
         SecretClipboard.copy(text, clearAfter: clearAfter)
         if paste { host.paste() }

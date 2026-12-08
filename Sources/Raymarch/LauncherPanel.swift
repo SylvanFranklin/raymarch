@@ -608,6 +608,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
                 alias()
             })
         }
+        if let copy = item.copy {
+            entries.append(MenuEntry(title: copy.title, keys: config.keybinds.copy.first?.symbols ?? []) {
+                [unowned self] in copySelected()
+            })
+        }
         if let uninstall = item.uninstall {
             entries.append(MenuEntry(title: "Uninstall", keys: config.keybinds.uninstall.first?.symbols ?? [], inFooter: false) {
                 [unowned self] in
@@ -640,6 +645,21 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             })
         }
         return entries
+    }
+
+    /// Copies what the selected item pastes and closes the panel; nothing is pasted.
+    private func copySelected() {
+        overlay = .none
+        guard selected < results.count, let copy = results[selected].copy else { return }
+        dismiss()
+        copy.run()
+    }
+
+    /// True when the copy keybind is for the selected item: it has a copy action and no text is selected
+    /// in the search field (⌘C copies selected text).
+    private var copiesItem: Bool {
+        guard selected < results.count, results[selected].copy != nil else { return false }
+        return (input.currentEditor()?.selectedRange.length ?? 0) == 0
     }
 
     /// Saves or removes the selected web address, then searches again so the list shows the change.
@@ -1128,6 +1148,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
             else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { overlay = .none; alias() }
+            else if k.copy.contains(combo), selected < results.count, results[selected].copy != nil { copySelected() }
             else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
             else if let how = appControl(for: combo) { control(how) }
             else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
@@ -1165,6 +1186,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
         else if k.saveLink.contains(combo), selected < results.count, results[selected].saveLink != nil { saveLinkSelected() }
         else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { alias() }
+        else if k.copy.contains(combo), copiesItem { copySelected() }
         else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { uninstall() }
         else if k.closeAgent.contains(combo), selected < results.count, let close = results[selected].closeAgent {
             close.run()

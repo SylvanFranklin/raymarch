@@ -125,6 +125,8 @@ public struct Config {
         public var saveLink: [KeyCombo]
         /// On a saved link: open a view that takes the link's alias.
         public var setAlias: [KeyCombo]
+        /// On a password: copy it and do not paste it.
+        public var copy: [KeyCombo]
         /// On an app, with the uninstall extension on: show what uninstalling it removes.
         public var uninstall: [KeyCombo]
         /// On a command: add it to commands.disabled, so it is not listed and its hotkeys do nothing.
@@ -292,6 +294,10 @@ public struct Config {
     # On a saved link, with link_aliases on: type an alias for it and press Enter (Actions > Set Alias).
     # With nothing typed, Enter removes the alias the link has.
     set_alias = ["cmd+e"]
+    # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
+    # user name) and do not paste it (Actions > Copy Password). With text selected in the search field,
+    # cmd+c copies that text.
+    copy = ["cmd+c"]
     # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
     # Nothing is removed before Enter in that view.
     uninstall = ["cmd+x"]
@@ -794,6 +800,7 @@ public struct Config {
             closeAgent: try combos("close_agent"),
             saveLink: try combos("save_link"),
             setAlias: try combos("set_alias"),
+            copy: try combos("copy"),
             uninstall: try combos("uninstall"),
             disableCommand: try combos("disable_command")
         )

@@ -51,8 +51,8 @@ they sync directly, with no server and no account.
 
 | Command | Does |
 | --- | --- |
-| `passwords:search` | lists the entries; Enter pastes the password |
-| `passwords:username` | the same list; Enter pastes the user name |
+| `passwords:search` | lists the entries; Enter pastes the password, ⌘C copies it and does not paste |
+| `passwords:username` | the same list; Enter pastes the user name, ⌘C copies it |
 | `passwords:add` | makes an entry with a random password |
 | `passwords:import` | copies in a KeePassXC database, a Proton Pass export (Settings › Export, no passphrase) or the CSV of Apple Passwords (File › Export All Passwords to File) |
 | `passwords:browser_setup` | writes the browser extension and shows how to load it |

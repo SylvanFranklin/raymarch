@@ -3,6 +3,7 @@ import RaymarchCore
 
 /// "Search Passwords": the entries of a KeePassXC database, read with keepassxc-cli. Choosing one
 /// copies its password (marked concealed, so clipboard history skips it), pastes it and clears it later.
+/// The copy keybind (⌘C) copies it and does not paste.
 /// The master password lives in the keychain and reaches keepassxc-cli on stdin, never in its arguments.
 @MainActor
 final class KeePassXCExtension: LauncherExtension {
@@ -77,7 +78,9 @@ final class KeePassXCExtension: LauncherExtension {
                 let symbol = host.symbol(Self.qualified("search"), "key")
                 return PanelResults(count: shown.count) { [unowned self] i in
                     let entry = shown[i]
-                    return PanelItem(title: entry, iconPath: nil, symbol: symbol, kind: .password) { [unowned self] in fill(entry) }
+                    var item = PanelItem(title: entry, iconPath: nil, symbol: symbol, kind: .password) { [unowned self] in fill(entry, paste: paste) }
+                    item.copy = ("Copy Password", { [unowned self] in fill(entry, paste: false) })
+                    return item
                 }
             }
         } onClose: { [unowned self] in
@@ -143,7 +146,7 @@ final class KeePassXCExtension: LauncherExtension {
         }
     }
 
-    private func fill(_ entry: String) {
+    private func fill(_ entry: String, paste: Bool) {
         guard let password = saved else { return }
         Task { [weak self] in
             guard let self else { return }

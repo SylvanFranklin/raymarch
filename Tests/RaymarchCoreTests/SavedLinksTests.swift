@@ -104,6 +104,7 @@ import Testing
         links.setAlias("x", for: "https://none.com")
         #expect(links.aliases.isEmpty)
         #expect(Config.standard.keybinds.setAlias == [try KeyCombo(parsing: "cmd+e")])
+        #expect(Config.standard.keybinds.copy == [try KeyCombo(parsing: "cmd+c")])
     }
 
     @Test func disableCommands() throws {

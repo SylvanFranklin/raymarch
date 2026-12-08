@@ -76,6 +76,8 @@ struct PanelItem {
     var disable: (() -> String)? = nil
     /// What the set_alias keybind does on a saved link: opens the view that takes its alias.
     var setAlias: (() -> Void)? = nil
+    /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste.
+    var copy: (title: String, run: () -> Void)? = nil
     let action: () -> Void
 }
 
