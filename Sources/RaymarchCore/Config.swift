@@ -368,6 +368,7 @@ public struct Config {
     "airdrop:send" = "airplayaudio"
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
+    "downloads:show_last" = "arrow.down.doc"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -552,6 +553,12 @@ public struct Config {
     # files received with AirDrop, newest first; Enter shows one in Finder.
     [extensions.airdrop]
     enabled = true
+
+    # Downloads: downloads:show_last shows the file added last to path, selected in Finder. Hidden files
+    # and downloads that are not complete (.crdownload, .download, .part) are skipped.
+    [extensions.downloads]
+    enabled = false
+    path = "~/Downloads"
 
     # Wi-Fi: wifi:join lists the networks in range: the connected one first, then saved ones, then the
     # strongest. Type to search them. Enter joins an open or saved network at once; for another it opens
