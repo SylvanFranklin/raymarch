@@ -165,7 +165,7 @@ final class PasswordsExtension: LauncherExtension {
             } catch VaultError.wrongPassword {
                 askUnlock("Wrong master password. Try again.", then)
             } catch {
-                show([Row(title: "The vault did not open: \(error)", symbol: "xmark.octagon")])
+                failed("The vault did not open: \(error)") { [unowned self] in askUnlock("Type the master password again.", then) }
             }
         }
     }
@@ -238,7 +238,9 @@ final class PasswordsExtension: LauncherExtension {
             } catch VaultError.wrongPassword {
                 join(header, of: device, "Wrong master password. Try again.")
             } catch {
-                show([Row(title: "\(error)", symbol: "xmark.octagon")])
+                failed("\(error)", more: [Row(title: "Look for a vault again", symbol: "arrow.clockwise") { [unowned self] in setUp() }]) { [unowned self] in
+                    join(header, of: device)
+                }
             }
         }
     }
@@ -252,7 +254,10 @@ final class PasswordsExtension: LauncherExtension {
                 use(try Vault.create(at: directory, password: typed[0]), remember: true)
                 host.show(searchMode, "")
             } catch {
-                show([Row(title: "\(error)", symbol: "xmark.octagon")])
+                // A vault that showed up in the meantime (VaultError.exists) is unlocked or joined by the setup.
+                failed("\(error)", more: [Row(title: "Look for a vault again", symbol: "arrow.clockwise") { [unowned self] in
+                    ready { [unowned self] in host.show(searchMode, "") }
+                }]) { [unowned self] in create() }
             }
         }
     }
@@ -286,28 +291,69 @@ final class PasswordsExtension: LauncherExtension {
 
     private func importKeePassXC() {
         ready { [unowned self] in
-            if !keepassxcDatabase.isEmpty { importKeePassXC(keepassxcDatabase); return }
-            prompt.file("Choose the KeePassXC database", types: ["kdbx"], button: "Import") { [unowned self] in importKeePassXC($0.path) }
+            if !keepassxcDatabase.isEmpty { importKeePassXC(keepassxcDatabase, keyFile: keepassxcKeyFile) } else { chooseKeePassXC() }
         }
     }
 
-    private func importKeePassXC(_ database: String) {
-        let name = (database as NSString).lastPathComponent
-        let keyFile = keepassxcKeyFile
-        let read = { [unowned self] (password: String) in
-            take("Reading \(name)…", from: name) { try Importer.keepassxc(database: database, keyFile: keyFile, password: password) }
+    private func chooseKeePassXC() {
+        prompt.file("Choose the KeePassXC database", types: ["kdbx"], button: "Import") { [unowned self] in
+            importKeePassXC($0.path, keyFile: keepassxcKeyFile)
         }
-        // The password keepassxc:search saved, else asked for.
-        if let saved = Keychain.read(service: KeePassXCExtension.keychainService, account: database) { read(saved); return }
-        prompt.ask("Unlock \(name)", "Its entries are copied into the vault. The database stays as it is.",
-                   [.secret("Master password of \(name)")], button: "Import") { read($0[0]) }
+    }
+
+    /// Copies the database in. 'password': nil takes the one keepassxc:search saved, else asks.
+    /// A failure shows the ways on: the password again, another key file, another database.
+    private func importKeePassXC(_ database: String, keyFile: String, password: String? = nil) {
+        let name = (database as NSString).lastPathComponent
+        let saved = password == nil ? Keychain.read(service: KeePassXCExtension.keychainService, account: database) : nil
+        guard let used = password ?? saved else {
+            askKeePassXC(database, keyFile: keyFile, "Its entries are copied into the vault. The database stays as it is.")
+            return
+        }
+        take("Reading \(name)…", from: name, read: { try Importer.keepassxc(database: database, keyFile: keyFile, password: used) }) { [unowned self] error in
+            if error as? VaultError == .wrongPassword {
+                let key = keyFile.isEmpty ? "" : " The key file is \((keyFile as NSString).lastPathComponent); close this to choose another."
+                askKeePassXC(database, keyFile: keyFile, (saved != nil ? "The master password that keepassxc:search saved did not open \(name). Type it." : "Wrong master password. Try again.") + key)
+                return
+            }
+            keepassxcWays(database, keyFile: keyFile, "\(error)") { [unowned self] in importKeePassXC(database, keyFile: keyFile, password: used) }
+        }
+    }
+
+    private func askKeePassXC(_ database: String, keyFile: String, _ info: String) {
+        let name = (database as NSString).lastPathComponent
+        prompt.ask("Unlock \(name)", info, [.secret("Master password of \(name)")], button: "Import",
+                   cancel: { [unowned self] in keepassxcWays(database, keyFile: keyFile, "\(name) was not imported") }) { [unowned self] typed in
+            importKeePassXC(database, keyFile: keyFile, password: typed[0])
+        }
+    }
+
+    /// What went wrong with the database, then each way to go on with it.
+    private func keepassxcWays(_ database: String, keyFile: String, _ problem: String, retry: (() -> Void)? = nil) {
+        let name = (database as NSString).lastPathComponent
+        var ways = [Row(title: "Type the master password of \(name)", symbol: "key") { [unowned self] in
+            askKeePassXC(database, keyFile: keyFile, "Its entries are copied into the vault. The database stays as it is.")
+        }, Row(title: "Choose a key file for \(name)", symbol: "doc",
+               label: keyFile.isEmpty ? "None now" : (keyFile as NSString).lastPathComponent) { [unowned self] in
+            prompt.file("Choose the key file of \(name)", types: [], button: "Use",
+                        cancel: { [unowned self] in keepassxcWays(database, keyFile: keyFile, problem, retry: retry) }) { [unowned self] in
+                importKeePassXC(database, keyFile: $0.path)
+            }
+        }]
+        if !keyFile.isEmpty {
+            ways.append(Row(title: "Try with no key file", symbol: "doc.badge.minus") { [unowned self] in importKeePassXC(database, keyFile: "") })
+        }
+        ways.append(Row(title: "Choose another database", symbol: "folder") { [unowned self] in chooseKeePassXC() })
+        failed(problem, more: ways, retry: retry)
     }
 
     private func importProtonPass() {
         ready { [unowned self] in
             prompt.file("Choose the Proton Pass export", "In Proton Pass: Settings › Export, with no passphrase.",
                         types: ["zip", "json", "csv"], button: "Import") { [unowned self] url in
-                take("Reading \(url.lastPathComponent)…", from: "Proton Pass", plainFile: url) { try Importer.protonPass(file: url) }
+                take("Reading \(url.lastPathComponent)…", from: "Proton Pass", plainFile: url, read: { try Importer.protonPass(file: url) }) { [unowned self] error in
+                    failed("\(error)", more: [Row(title: "Choose another file", symbol: "folder") { [unowned self] in importProtonPass() }])
+                }
             }
         }
     }
@@ -315,17 +361,22 @@ final class PasswordsExtension: LauncherExtension {
     private func importApplePasswords() {
         ready { [unowned self] in
             prompt.file("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.", types: ["csv"], button: "Import") { [unowned self] url in
-                take("Reading \(url.lastPathComponent)…", from: "Apple Passwords", plainFile: url) { try Importer.applePasswords(file: url) }
+                take("Reading \(url.lastPathComponent)…", from: "Apple Passwords", plainFile: url, read: { try Importer.applePasswords(file: url) }) { [unowned self] error in
+                    failed("\(error)", more: [Row(title: "Choose another file", symbol: "folder") { [unowned self] in importApplePasswords() }])
+                }
             }
         }
     }
 
     /// Reads another password manager off the main thread and adds what the vault does not have.
-    private func take(_ doing: String, from source: String, plainFile: URL? = nil, read: @escaping @Sendable () throws -> Importer.Result) {
+    /// 'failed' gets the error, to show the ways on from it.
+    private func take(_ doing: String, from source: String, plainFile: URL? = nil, read: @escaping @Sendable () throws -> Importer.Result,
+                      failed: @escaping (Error) -> Void) {
         show([Row(title: doing, busy: true)])
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { Result { try read() } }.value
-            guard let vault else { return }
+            // The vault was locked in the meantime.
+            guard let vault else { host.show(searchMode, ""); return }
             do {
                 let found = try outcome.get()
                 let r = try vault.importEntries(found.entries)
@@ -342,7 +393,8 @@ final class PasswordsExtension: LauncherExtension {
                 show(rows)
                 if r.added > 0 { sync() }
             } catch {
-                show([Row(title: "\(error)", symbol: "xmark.octagon")])
+                NSLog("raymarch: passwords: import from \(source): \(error)")
+                failed(error)
             }
         }
     }
@@ -557,6 +609,12 @@ final class PasswordsExtension: LauncherExtension {
         var label = ""
         var busy = false
         var action: (() -> Void)? = nil
+    }
+
+    /// Shows what went wrong and the ways on from it, so an error is not the end. Enter on the problem
+    /// tries the same again, when that can help.
+    private func failed(_ problem: String, more: [Row] = [], retry: (() -> Void)? = nil) {
+        show([Row(title: problem, symbol: "xmark.octagon", label: retry == nil ? "" : "Try again", action: retry)] + more)
     }
 
     /// Shows rows that say what happened; Enter on one with an action runs it.
