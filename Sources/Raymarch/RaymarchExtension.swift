@@ -9,6 +9,8 @@ import RaymarchCore
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
+/// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
+/// writes icon.style. The bundle gets the icon when the app is built, so it shows after make install.
 /// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
@@ -91,6 +93,7 @@ final class RaymarchExtension: LauncherExtension {
             update.start()
             host.root("")
          },
+         Command(id: "pick_icon", title: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
@@ -255,6 +258,76 @@ final class RaymarchExtension: LauncherExtension {
         NSLog("raymarch: self_modify: \(why)")
         selfModifyError = why
         host.present(selfModifyMode, "")
+    }
+
+    // MARK: Pick icon
+
+    /// Row pictures, by icon and size.
+    private var iconThumbs: [String: NSImage] = [:]
+    private var iconsCleared = false
+    private static let iconDir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Caches/dev.raymarch.Raymarch/icons")
+
+    /// Every icon style in the configured colors and shape, the selected one large beside the list.
+    var iconMode: PanelMode {
+        PanelMode(name: "pick-icon", placeholder: "search icons", search: { [unowned self] q in
+            let icon = (try? Config.load(from: ConfigLocation.url).icon) ?? Config.standard.icon
+            let query = q.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: " ", with: "_")
+            let styles = Config.Icon.Style.allCases.filter { query.isEmpty || $0.rawValue.contains(query) }
+            if styles.isEmpty { return PanelResults([message("No icon matches \u{201C}\(q)\u{201D}")]) }
+            let points = (host.iconPoints)()
+            return PanelResults(count: styles.count) { [unowned self] i in
+                var shown = icon
+                shown.style = styles[i]
+                let current = styles[i] == icon.style
+                return PanelItem(title: styles[i].rawValue, iconPath: nil, image: iconThumb(shown, points: points),
+                                 kind: current ? ItemKind(label: "Current", standalone: true) : nil, keepsOpen: true,
+                                 detail: { [unowned self] in iconDetail(shown, current: current) }) { [unowned self] in
+                    guard !current, let s = settings().first(where: { $0.path == "icon.style" }) else { return }
+                    if let error = write(s, literal: SettingsCatalog.literal(.string(styles[i].rawValue))) { NSLog("raymarch: \(error)") }
+                }
+            }
+        }, onClose: { [unowned self] in host.root("") }, showsDetail: true)
+    }
+
+    /// Names one drawing: the style, and for a figure its shape and colors.
+    private static func iconKey(_ icon: Config.Icon) -> String {
+        guard IconArt.png[icon.style.rawValue] == nil else { return icon.style.rawValue }
+        let colors = [icon.background, icon.foreground, icon.accent].flatMap { [$0.r, $0.g, $0.b, $0.a] }
+            .map { String(Int(($0 * 255).rounded()), radix: 16) }.joined(separator: "-")
+        return "\(icon.style.rawValue)-\(icon.shape.rawValue)-\(colors)"
+    }
+
+    private func iconThumb(_ icon: Config.Icon, points: CGFloat) -> NSImage {
+        let key = "\(Self.iconKey(icon))@\(Int(points))"
+        if let hit = iconThumbs[key] { return hit }
+        let made = NSImage(cgImage: AppIcon.image(icon, pixels: Int(points * 2)), size: NSSize(width: points, height: points))
+        iconThumbs[key] = made
+        return made
+    }
+
+    /// The icon as a picture file, drawn on first use; files of an earlier run are removed.
+    private func iconDetail(_ icon: Config.Icon, current: Bool) -> PanelDetail {
+        let fm = FileManager.default
+        if !iconsCleared {
+            iconsCleared = true
+            try? fm.removeItem(at: Self.iconDir)
+        }
+        let key = Self.iconKey(icon)
+        let url = Self.iconDir.appendingPathComponent(key + ".png")
+        if !fm.fileExists(atPath: url.path) {
+            do {
+                try fm.createDirectory(at: Self.iconDir, withIntermediateDirectories: true)
+                try AppIcon.writePNG(AppIcon.image(icon, pixels: 1024), to: url)
+            } catch { NSLog("raymarch: pick_icon: \(error)") }
+        }
+        let picture = IconArt.png[icon.style.rawValue] != nil
+        return PanelDetail(id: "icon \(key) \(current)", preview: .image(url), information: [
+            ("Style", icon.style.rawValue, nil),
+            ("Kind", picture ? "picture" : "figure", nil),
+            ("Current", current ? "yes" : "no", nil),
+            ("Shows", "after make install", nil),
+        ])
     }
 
     private func settings() -> [Setting] {

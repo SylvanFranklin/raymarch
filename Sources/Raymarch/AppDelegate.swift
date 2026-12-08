@@ -286,9 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Modes
 
-    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
+    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps, and
+    /// `--pick-icon` the icon styles.
     private var startMode: PanelMode {
-        CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
+        if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
+        return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
     // MARK: Commands
@@ -310,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
-        RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
+        raymarch,
         clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension { [unowned self] in NSColor(config.appearance.accent) },
         DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
         KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
@@ -320,6 +322,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
     ]
+    /// Kept by name for --pick-icon.
+    private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
     /// Kept by name: the files extension opens PDFs through it.

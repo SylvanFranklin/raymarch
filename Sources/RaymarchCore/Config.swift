@@ -313,6 +313,7 @@ public struct Config {
     # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure or a picture.
     # It is drawn into the bundle when the app is built, so run make install after changing it.
     # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
+    # raymarch:pick_icon shows every style and sets style.
     [icon]
     # style: trace, march, orbit, rings, prism, grid, chevron or sphere are figures.
     # eye_light, eye_green and eye_dark are pictures: shape and the colors do not apply to them.
@@ -340,6 +341,7 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:pick_icon" = "photo.on.rectangle"
     "raymarch:self_modify" = "raymarch"
     "raymarch:close_self_modify" = "xmark.circle"
     "raymarch:home_agent" = "house"
@@ -387,7 +389,8 @@ public struct Config {
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
-    # new value, written into this file.
+    # new value, written into this file. raymarch:pick_icon lists the icon styles with a picture of each;
+    # Enter sets icon.style.
     [extensions.raymarch]
     enabled = true
     settings = true                      # list raymarch:settings
