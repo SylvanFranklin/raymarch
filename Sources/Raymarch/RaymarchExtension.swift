@@ -9,6 +9,8 @@ import RaymarchCore
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
+/// raymarch:usage lists every command with how many times it was run, by the launcher or a hotkey, the
+/// most used first; Enter puts the command in the root search.
 /// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
 /// writes icon.style, then builds and installs Raymarch from its source (scripts/install.sh) and restarts
 /// it, because the bundle gets the icon when the app is built. With no source, only the setting changes.
@@ -95,10 +97,33 @@ final class RaymarchExtension: LauncherExtension {
             host.root("")
          },
          Command(id: "pick_icon", title: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
+         Command(id: "usage", title: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
         return all
+    }
+
+    /// Every command and how many times it was run, the most used first.
+    var usageMode: PanelMode {
+        PanelMode(name: "raymarch-usage", placeholder: "command usage") { [unowned self] q in
+            let all = host.catalog()
+            var rows: [(id: String, name: String, uses: Int)] = []
+            for (key, name) in zip(all.keys, all.names) where key.hasPrefix("command:") {
+                rows.append((String(key.dropFirst("command:".count)), name, host.uses(key)))
+            }
+            rows.sort { a, b in a.uses != b.uses ? a.uses > b.uses : a.name < b.name }
+            if !q.trimmingCharacters(in: .whitespaces).isEmpty { rows = Fuzzy.rank(q, rows, limit: .max, name: { $0.name }) }
+            let shown = rows
+            return PanelResults(count: shown.count) { [unowned self] i in
+                let r = shown[i]
+                let label = r.uses == 0 ? "Not used" : r.uses == 1 ? "1 use" : "\(r.uses) uses"
+                return PanelItem(title: r.name, iconPath: nil, symbol: host.symbol(r.id, "command"),
+                                 kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(r.name) }
+            }
+        } onClose: { [unowned self] in
+            host.root("")
+        }
     }
 
     /// Quits, then opens Raymarch again once this process has exited.

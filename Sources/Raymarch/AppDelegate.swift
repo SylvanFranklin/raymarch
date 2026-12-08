@@ -290,6 +290,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `--pick-icon` the icon styles.
     private var startMode: PanelMode {
         if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
+        // For looking at the views that ask a question in the launcher, and at raymarch:usage.
+        if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
+        if CommandLine.arguments.contains("--prompt") {
+            return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
+                                                             [.secret("Master password")], "Unlock")
+        }
+        if CommandLine.arguments.contains("--prompt-file") {
+            return PanelPrompt(host: extensionHost).fileMode("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.",
+                                                             types: ["csv"], button: "Import")
+        }
         return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
@@ -343,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
+            uses: { [unowned self] in usage.count($0) },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
     }()
     private var activeExtensions: [LauncherExtension] = []

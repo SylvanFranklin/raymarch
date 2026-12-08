@@ -329,6 +329,7 @@ public struct Config {
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:usage" = "chart.bar"
     "raymarch:pick_icon" = "photo.on.rectangle"
     "raymarch:self_modify" = "raymarch"
     "raymarch:close_self_modify" = "xmark.circle"
@@ -377,7 +378,8 @@ public struct Config {
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
-    # new value, written into this file. raymarch:pick_icon lists the icon styles with a picture of each;
+    # new value, written into this file. raymarch:usage lists every command with how many times it was run,
+    # by the launcher or a hotkey, the most used first. raymarch:pick_icon lists the icon styles with a picture of each;
     # Enter sets icon.style, then builds and installs Raymarch from its source (self_modify_dir) and restarts it.
     [extensions.raymarch]
     enabled = true

@@ -226,6 +226,21 @@ import Testing
         #expect(u.records.isEmpty)
     }
 
+    @Test func countsStayAndOldFilesHaveNone() throws {
+        var u = UsageStats()
+        u.record("command:a", at: t0); u.record("command:a", at: t0); u.record("app:/b", at: t0)
+        u.prune(at: t0 + 300 * 24 * 3600)
+        #expect(u.records.isEmpty)
+        #expect(u.count("command:a") == 2)
+        #expect(u.count("app:/b") == 1)
+        #expect(u.count("never") == 0)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString).json")
+        try u.save(to: url)
+        #expect(try UsageStats.load(from: url).count("command:a") == 2)
+        try Data(#"{"records":{}}"#.utf8).write(to: url)
+        #expect(try UsageStats.load(from: url).counts.isEmpty)
+    }
+
     @Test func frequentBeatsRareRecentBeatsOld() {
         var u = UsageStats()
         for _ in 0..<5 { u.record("often", at: t0) }
