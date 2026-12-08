@@ -54,9 +54,7 @@ they sync directly, with no server and no account.
 | `passwords:search` | lists the entries; Enter pastes the password |
 | `passwords:username` | the same list; Enter pastes the user name |
 | `passwords:add` | makes an entry with a random password |
-| `passwords:import_keepassxc` | copies in a KeePassXC database |
-| `passwords:import_proton_pass` | copies in a Proton Pass export (Settings › Export, no passphrase) |
-| `passwords:import_apple_passwords` | copies in the CSV of Passwords (File › Export All Passwords to File) |
+| `passwords:import` | copies in a KeePassXC database, a Proton Pass export (Settings › Export, no passphrase) or the CSV of Apple Passwords (File › Export All Passwords to File) |
 | `passwords:browser_setup` | writes the browser extension and shows how to load it |
 | `passwords:sites` | lists the pages where a login was filled; Enter opens one |
 | `passwords:sync` | syncs now and lists each device |

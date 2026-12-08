@@ -64,9 +64,7 @@ final class PasswordsExtension: LauncherExtension {
          Command(id: "username", title: "username") { [unowned self] in open(.username) },
          Command(id: "add", title: "add", keepsOpen: true) { [unowned self] in add() },
          Command(id: "sync", title: "sync", keepsOpen: true) { [unowned self] in showSync() },
-         Command(id: "import_keepassxc", title: "import_keepassxc", keepsOpen: true) { [unowned self] in importKeePassXC() },
-         Command(id: "import_proton_pass", title: "import_proton_pass", keepsOpen: true) { [unowned self] in importProtonPass() },
-         Command(id: "import_apple_passwords", title: "import_apple_passwords", keepsOpen: true) { [unowned self] in importApplePasswords() },
+         Command(id: "import", title: "import", keepsOpen: true) { [unowned self] in chooseImport() },
          Command(id: "browser_setup", title: "browser_setup", keepsOpen: true) { [unowned self] in browserSetup() },
          Command(id: "sites", title: "sites", keepsOpen: true) { [unowned self] in showSites() },
          Command(id: "lock", title: "lock", keepsOpen: true) { [unowned self] in lock() }]
@@ -288,6 +286,16 @@ final class PasswordsExtension: LauncherExtension {
     }
 
     // MARK: Importing
+
+    /// The password managers an import can read; Enter on one starts its import.
+    private func chooseImport() {
+        ready { [unowned self] in
+            show([Row(title: "KeePassXC", symbol: "square.and.arrow.down", label: "A .kdbx database") { [unowned self] in importKeePassXC() },
+                  Row(title: "Proton Pass", symbol: "square.and.arrow.down.on.square", label: "Settings › Export, no passphrase") { [unowned self] in importProtonPass() },
+                  Row(title: "Apple Passwords", symbol: "apple.logo", label: "File › Export All Passwords to File") { [unowned self] in importApplePasswords() }],
+                 placeholder: "import passwords from")
+        }
+    }
 
     private func importKeePassXC() {
         ready { [unowned self] in
@@ -618,8 +626,8 @@ final class PasswordsExtension: LauncherExtension {
     }
 
     /// Shows rows that say what happened; Enter on one with an action runs it.
-    private func show(_ rows: [Row]) {
-        host.show(PanelMode(name: Self.statusName, placeholder: "passwords") { _ in
+    private func show(_ rows: [Row], placeholder: String = "passwords") {
+        host.show(PanelMode(name: Self.statusName, placeholder: placeholder) { _ in
             PanelResults(rows.map { r in
                 PanelItem(title: r.title, iconPath: nil, symbol: r.symbol,
                           kind: r.label.isEmpty ? nil : ItemKind(label: r.label, standalone: true), keepsOpen: true, busy: r.busy) { r.action?() }
