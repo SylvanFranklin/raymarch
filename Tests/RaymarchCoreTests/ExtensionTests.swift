@@ -2,6 +2,14 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct ExtensionTests {
+    @Test func selfUpdateLog() {
+        #expect(SelfUpdateLog.state("") == nil)
+        #expect(SelfUpdateLog.state("==> Updating Homebrew...\n") == nil)
+        #expect(SelfUpdateLog.state("raymarch-update: Fetching from Homebrew\nAlready up-to-date.\n") == .running("Fetching from Homebrew"))
+        #expect(SelfUpdateLog.state("raymarch-update: Upgrading Raymarch\nx\nraymarch-update: done: Raymarch is updated\n") == .done("Raymarch is updated"))
+        #expect(SelfUpdateLog.state("raymarch-update: Fetching from Homebrew\nraymarch-update: failed: brew update failed") == .failed("brew update failed"))
+    }
+
     @Test func defaultsEnableOnlyTheCalculator() throws {
         let c = Config.standard
         #expect(c.extensions["calculator"]?.enabled == true)

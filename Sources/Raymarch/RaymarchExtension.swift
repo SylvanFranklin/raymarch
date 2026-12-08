@@ -2,6 +2,8 @@ import AppKit
 import RaymarchCore
 
 /// Raymarch's own commands: raymarch:restart quits Raymarch and opens it again;
+/// raymarch:self_update upgrades Raymarch and raymarch-transcribe with Homebrew in the background
+/// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
 /// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list. Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
@@ -30,6 +32,7 @@ final class RaymarchExtension: LauncherExtension {
     private var homeError: String?
     /// Whether raymarch:settings and raymarch:keybinds are listed.
     private var showSettings = true, showKeybinds = true
+    private let update = SelfUpdate()
 
     /// The self_modify_* settings.
     private struct SelfModify {
@@ -53,6 +56,7 @@ final class RaymarchExtension: LauncherExtension {
     init(host: ExtensionHost, reload: @escaping () -> Void) {
         self.host = host
         self.reload = reload
+        update.onChange = { host.refresh("apps") }
     }
 
     func apply(_ s: ExtensionSettings) throws {
@@ -83,6 +87,10 @@ final class RaymarchExtension: LauncherExtension {
          },
          Command(id: "close_self_modify", title: "close_self_modify") { [unowned self] in closeSelfModify() },
          Command(id: "restart", title: "restart") { Self.restartApp() },
+         Command(id: "self_update", title: "self_update", keepsOpen: true) { [unowned self] in
+            update.start()
+            host.root("")
+         },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
          Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
@@ -100,6 +108,23 @@ final class RaymarchExtension: LauncherExtension {
         do { try p.run() } catch { NSLog("raymarch: restart: \(error)"); return }
         NSApp.terminate(nil)
     }
+
+    /// The update's step, or how it ended, at the top of the root search; Enter opens its log.
+    func lead(for query: String) -> [PanelItem] {
+        guard query.isEmpty, let state = update.state else { return [] }
+        let kind = ItemKind(label: "Update", standalone: true)
+        let log = { _ = NSWorkspace.shared.open(SelfUpdate.log) }
+        switch state {
+        case .running(let s):
+            return [PanelItem(title: "Updating Raymarch: \(s)", iconPath: nil, kind: kind, working: true, action: log)]
+        case .done(let s):
+            return [PanelItem(title: s, iconPath: nil, symbol: "checkmark.circle", kind: kind, action: log)]
+        case .failed(let s):
+            return [PanelItem(title: "Update failed: \(s)", iconPath: nil, symbol: "xmark.octagon", kind: kind, action: log)]
+        }
+    }
+
+    func panelDidClose() { update.clearFinished() }
 
     // MARK: Self modify
 
