@@ -1,17 +1,17 @@
 import AppKit
 import Vision
 
-/// Screen captures to the clipboard: screenshot:screen (every display), screenshot:area (drag a region)
-/// and screenshot:ocr (drag a region, copy the text in it). All need Screen Recording permission;
+/// Screen captures to the clipboard: screenshot:screen (every display), screenshot:area (drag a region,
+/// solid border) and screenshot:ocr (drag a region, dashed border, copy the text in it). All need Screen Recording permission;
 /// macOS asks the first time.
 @MainActor
 final class ScreenshotExtension: LauncherExtension {
     static let id = "screenshot"
 
     var commands: [Command] {
-        [Command(id: "screen", title: "screen") { [unowned self] in image(interactive: false) },
-         Command(id: "area", title: "area") { [unowned self] in image(interactive: true) },
-         Command(id: "ocr", title: "ocr") { [unowned self] in capture() }]
+        [Command(id: "screen", title: "screen") { [unowned self] in screen() },
+         Command(id: "area", title: "area") { [unowned self] in area() },
+         Command(id: "ocr", title: "ocr") { [unowned self] in ocr() }]
     }
 
     private static var asked = false
@@ -39,48 +39,55 @@ final class ScreenshotExtension: LauncherExtension {
         return false
     }
 
-    /// An image of the screen, or of a dragged region, put on the clipboard by screencapture itself.
-    private func image(interactive: Bool) {
+    /// An image of every display, put on the clipboard by screencapture itself.
+    private func screen() {
         guard !running, Self.allowed else { return }
         running = true
-        // -c: to the clipboard; -x: no sound; -i: drag a region (space toggles window mode, escape cancels);
-        // -o: no window shadow.
-        let args = interactive ? ["-c", "-x", "-i", "-o"] : ["-c", "-x"]
         // Give the launcher a moment to fade out so it isn't in the picture.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (interactive ? 0 : 0.25)) { [self] in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = args
-            process.terminationHandler = { _ in
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.running = false } }
-            }
-            do { try process.run() } catch {
-                running = false
-                NSLog("raymarch: could not start screencapture: \(error)")
+        // -c: to the clipboard; -x: no sound.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in shoot(["-c", "-x"]) {} }
+    }
+
+    private var running = false
+    private let selector = RegionSelector()
+
+    /// Drag a region (solid border); its image goes to the clipboard.
+    private func area() {
+        region(.solid) { [self] rect in shoot(["-c", "-x", "-R", rect]) {} }
+    }
+
+    /// Drag a region (dashed border); the text Vision recognizes in it is copied.
+    private func ocr() {
+        region(.dashed) { [self] rect in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-ocr-\(UUID().uuidString).png")
+            shoot(["-x", "-R", rect, file.path]) {
+                let text = Self.recognize(file)
+                try? FileManager.default.removeItem(at: file)
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.finish(text) } }
             }
         }
     }
 
-    private var running = false
-
-    /// Drag a region; the text Vision recognizes in it is copied.
-    private func capture() {
+    /// The dragged rectangle, as the value of screencapture -R. Nothing runs after a cancel.
+    private func region(_ border: RegionSelector.Border, then: @escaping (String) -> Void) {
         guard !running, Self.allowed else { return }
         running = true
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-ocr-\(UUID().uuidString).png")
+        selector.begin(border: border) { [self] rect in
+            guard let rect else { running = false; return }
+            let value = [rect.minX, rect.minY, rect.width, rect.height].map { String(Int($0)) }.joined(separator: ",")
+            // Give the selection a moment to go off the screen so it isn't in the picture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { then(value) }
+        }
+    }
+
+    /// Runs screencapture; `then` runs off the main thread after it ends.
+    private func shoot(_ arguments: [String], then: @escaping @Sendable () -> Void) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // -i: drag a region (space toggles window mode, escape cancels); -x: no sound; -o: no window shadow.
-        process.arguments = ["-i", "-x", "-o", file.path]
+        process.arguments = arguments
         process.terminationHandler = { _ in
-            let text = Self.recognize(file)
-            try? FileManager.default.removeItem(at: file)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.running = false
-                    self.finish(text)
-                }
-            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.running = false } }
+            then()
         }
         do { try process.run() } catch {
             running = false
