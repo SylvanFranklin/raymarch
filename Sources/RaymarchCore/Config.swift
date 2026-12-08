@@ -335,6 +335,7 @@ public struct Config {
     "macos:restart" = "restart"
     "macos:shut_down" = "power"
     "raymarch:restart" = "arrow.clockwise"
+    "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
@@ -371,7 +372,9 @@ public struct Config {
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
-    # Raymarch itself: raymarch:restart quits Raymarch and opens it again, and raymarch:settings
+    # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
+    # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
+    # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
     # new value, written into this file.
     [extensions.raymarch]
