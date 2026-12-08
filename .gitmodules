@@ -1,3 +1,6 @@
 [submodule "extensions/transcribe"]
 	path = extensions/transcribe
 	url = https://github.com/SylvanFranklin/raymarch-transcribe.git
+[submodule "Vault"]
+	path = Vault
+	url = https://github.com/SylvanFranklin/raymarch-vault.git

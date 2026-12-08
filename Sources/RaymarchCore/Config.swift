@@ -354,6 +354,13 @@ public struct Config {
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
+    "vault:search" = "lock.shield"
+    "vault:username" = "person.text.rectangle"
+    "vault:add" = "plus.rectangle.on.rectangle"
+    "vault:sync" = "arrow.triangle.2.circlepath"
+    "vault:import_keepassxc" = "square.and.arrow.down"
+    "vault:import_proton_pass" = "square.and.arrow.down.on.square"
+    "vault:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
     "transcribe:record" = "mic"
@@ -368,6 +375,7 @@ public struct Config {
     "airdrop:send" = "airplayaudio"
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
+    "downloads:show_last" = "arrow.down.doc"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -509,6 +517,29 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
+    # Vault: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
+    # that the master password opens; the key is kept in the macOS keychain, so the master password is
+    # asked for once on each device. vault:search lists the entries; Enter pastes the password.
+    # vault:username pastes the user name instead. vault:add makes an entry with a random password.
+    # vault:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
+    # vault:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
+    # twice, or on two devices, adds nothing twice. vault:lock forgets the key on this device.
+    # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
+    # Each listens on its Tailscale address only (port) and answers your own devices only; what they
+    # send is sealed with the vault's key. The first use on a new device finds the vault of another
+    # device that is on and asks for its master password. vault:sync syncs now and lists each device.
+    [extensions.vault]
+    enabled = false
+    dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
+    paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
+    clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
+    sync = true          # sync with your other devices through Tailscale
+    port = 47821         # TCP port of the sync, the same on every device
+    sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
+    keepassxc_database = ""   # for vault:import_keepassxc; empty = choose the file each time
+    keepassxc_key_file = ""   # empty = none
+    placeholder = "search vault"
+
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
     enabled = false
@@ -530,6 +561,12 @@ public struct Config {
     [extensions.airdrop]
     enabled = true
 
+    # Downloads: downloads:show_last shows the file added last to path, selected in Finder. Hidden files
+    # and downloads that are not complete (.crdownload, .download, .part) are skipped.
+    [extensions.downloads]
+    enabled = false
+    path = "~/Downloads"
+
     # Wi-Fi: wifi:join lists the networks in range: the connected one first, then saved ones, then the
     # strongest. Type to search them. Enter joins an open or saved network at once; for another it opens
     # a view that takes the password: type it and press Enter. The password shows while you type it.
@@ -538,6 +575,21 @@ public struct Config {
     enabled = false
     refresh = 10         # seconds between scans while the list is open; 0 = scan once
     placeholder = "join a network"
+
+    # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
+    # embedding model compares the typed text with each app (its name, its App Store category and the
+    # document kinds it opens) and each command (its name). The ones that stand out show after the apps
+    # and commands that match by name. Needs an OpenAI-compatible embeddings server on this Mac, e.g.
+    # oMLX with EmbeddingGemma 2; nothing leaves the Mac. Each app and command is embedded once; the
+    # vectors are kept in ~/Library/Caches/dev.raymarch.Raymarch/embeddings.json. Files are not searched.
+    [extensions.semantic]
+    enabled = false
+    url = "http://127.0.0.1:8000/v1"   # the server; /embeddings is added
+    model = "embeddinggemma-2-bf16"
+    api_key = ""         # sent as a Bearer token; empty = none
+    limit = 4            # the most rows shown
+    threshold = 3        # how far a match must stand out from the rest, in standard deviations; lower shows more
+    min_chars = 3        # typed characters before it searches
 
     # Speech to text with NVIDIA Parakeet on device, through raymarch-transcribe (a separate project;
     # make install there). transcribe:record records while its hotkey (F5) is held; letting go

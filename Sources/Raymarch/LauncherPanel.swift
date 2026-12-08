@@ -1032,6 +1032,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             app.activate(options: [])
             guard AXIsProcessTrusted() else { return }
             let ax = AXUIElementCreateApplication(app.processIdentifier)
+            // An app that does not answer holds each call until the time limit, 6 s by default, and the
+            // launcher with it.
+            AXUIElementSetMessagingTimeout(ax, 0.5)
             AXUIElementSetAttributeValue(ax, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
             var window: CFTypeRef?
             if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &window) == .success,

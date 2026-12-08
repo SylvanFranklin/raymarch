@@ -8,19 +8,11 @@ enum Power {
     /// the Mac straight back up. A key released after the request is such a touch, so the request waits for it.
     static func sleep() {
         Task { @MainActor in
-            let start = Date()
-            while keysDown, Date().timeIntervalSince(start) < 10 { try? await Task.sleep(for: .milliseconds(20)) }
+            await HotKey.keysReleased(within: 10)
             // A moment more for the key-up events to pass through the system.
             try? await Task.sleep(for: .milliseconds(150))
             send("slep")
         }
-    }
-
-    /// Whether any modifier or other key is held down right now, anywhere in the session.
-    private static var keysDown: Bool {
-        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
-        if !CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty { return true }
-        return (0..<128).contains { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }
     }
 
     /// Asks loginwindow to restart; apps may still ask to save their documents.

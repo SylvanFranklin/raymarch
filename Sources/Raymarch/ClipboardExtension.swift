@@ -11,7 +11,10 @@ final class ClipboardExtension: LauncherExtension {
     private var paste = true
     private var placeholder = ""
 
-    init(host: ExtensionHost) { self.host = host }
+    init(host: ExtensionHost) {
+        self.host = host
+        monitor.onThumbnail = { host.refresh("clipboard") }
+    }
 
     func apply(_ s: ExtensionSettings) throws {
         let settings = try ClipboardSettings(s)
@@ -34,7 +37,7 @@ final class ClipboardExtension: LauncherExtension {
             return PanelResults(count: found.count) { [unowned self] i in
                 let entry = found[i]
                 let thumb = entry.image.flatMap { monitor.thumbnail($0, points: points) }
-                return PanelItem(title: entry.preview, iconPath: nil, symbol: thumb == nil ? "doc.text" : nil, image: thumb,
+                return PanelItem(title: entry.preview, iconPath: nil, symbol: thumb != nil ? nil : entry.image == nil ? "doc.text" : "photo", image: thumb,
                                  detail: { [unowned self] in detail(entry) }) { [unowned self] in
                     monitor.copy(entry)
                     if paste { host.paste() }

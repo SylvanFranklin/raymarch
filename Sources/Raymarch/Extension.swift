@@ -83,4 +83,13 @@ struct ExtensionHost {
     let symbol: (_ id: String, _ fallback: String) -> String
     /// Edge length of a row's icon, in points, for making thumbnails.
     let iconPoints: () -> CGFloat
+    /// True while the hidden panel is made ready for its next opening. A search then shows nothing to
+    /// the user, so it must not start work that repeats.
+    let warming: () -> Bool
+    /// Everything the root search lists, in two arrays of one length: the keys ("app:<path>",
+    /// "command:<id>") and the names shown. The same arrays until the apps or the config change.
+    let catalog: () -> (keys: [String], names: [String])
+    /// The root search's own rows for these keys, in this order, `limit` at most. A key that the search
+    /// under way already lists by name, or that is not in the catalog, gets no row.
+    let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]
 }

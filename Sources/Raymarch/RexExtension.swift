@@ -69,7 +69,7 @@ final class RexExtension: LauncherExtension {
         SelfModifyWatch.shared.fetch = { [unowned self] in
             guard let cli else { return nil }
             let known = known
-            return { await Self.agents(cli, known: known) }
+            return { await Self.agents(cli, known: known, only: $0) }
         }
     }
 
@@ -125,15 +125,16 @@ final class RexExtension: LauncherExtension {
 
     // MARK: Talking to Rex
 
-    /// Every session's terminals, then each terminal's status and processes, all at once.
-    nonisolated private static func agents(_ cli: String, known: Set<String>) async -> [RexAgents.Agent]? {
+    /// Every session's terminals, then each terminal's status and processes, all at once. With `only`,
+    /// the terminals in those panes and no others: three calls to Rex less for each one left out.
+    nonisolated private static func agents(_ cli: String, known: Set<String>, only: Set<String>? = nil) async -> [RexAgents.Agent]? {
         let list = await rex(cli, ["api", "call", "session.list"])
         guard list.ok else { return nil }
         let sessions = RexAgents.sessions(list: list.data)
         let terminals = await withTaskGroup(of: [RexAgents.Terminal].self) { group in
             for s in sessions { group.addTask { RexAgents.terminals(view: await rex(cli, ["api", "call", "-s", s, "session.view"]).data) } }
             return await group.reduce(into: []) { $0 += $1 }
-        }
+        }.filter { only?.contains($0.blockID) ?? true }
         @Sendable func call(_ t: RexAgents.Terminal, _ method: String) async -> Data? {
             let args = #"{"block_id":"\#(t.blockID)","method":"\#(method)"}"#
             let r = await rex(cli, ["api", "call", "-s", t.sessionID, "block.method", args])
