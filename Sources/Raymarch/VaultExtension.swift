@@ -86,13 +86,14 @@ final class VaultExtension: LauncherExtension {
                 return PanelResults([
                     PanelItem(title: "The vault is empty", iconPath: nil, symbol: "tray", keepsOpen: true) {},
                     PanelItem(title: "Import from KeePassXC", iconPath: nil, symbol: "square.and.arrow.down", keepsOpen: true) { [unowned self] in importKeePassXC() },
-                    PanelItem(title: "Import from Proton Pass", iconPath: nil, symbol: "square.and.arrow.down", keepsOpen: true) { [unowned self] in importProtonPass() },
+                    PanelItem(title: "Import from Proton Pass", iconPath: nil, symbol: "square.and.arrow.down.on.square", keepsOpen: true) { [unowned self] in importProtonPass() },
                 ])
             }
             let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? entries
                 : Fuzzy.rank(q, entries, limit: .max, name: { $0.title + " " + $0.username })
-            let symbol = host.symbol(Self.qualified("search"), "key")
             let wanted = field
+            // A row shows what Enter pastes.
+            let symbol = wanted == .password ? "key" : "person"
             return PanelResults(count: shown.count) { [unowned self] i in
                 let e = shown[i]
                 let title = !e.title.isEmpty ? e.title : !e.url.isEmpty ? e.url : e.username
