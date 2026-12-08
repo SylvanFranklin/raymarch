@@ -59,6 +59,22 @@ final class HotKey {
         handlerInstalled = true
     }
 
+    /// Whether any modifier or other key is held down right now, anywhere in the session.
+    static var keysDown: Bool {
+        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
+        if !CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty { return true }
+        return (0..<128).contains { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0)) }
+    }
+
+    /// Returns when every key is let go, or after `seconds`. Returns whether a wait was necessary.
+    @discardableResult
+    static func keysReleased(within seconds: TimeInterval) async -> Bool {
+        guard keysDown else { return false }
+        let start = Date()
+        while keysDown, Date().timeIntervalSince(start) < seconds { try? await Task.sleep(for: .milliseconds(20)) }
+        return true
+    }
+
     deinit {
         if let ref { UnregisterEventHotKey(ref) }
         let id = self.id
