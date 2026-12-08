@@ -42,8 +42,8 @@ The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 
 ## Transcription
 
-Plugin: [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe), a separate project
-that records the microphone and transcribes it on device with Phonon-2 and NVIDIA Parakeet.
+The optional [transcription extension](extensions/transcribe) records the microphone and transcribes
+it on device with Phonon-2 and NVIDIA Parakeet. It is a Git submodule with its own releases.
 
 ```sh
 brew install sylvanfranklin/raymarch/raymarch-transcribe
@@ -55,3 +55,13 @@ text; `transcribe:history` lists past transcriptions.
 The models (820 MB, and 100 MB more with a vocabulary) are fetched the first time. Until they are ready
 nothing records: a record command opens `transcribe:models`, which lists each model and its download
 progress. A row at the top of the search and the menu bar show the progress too.
+
+## Extension development
+
+Clone the app and its extensions with `git clone --recurse-submodules https://github.com/SylvanFranklin/raymarch.git`.
+For an existing checkout, run `git submodule update --init --recursive`. To update an extension,
+pull its changes in its directory, then commit the new submodule revision in Raymarch.
+
+Extensions are optional installs, not build flags. The app and transcription tool have separate
+release versions and packages in the same `sylvanfranklin/raymarch` Homebrew tap. The
+`extensions/password-manager` directory is reserved for a future extension.
