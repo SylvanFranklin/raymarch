@@ -40,6 +40,8 @@ public struct Config {
         public var keepQuery: Bool
         /// Saved links can have aliases: `alias address` saves one, and the alias finds the link.
         public var linkAliases: Bool
+        /// Commands named by their id show it as words: "brew install" in place of "brew:install".
+        public var commandWords: Bool
         /// Command ids listed last in the root search for any typed text, also text that matches nothing.
         public var fallbacks: [String]
     }
@@ -78,7 +80,7 @@ public struct Config {
         public var marker: RGBA?
         /// Stroke weight of the SF Symbols on command rows.
         public var symbolWeight: SymbolWeight
-        /// A 1 px line between neighbouring rows of different kinds; nil for none.
+        /// A 1 px line where the list goes from apps to commands to other rows; nil for none.
         public var rule: RGBA?
         /// A sketchybar-app-font icon_map.sh; apps it names show that font's glyph in place of their icon. Empty = icons.
         public var appGlyphs: String
@@ -227,6 +229,7 @@ public struct Config {
     # alias to find the link; with exactly the alias typed, the link is first, so Enter opens it.
     # false = the alias is not used.
     link_aliases = true
+    command_words = false # true: commands read as words, "brew install" and "macos shut down", in place of brew:install and macos:shut_down; ids in this file keep their form
     # Commands (by id) that are always listed last when text is typed, also when nothing matches, e.g.
     # ["raymarch:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
     # text if it takes text: self_modify starts the agent on it, the others open with it as their search.
@@ -261,8 +264,8 @@ public struct Config {
     grain = 0            # noise blended into the background: 0 = flat, 0.06 = a fine paper grain
     marker = ""          # color of a 2 pt bar at the left edge of the selected row; empty = none
     symbol_weight = "regular" # stroke of the SF Symbols on command rows: ultralight, thin, light, regular, medium, semibold or bold
-    rule = ""            # color of a 1 px line between neighbouring rows of different kinds (an app, then a command); empty = none
-    app_glyphs = ""      # path of a sketchybar-app-font icon_map.sh: an app it names shows that font's glyph, in foreground, in place of its icon; empty = icons
+    rule = ""            # color of a 1 px line where the list goes from apps to commands to other rows (files, links, agents); empty = none
+    app_glyphs = ""      # path of a sketchybar-app-font icon_map.sh: an app it names shows that font's glyph, in foreground, in place of its icon, and the other apps show their icon in that one color; empty = icons
     glass = false        # liquid glass behind the window, tinted with background (blur before macOS 26)
     show_icons = true
     eye = true           # an eye at the right of the search bar, in dimmed: iris and pupil follow the mouse pointer; false = no eye
@@ -719,6 +722,7 @@ public struct Config {
             agentsLast: try get("search", "agents_last", \.bool),
             keepQuery: try get("search", "keep_query", \.bool),
             linkAliases: try get("search", "link_aliases", \.bool),
+            commandWords: try get("search", "command_words", \.bool),
             fallbacks: try strings("search", "fallbacks")
         )
         appearance = Appearance(

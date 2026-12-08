@@ -87,6 +87,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var symbolCache: [String: CGImage] = [:]
     /// appearance.app_glyphs, read when the config is applied.
     private var appGlyphs = AppGlyphs(script: "")
+    /// One-color icons of the apps the glyph map does not name, by path.
+    private var inkIcons: [String: CGImage] = [:]
     /// appearance.rule: one line for each row that can have another kind of row above it.
     private var ruleViews: [NSView] = []
     private var readyImages: [ObjectIdentifier: (source: NSImage, pixels: CGImage)] = [:]
@@ -235,6 +237,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func build(_ config: Config) {
         self.config = config
         symbolCache = [:]
+        inkIcons = [:]
         let glyphMap = (config.appearance.appGlyphs as NSString).expandingTildeInPath
         appGlyphs = AppGlyphs(script: glyphMap.isEmpty ? "" : (try? String(contentsOfFile: glyphMap, encoding: .utf8)) ?? "")
         readyImages = [:]
@@ -805,7 +808,8 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             } else if item.kind == .application, let glyph = appGlyphs.glyph(for: item.title) {
                 content.image = glyphImage(glyph)
             } else if let path = item.iconPath {
-                content.image = IconCache.shared.icon(for: path, points: points, scale: scale, space: space)
+                let icon = IconCache.shared.icon(for: path, points: points, scale: scale, space: space)
+                content.image = item.kind == .application && !appGlyphs.isEmpty ? icon.flatMap { inkIcon($0, path: path) } : icon
             } else if let ready = item.image {
                 content.image = pixels(of: ready)
             } else {
@@ -816,7 +820,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if (0..<shown).contains(where: { rows[$0].content != wanted[$0] || rows[$0].frame.width != listWidth }) { place(wanted) }
         for (i, row) in rows.enumerated() where row.isHidden != (i >= shown) { row.isHidden = i >= shown }
         for (i, line) in ruleViews.enumerated() {
-            let divides = i > 0 && i < shown && results[offset + i].kind != results[offset + i - 1].kind
+            let divides = i > 0 && i < shown && Self.ruleGroup(results[offset + i]) != Self.ruleGroup(results[offset + i - 1])
             if divides { line.frame = NSRect(x: a.padding, y: headerHeight + Double(i) * a.rowHeight, width: listWidth, height: 1) }
             if line.isHidden == divides { line.isHidden = !divides }
         }
@@ -937,6 +941,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
+    /// appearance.rule divides apps, commands and every other row (files, links, agents) from each other.
+    private static func ruleGroup(_ item: PanelItem) -> Int {
+        item.kind == .application ? 0 : item.kind == .command ? 1 : 2
+    }
+
+    private func inkIcon(_ icon: CGImage, path: String) -> CGImage? {
+        if let made = inkIcons[path] { return made }
+        let made = InkIcon.image(icon, color: config.appearance.foreground, space: pixelSpace)
+        inkIcons[path] = made
+        return made
+    }
+
     /// An app's glyph from sketchybar-app-font, which draws ":name:" as one figure, in the text color.
     /// nil without the font, so the app keeps its icon.
     private func glyphImage(_ glyph: String) -> CGImage? {
@@ -984,6 +1000,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Another screen has another scale and color space: what was drawn for the last one is made again.
     func windowDidChangeBackingProperties(_ notification: Notification) {
         symbolCache = [:]
+        inkIcons = [:]
         readyImages = [:]
         if contentView != nil { refresh() }
     }

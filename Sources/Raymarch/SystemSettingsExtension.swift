@@ -45,7 +45,8 @@ final class SystemSettingsExtension: LauncherExtension {
     }
 
     private func item(_ e: SystemSettings.Entry) -> PanelItem {
-        PanelItem(title: "system: " + e.title.lowercased().replacingOccurrences(of: " ", with: "_"), iconPath: nil, symbol: e.symbol ?? "gearshape",
+        let name = e.title.lowercased()
+        return PanelItem(title: host.commandWords() ? "system " + name : "system: " + name.replacingOccurrences(of: " ", with: "_"), iconPath: nil, symbol: e.symbol ?? "gearshape",
                   kind: ItemKind(label: e.anchor == nil ? "System Settings" : e.pane), restoresFocus: false) {
             if let url = e.url { NSWorkspace.shared.open(url) }
         }

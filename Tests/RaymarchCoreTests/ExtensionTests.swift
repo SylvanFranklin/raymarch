@@ -28,6 +28,14 @@ import Testing
         #expect(try c.extensions["pdf"]?.string("app") == "Preview")
     }
 
+    @Test func commandIdsReadAsWords() throws {
+        #expect(CommandName.words("brew:install") == "brew install")
+        #expect(CommandName.words("macos:shut_down") == "macos shut down")
+        #expect(Config.standard.search.commandWords == false)
+        #expect(try Config.parse("[search]\ncommand_words = true").search.commandWords)
+        #expect(Fuzzy.score("brew inst", "brew install") != nil)
+    }
+
     @Test func hashStartsAQuestion() throws {
         #expect(Ask.request(fromQuery: "capital of france") == nil)
         #expect(Ask.request(fromQuery: "#") == Ask.Request(deep: false, question: ""))

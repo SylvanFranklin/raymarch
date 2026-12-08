@@ -87,6 +87,8 @@ struct ExtensionHost {
     let iconPoints: () -> CGFloat
     /// The color that marks where you are: appearance.marker, or the accent while that is off.
     let markColor: () -> NSColor
+    /// search.command_words: names made like command ids are shown as words.
+    let commandWords: () -> Bool
     /// True while the hidden panel is made ready for its next opening. A search then shows nothing to
     /// the user, so it must not start work that repeats.
     let warming: () -> Bool

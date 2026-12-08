@@ -303,7 +303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
         ]
-        return list + activeExtensions.flatMap { $0.qualifiedCommands }
+        let all = list + activeExtensions.flatMap { $0.qualifiedCommands }
+        guard config.search.commandWords else { return all }
+        return all.map { var c = $0; if c.title == c.id { c.title = CommandName.words(c.id) }; return c }
     }
 
     // MARK: Extensions
@@ -348,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             symbol: { [unowned self] id, fallback in config.commandSymbols[id] ?? fallback },
             iconPoints: { [unowned self] in LauncherPanel.iconPoints(config) },
             markColor: { [unowned self] in NSColor(config.appearance.marker ?? config.appearance.accent) },
+            commandWords: { [unowned self] in config.search.commandWords },
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
             catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
