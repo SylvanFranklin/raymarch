@@ -86,6 +86,8 @@ public struct Config {
         public var terminalFit: Bool
         /// Which bottom corner the actions menu opens in: "left" or "right".
         public var actionsMenu: String
+        /// The actions menu has a search field that takes the typing while the menu is open.
+        public var actionsSearch: Bool
         public var placeholder: String
     }
 
@@ -260,6 +262,7 @@ public struct Config {
     footer = true        # bar along the bottom: messages and the actions shortcut
     terminal_fit = true  # agent terminal previews scale text to fill their width, up to font_size; false = fixed small text
     actions_menu = "right" # corner the actions and hotkey popups open in: left or right
+    actions_search = true  # the actions menu has a search field: typing there filters the actions; false = no field
     placeholder = "search apps"
 
     # Keys inside the launcher. Each action takes a list of combos.
@@ -274,7 +277,7 @@ public struct Config {
     # In a submenu, go up one level at once, with the search text cleared. It comes before clear and close:
     # with clear = ["escape"], back = ["escape"] makes escape clear first only in the root search.
     back = []
-    actions = ["cmd+k"]      # menu of actions for the selected item
+    actions = ["cmd+k"]      # menu of actions for the selected item; in the menu it closes it, and typing goes to the search bar again
     set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
     quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit the selected app if it is running
@@ -791,6 +794,7 @@ public struct Config {
                 }
                 return side
             }(),
+            actionsSearch: try get("appearance", "actions_search", \.bool),
             placeholder: try get("appearance", "placeholder", \.string)
         )
         keybinds = Keybinds(

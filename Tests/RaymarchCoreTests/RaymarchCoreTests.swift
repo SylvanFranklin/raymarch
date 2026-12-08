@@ -433,6 +433,16 @@ import Testing
         #expect(k.zoomIn.map(\.configString) == ["cmd+=", "shift+cmd+="])
         #expect(k.zoomOut.first?.configString == "cmd+-" && k.zoomReset.first?.configString == "cmd+0")
         #expect(Config.standard.appearance.actionsMenu == "right")
+        #expect(Config.standard.appearance.actionsSearch)
+    }
+
+    @Test func actionSearch() {
+        let titles = ["Open", "Set Hotkey", "Copy Password", "Quit", "Force Quit"]
+        #expect(ActionSearch.matching("", in: titles) == [0, 1, 2, 3, 4])
+        #expect(ActionSearch.matching("  ", in: titles) == [0, 1, 2, 3, 4])
+        #expect(ActionSearch.matching("quit", in: titles) == [3, 4])
+        #expect(ActionSearch.matching("hot", in: titles) == [1])
+        #expect(ActionSearch.matching("zzz", in: titles).isEmpty)
     }
 }
 

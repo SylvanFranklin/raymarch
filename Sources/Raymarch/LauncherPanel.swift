@@ -139,8 +139,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         case actions
         case recording(HotkeyTarget, title: String)
     }
-    private var overlay = Overlay.none
+    private var overlay = Overlay.none {
+        didSet {
+            guard (overlay == .actions) != (oldValue == .actions) else { return }
+            if overlay == .actions { focusMenu(clear: true) } else { leaveMenu() }
+        }
+    }
     private var menuSelected = 0
+    /// The search field of the actions menu (appearance.actions_search) and its text.
+    private let menuField = NSTextField()
+    private let menuFieldLine = NSView()
+    private var menuQuery = ""
+    private var menuFieldHeight: CGFloat = 0
     /// Second line of the recorder popup: the prompt, or why the last keys were refused.
     private var recordingHint = "Press a shortcut"
     private let footer = FlippedView()
@@ -182,6 +192,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         delegate = self
         field.delegate = self
         secretField.delegate = self
+        menuField.delegate = self
         apply(config: config)
     }
 
@@ -217,6 +228,35 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Rebuilding swaps the content view, which drops keyboard focus from the search field.
     private func refocusAfterBuild() {
         if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
+        makeFirstResponder(input)
+        if let editor = input.currentEditor() as? NSTextView {
+            editor.insertionPointColor = NSColor(config.appearance.foreground)
+            editor.selectedRange = NSRange(location: (input.stringValue as NSString).length, length: 0)
+        }
+        if overlay == .actions { focusMenu(clear: false) }
+    }
+
+    /// The actions menu opened: its search field takes the typing.
+    private func focusMenu(clear: Bool) {
+        if clear {
+            menuField.stringValue = ""
+            menuQuery = ""
+            menuSelected = 0
+        }
+        guard config.appearance.actionsSearch else { return }
+        // A hidden field does not take focus; layoutMenu gives the menu its place.
+        actionsMenuView.isHidden = false
+        makeFirstResponder(menuField)
+        if let editor = menuField.currentEditor() as? NSTextView {
+            editor.insertionPointColor = NSColor(config.appearance.foreground)
+            editor.selectedRange = NSRange(location: (menuField.stringValue as NSString).length, length: 0)
+        }
+    }
+
+    /// The actions menu closed: typing goes to the search bar again, the cursor after its text.
+    private func leaveMenu() {
+        menuQuery = ""
+        guard menuField.currentEditor() != nil else { return }
         makeFirstResponder(input)
         if let editor = input.currentEditor() as? NSTextView {
             editor.insertionPointColor = NSColor(config.appearance.foreground)
@@ -426,6 +466,24 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             actionsMenuView.addSubview(row)
             return row
         }
+        menuField.isBordered = false
+        menuField.drawsBackground = false
+        menuField.focusRingType = .none
+        menuField.isAutomaticTextCompletionEnabled = false
+        menuField.contentType = nil
+        if #available(macOS 15.2, *) { menuField.allowsWritingTools = false }
+        menuField.font = smallFont(0.9)
+        menuField.textColor = NSColor(a.foreground)
+        menuField.cell?.usesSingleLineMode = true
+        menuField.cell?.wraps = false
+        menuField.cell?.isScrollable = true
+        menuField.placeholderAttributedString = NSAttributedString(string: "Search actions", attributes: [
+            .font: smallFont(0.9), .foregroundColor: NSColor(a.dimmed)])
+        menuFieldHeight = ceil(menuField.intrinsicContentSize.height)
+        menuFieldLine.wantsLayer = true
+        menuFieldLine.layer?.backgroundColor = NSColor(a.border).cgColor
+        actionsMenuView.addSubview(menuFieldLine)
+        actionsMenuView.addSubview(menuField)
         actionsMenuView.isHidden = true
         root.addSubview(actionsMenuView)
     }
@@ -532,21 +590,35 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
         let a = config.appearance, pad = a.padding
         // The same popup shows the actions, or the recorder while a hotkey is being set.
-        let entries: [MenuEntry]
+        var entries: [MenuEntry]
         var recording = false
+        let searching = overlay == .actions && a.actionsSearch
         switch overlay {
-        case .actions: entries = menuEntries
+        case .actions: entries = shownEntries
         case .recording(_, let title):
             recording = true
             entries = [MenuEntry(title: "Hotkey for \(title)", keys: []) {},
                        MenuEntry(title: recordingHint, keys: config.keybinds.close.first?.symbols ?? []) {}]
         case .none: entries = []
         }
+        // The search text matches no action: one dimmed row says so.
+        let noMatch = searching && entries.isEmpty && !menuEntries.isEmpty
+        if noMatch { entries = [MenuEntry(title: "No actions", keys: []) {}] }
         actionsMenuView.isHidden = entries.isEmpty
         guard !entries.isEmpty else { return }
         menuSelected = min(menuSelected, entries.count - 1)
         let rowH = a.rowHeight, width = min(320, a.width - pad * 2)
-        let menuH = CGFloat(entries.count) * rowH + pad
+        // The search field is under the rows, so it stays in its place while the list changes.
+        let rowsH = CGFloat(min(entries.count, menuRows.count)) * rowH + pad
+        let searchH = searching ? max(rowH, menuFieldHeight + pad) : 0
+        let menuH = rowsH + searchH
+        menuField.isHidden = !searching
+        menuFieldLine.isHidden = !searching
+        if searching {
+            menuFieldLine.frame = NSRect(x: 0, y: rowsH, width: width, height: 1)
+            menuField.frame = NSRect(x: pad * 1.5 - 2, y: rowsH + ((searchH - menuFieldHeight) / 2).rounded(),
+                                     width: width - pad * 3 + 4, height: menuFieldHeight)
+        }
         let x = a.actionsMenu == "right" ? a.width - pad - width : pad
         actionsMenuView.frame = NSRect(x: x, y: height - footerHeight - pad / 2 - menuH, width: width, height: menuH)
         for (i, row) in menuRows.enumerated() {
@@ -554,7 +626,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             guard i < entries.count else { continue }
             row.frame = NSRect(x: pad / 2, y: pad / 2 + CGFloat(i) * rowH, width: width - pad, height: rowH)
             row.label.stringValue = entries[i].title
-            row.label.textColor = NSColor(recording && i == 1 ? a.accent : a.foreground)
+            row.label.textColor = NSColor(recording && i == 1 ? a.accent : noMatch ? a.dimmed : a.foreground)
             row.shortcut.keys = entries[i].keys
             row.shortcut.isHidden = entries[i].keys.isEmpty
             let keys = row.shortcut.intrinsicContentSize
@@ -563,8 +635,15 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             let lh = ceil(row.label.intrinsicContentSize.height)
             row.label.frame = NSRect(x: pad, y: ((rowH - lh) / 2).rounded(),
                                      width: max(0, row.shortcut.frame.minX - pad * 2), height: lh)
-            row.layer?.backgroundColor = !recording && i == menuSelected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
+            row.layer?.backgroundColor = !recording && !noMatch && i == menuSelected ? NSColor(a.selection).cgColor : NSColor.clear.cgColor
         }
+    }
+
+    /// The actions the menu shows: all of them, or those its search text matches, best match first.
+    private var shownEntries: [MenuEntry] {
+        let all = menuEntries
+        guard config.appearance.actionsSearch, !menuQuery.isEmpty else { return all }
+        return ActionSearch.matching(menuQuery, in: all.map(\.title)).map { all[$0] }
     }
 
     /// What the actions menu offers for the selected item.
@@ -1140,18 +1219,25 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let k = config.keybinds
         switch overlay {
         case .actions:
-            let entries = menuEntries
-            if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
+            let entries = shownEntries
+            let search = config.appearance.actionsSearch
+            // The actions key closes the menu before anything else, clear with the same key or not.
+            if k.actions.contains(combo) { overlay = .none; refresh() }
+            else if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
             else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
             else if k.setHotkey.contains(combo) { recordSelected() }
             else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
             else if k.setAlias.contains(combo), selected < results.count, let alias = results[selected].setAlias { overlay = .none; alias() }
-            else if k.copy.contains(combo), selected < results.count, results[selected].copy != nil { copySelected() }
+            else if k.copy.contains(combo), selected < results.count, results[selected].copy != nil,
+                    (menuField.currentEditor()?.selectedRange.length ?? 0) == 0 { copySelected() }
             else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
             else if let how = appControl(for: combo) { control(how) }
-            else if k.close.contains(combo) || k.actions.contains(combo) { overlay = .none; refresh() }
+            else if k.clear.contains(combo), !menuQuery.isEmpty { menuField.stringValue = ""; menuQuery = ""; menuSelected = 0; refresh() }
+            else if k.close.contains(combo) { overlay = .none; refresh() }
+            // Other keys are typing for the menu's search field.
+            else if search { return event }
             return nil
         case .recording(let target, let title):
             if k.close.contains(combo) { finishRecording("Cancelled") }
@@ -1285,8 +1371,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         if overlay == .actions {
             let inMenu = actionsMenuView.convert(event.locationInWindow, from: nil)
             if let i = menuRows.indices.first(where: { !menuRows[$0].isHidden && menuRows[$0].frame.contains(inMenu) }) {
-                let entries = menuEntries
+                let entries = shownEntries
                 if i < entries.count { entries[i].run() }
+            } else if !menuField.isHidden, menuField.frame.insetBy(dx: -config.appearance.padding * 2, dy: -config.appearance.padding).contains(inMenu) {
+                // Beside the menu's search field: the menu stays open.
             } else {
                 overlay = .none
                 refresh()
@@ -1345,11 +1433,17 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         selected = min(keep, max(0, results.count - 1))
         offset = min(offset, selected)
         refresh()
+        if overlay == .actions, menuField.currentEditor() != nil { return }
         makeFirstResponder(input)
         (input.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
     }
 
-    func controlTextDidChange(_ obj: Notification) { requery() }
+    func controlTextDidChange(_ obj: Notification) {
+        guard obj.object as? NSTextField === menuField else { return requery() }
+        menuQuery = menuField.stringValue
+        menuSelected = 0
+        refresh()
+    }
 
     /// Re-runs the search for the current text, e.g. after typing or a rescan.
     /// Replaces the search text and searches again, e.g. clearing a brew command once it starts.
