@@ -358,6 +358,7 @@ public struct Config {
     "raymarch:restart" = "arrow.clockwise"
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
+    "clipboard:typewrite" = "keyboard"
     "dictionary:search" = "book"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
@@ -435,6 +436,8 @@ public struct Config {
     home_agent_context = "The user typed this task into Raymarch, a macOS launcher, and is not watching this terminal, so don't ask questions; decide, do the task and finish. Follow the user's CLAUDE.md."
 
     # Clipboard history: copied text is remembered; clipboard:history browses it.
+    # clipboard:typewrite types the clipboard's text key by key into the frontmost app, for fields that
+    # refuse a paste (needs Accessibility permission). Run it again to stop the typing.
     # Copies marked as concealed (e.g. by password managers) are never recorded.
     [extensions.clipboard]
     enabled = true
@@ -445,6 +448,8 @@ public struct Config {
     # When false, or without permission, the entry is only copied.
     paste = true
     placeholder = "search clipboard"
+    # Milliseconds between the keys of clipboard:typewrite; more for a field that drops characters.
+    typewrite_delay_ms = 8
 
     # Dictionary: dictionary:search looks up what you type, or the selected word, in the macOS dictionaries.
     # Names are as shown in Dictionary.app's settings; part of a name is enough.
