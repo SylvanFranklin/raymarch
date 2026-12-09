@@ -298,8 +298,8 @@ public struct Config {
     # With nothing typed, Enter removes the alias the link has.
     set_alias = ["cmd+e"]
     # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
-    # user name) and do not paste it (Actions > Copy Password). With text selected in the search field,
-    # cmd+c copies that text.
+    # user name) and do not paste it (Actions > Copy Password). On a saved network of wifi:join: copy its
+    # password. With text selected in the search field, cmd+c copies that text.
     copy = ["cmd+c"]
     # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
     # Nothing is removed before Enter in that view.
@@ -652,9 +652,12 @@ public struct Config {
     # strongest. Type to search them. Enter joins an open or saved network at once; for another it opens
     # a view that takes the password: type it and press Enter. The password shows while you type it.
     # macOS gives network names only with Location Services permission, asked for the first time.
+    # On a saved network the copy keybind (cmd+c, Actions > Copy Password) copies the password macOS
+    # keeps for it; macOS asks for an administrator first. The copy is hidden from clipboard history.
     [extensions.wifi]
     enabled = false
     refresh = 10         # seconds between scans while the list is open; 0 = scan once
+    clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "join a network"
 
     # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
