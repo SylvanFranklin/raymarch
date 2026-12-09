@@ -37,6 +37,8 @@ public struct Config {
         public var keepQuery: Bool
         /// Saved links can have aliases: `alias address` saves one, and the alias finds the link.
         public var linkAliases: Bool
+        /// Saved links show the icon of their site (its favicon), fetched when the link is saved.
+        public var linkFavicons: Bool
         /// Typed words that don't match in their order match in any order.
         public var anyWordOrder: Bool
         /// Command ids listed last in the root search for any typed text, also text that matches nothing.
@@ -220,6 +222,11 @@ public struct Config {
     # alias to find the link; with exactly the alias typed, the link is first, so Enter opens it.
     # false = the alias is not used.
     link_aliases = true
+    # true = a saved link shows the icon of its site (the favicon) in the search. Raymarch gets the icon
+    # from the site when the link is saved, and at start for a saved link that has none. The icons are
+    # kept in ~/Library/Caches/raymarch/favicons. false = saved links show the link symbol, and no
+    # icon is fetched.
+    link_favicons = true
     # true = two or more typed words that match nothing in their order match in any order, after all
     # other matches: `import p` finds passwords:import. false = only in the order typed.
     any_word_order = true
@@ -757,6 +764,7 @@ public struct Config {
             agentsLast: try get("search", "agents_last", \.bool),
             keepQuery: try get("search", "keep_query", \.bool),
             linkAliases: try get("search", "link_aliases", \.bool),
+            linkFavicons: try get("search", "link_favicons", \.bool),
             anyWordOrder: try get("search", "any_word_order", \.bool),
             fallbacks: try strings("search", "fallbacks")
         )

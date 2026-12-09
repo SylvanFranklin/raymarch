@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var colorHotKey: HotKey?
     private var usage = UsageStats()
     private var links = (try? SavedLinks.load(from: SavedLinks.storeURL)) ?? SavedLinks()
+    /// search.link_favicons: the icons of the saved links' sites.
+    private let linkIcons = LinkIcons()
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
     private var itemHotKeys: [HotKey] = []
 
@@ -51,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
         usage.prune()
         panel = LauncherPanel(config: config)
+        linkIcons.onChange = { [unowned self] in if panel.isVisible, panel.mode.name == "apps" { panel.updateResults() } }
+        if config.search.linkFavicons { linkIcons.fetchMissing(links.entries) }
         panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
         panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
         panel.onLauncherHotkey = { [unowned self] combo in
@@ -611,11 +615,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let known = links.contains(link)
         let remove = known && alias == nil
+        let favicons = config.search.linkFavicons
+        if known, favicons { item.image = linkIcons.image(for: link) }
         item.saveLink = (remove ? "Remove Link" : known ? "Set Alias" : "Save Link", { [unowned self] in
             if remove { links.remove(link) } else { links.add(link, alias: alias) }
             do { try links.save(to: SavedLinks.storeURL) } catch {
                 NSLog("raymarch: could not save links: \(error)")
                 return "Could not save links"
+            }
+            if favicons {
+                if remove { linkIcons.forget(link, remaining: links.entries) } else if linkIcons.image(for: link) == nil { linkIcons.fetch(link) }
             }
             return (remove ? "Removed " : "Saved ") + (alias.map { $0 + " — " } ?? "") + link
         })
