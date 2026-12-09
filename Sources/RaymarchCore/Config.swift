@@ -437,7 +437,7 @@ public struct Config {
 
     # Clipboard history: copied text is remembered; clipboard:history browses it.
     # clipboard:typewrite types the clipboard's text key by key into the frontmost app, for fields that
-    # refuse a paste (needs Accessibility permission). Run it again to stop the typing.
+    # refuse a paste (needs Accessibility permission). Escape, or a second run, stops the typing.
     # Copies marked as concealed (e.g. by password managers) are never recorded.
     [extensions.clipboard]
     enabled = true
