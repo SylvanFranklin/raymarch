@@ -78,6 +78,8 @@ folder that Finder shows.
 - A sign-up or new-password field, and any password field of a site with no login in the vault, offers
   "Make a strong password". It saves a random password for the site in the vault first, then types it
   into the page, so it is never lost. Find these entries with `passwords:search` or `passwords:audit`.
+- The email field of a sign-up form, and of a site with no login in the vault, offers the email addresses
+  used most in the vault. Typing narrows them; a click fills the field.
 - The list, the save bar and the popup have the colors, font, border and corners under `[appearance]`.
   `browser_theme = false` under `[extensions.passwords]` gives them the browser's own look.
 - Keys: in the list under a field, ↓ or ⌃N and ↑ or ⌃P choose a login, ↩ fills it, ⎋ closes the list and
