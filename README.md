@@ -104,6 +104,12 @@ computer" finds `macos:shut_down`. It needs an OpenAI-compatible embeddings serv
 document kinds) and command (name) is embedded once. The matches show after the ones found by name.
 Files are not searched.
 
+`dictionary:reverse` (`reverse = true` under `[extensions.dictionary]`) finds a word from its meaning with
+the same kind of server: "fear of small spaces" finds claustrophobia. Each word of `/usr/share/dict/words`
+that the macOS dictionary has is embedded once, from its definitions: 50,000 words in about 90 seconds,
+the first time the command opens or with `raymarch --index-words`. The pane beside the words shows the
+entry of the selected one. Enter copies the word.
+
 ## Transcription
 
 The optional [transcription extension](extensions/transcribe) records the microphone and transcribes
