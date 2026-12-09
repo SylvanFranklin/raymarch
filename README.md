@@ -75,6 +75,9 @@ folder that Finder shows.
   and linked to the site, so the field offers it there from then on.
 - When you sign in with a login that the vault does not have, a bar on the page asks to save it. With a
   new password for a login that it has, the bar asks to update it.
+- A sign-up or new-password field, and any password field of a site with no login in the vault, offers
+  "Make a strong password". It saves a random password for the site in the vault first, then types it
+  into the page, so it is never lost. Find these entries with `passwords:search` or `passwords:audit`.
 - The list, the save bar and the popup have the colors, font, border and corners under `[appearance]`.
   `browser_theme = false` under `[extensions.passwords]` gives them the browser's own look.
 - Keys: in the list under a field, ↓ or ⌃N and ↑ or ⌃P choose a login, ↩ fills it, ⎋ closes the list and
