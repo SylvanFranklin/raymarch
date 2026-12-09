@@ -330,7 +330,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
             Command(id: "macos:empty_trash", title: "macos:empty_trash") { Trash.empty() },
-            Command(id: "macos:caffeinate", title: "macos:caffeinate") { Caffeinate.toggle() },
+            Command(id: "macos:caffeinate", title: "macos:caffeinate", keepsOpen: true,
+                    stateSymbol: { Caffeinate.isOn ? "cup.and.heat.waves.fill" : nil }) { [unowned self] in
+                Caffeinate.toggle()
+                if panel.isVisible { panel.updateResults() }
+            },
         ]
         return (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
     }
@@ -596,7 +600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return row
         case .command(let c):
-            var row = PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
+            var row = PanelItem(title: c.title, iconPath: nil, symbol: c.stateSymbol?() ?? config.commandSymbols[c.id] ?? "?",
                              kind: .command,
                              shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
                              hotkeyTarget: .command(c.id),
