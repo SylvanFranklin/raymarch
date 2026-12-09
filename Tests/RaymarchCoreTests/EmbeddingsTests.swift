@@ -134,6 +134,7 @@ import Testing
     @Test func reverseSettingsHaveDefaults() throws {
         let s = try #require(Config.standard.extensions["dictionary"])
         #expect(try s.bool("reverse") == false)
+        #expect(try s.bool("keep_open") == true)
         #expect(try s.string("reverse_url") == "http://127.0.0.1:8000/v1")
         #expect(try s.string("reverse_model") == "embeddinggemma-2-bf16")
         #expect(try s.int("reverse_dimensions") == 256)

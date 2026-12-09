@@ -142,4 +142,7 @@ struct PanelMode {
     var detailOnly = false
     /// The typed text is a secret, e.g. a master password: the field shows dots.
     var secret = false
+    /// The panel stays open when focus moves to another window or app, whatever close_on_focus_loss
+    /// says: for something to read while working elsewhere, e.g. a definition.
+    var staysOpen = false
 }

@@ -457,6 +457,7 @@ public struct Config {
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
     use_typed = true     # its hotkey, pressed with text typed in the root search, looks up that text; false = the selected word
+    keep_open = true     # dictionary:search and dictionary:reverse stay open when focus moves to another window or app, so you can read while you work there; escape or the hotkey closes them. false = as close_on_focus_loss says
     # dictionary:reverse finds a word from its meaning: "fear of small spaces" finds claustrophobia. A local
     # embedding model compares the typed text with the definitions of each word. Needs an OpenAI-compatible
     # embeddings server on this Mac, e.g. oMLX with EmbeddingGemma 2; nothing leaves the Mac. The first time

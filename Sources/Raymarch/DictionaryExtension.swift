@@ -16,6 +16,7 @@ final class DictionaryExtension: LauncherExtension {
     private let dictionary = Dictionary()
     private var definitions = "", thesaurus = "", placeholder = ""
     private var useTyped = true
+    private var keepOpen = true
     /// Whether the launcher is open, so the selected word is only copied out of another app.
     private let launcherVisible: () -> Bool
 
@@ -46,6 +47,7 @@ final class DictionaryExtension: LauncherExtension {
         thesaurus = try s.string("thesaurus")
         placeholder = try s.string("placeholder")
         useTyped = try s.bool("use_typed")
+        keepOpen = try s.bool("keep_open")
         reversePlaceholder = try s.string("reverse_placeholder")
         limit = max(1, try s.int("reverse_limit"))
         let before = settings
@@ -86,7 +88,7 @@ final class DictionaryExtension: LauncherExtension {
             return word.isEmpty ? .empty : PanelResults(rows(for: word))
         }, onClose: { [unowned self] in
             host.root("")
-        }, showsDetail: true)
+        }, showsDetail: true, staysOpen: keepOpen)
     }
 
     private func copy(_ text: String) -> () -> Void {
@@ -147,7 +149,7 @@ final class DictionaryExtension: LauncherExtension {
             reverseRows(q)
         }, onClose: { [unowned self] in
             host.root("")
-        }, showsDetail: true)
+        }, showsDetail: true, staysOpen: keepOpen)
     }
 
     private func stopReverse() {
