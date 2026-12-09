@@ -34,7 +34,7 @@ make run     # start the launcher (default hotkey: alt+space; clipboard history:
 make check   # validate the config and print where it lives
 make test    # run the unit tests
 make bench   # time searching, typing, moving the selection and opening against your own apps
-make install # build Raymarch.app, install it to ~/Applications and (re)start it
+make install # build Raymarch.app, install it to ~/Applications and (re)start it; on a branch, merges it into main first
 make watch   # reinstall automatically whenever the sources change
 ```
 
