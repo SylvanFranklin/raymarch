@@ -8,10 +8,28 @@ import RaymarchCore
 ///
 /// dictionary:reverse (reverse = true) goes the other way: it finds the words for a meaning you type,
 /// with the vectors of an embedding model (WordIndex, WordIndexer). Choosing a word copies it.
+///
+/// dictionary:word (reverse = true too) finds the words between two words typed with a comma between
+/// them, from the same vectors: the words closest to the middle of the two. Choosing a word copies it.
 @MainActor
 final class DictionaryExtension: LauncherExtension {
     static let id = "dictionary"
     private static let reverseName = "dictionary-reverse"
+    private static let wordName = "dictionary-word"
+    private typealias Match = (word: String, score: Float)
+    /// The answers of one of the two commands that use the word index.
+    private struct Answers {
+        /// The closest words for each typed text, until the index or the settings change.
+        var found: [String: [Match]] = [:]
+        var asking: (text: String, task: Task<Void, Never>)?
+        /// The words of the last answer, shown while the next one is on its way, so the rows do not flicker.
+        var last: [Match] = []
+
+        mutating func stop() {
+            asking?.task.cancel()
+            self = Answers()
+        }
+    }
     private let host: ExtensionHost
     private let dictionary = Dictionary()
     private var definitions = "", thesaurus = "", placeholder = ""
@@ -21,7 +39,7 @@ final class DictionaryExtension: LauncherExtension {
     private let launcherVisible: () -> Bool
 
     private var reverse = false
-    private var reversePlaceholder = ""
+    private var reversePlaceholder = "", wordPlaceholder = ""
     private var limit = 30
     private var settings = WordIndexer.Settings()
     private var index: WordIndex?
@@ -31,11 +49,8 @@ final class DictionaryExtension: LauncherExtension {
     private var wanted = false
     private var progress = ""
     private var failure: String?
-    /// The closest words for each typed text, until the index or the settings change.
-    private var answers: [String: [(word: String, score: Float)]] = [:]
-    private var asking: (text: String, task: Task<Void, Never>)?
-    /// The words of the last answer, shown while the next one is on its way, so the rows do not flicker.
-    private var last: [(word: String, score: Float)] = []
+    /// dictionary:reverse, by the typed meaning, and dictionary:word, by the typed words.
+    private var meanings = Answers(), middles = Answers()
 
     init(host: ExtensionHost, launcherVisible: @escaping () -> Bool) {
         self.host = host
@@ -49,12 +64,14 @@ final class DictionaryExtension: LauncherExtension {
         useTyped = try s.bool("use_typed")
         keepOpen = try s.bool("keep_open")
         reversePlaceholder = try s.string("reverse_placeholder")
+        wordPlaceholder = try s.string("word_placeholder")
         limit = max(1, try s.int("reverse_limit"))
         let before = settings
         let on = try s.bool("reverse")
         if on { settings = try WordIndexer.Settings(s) }
         reverse = on
-        answers = [:]
+        meanings.found = [:]
+        middles.found = [:]
         if !on || settings != before { stopReverse() }
         if on, index == nil, preparing == nil, failure == nil { prepare() }
     }
@@ -64,7 +81,10 @@ final class DictionaryExtension: LauncherExtension {
         stopReverse()
     }
 
-    func panelDidClose() { last = [] }
+    func panelDidClose() {
+        meanings.last = []
+        middles.last = []
+    }
 
     var commands: [Command] {
         var list = [Command(id: "search", title: "search",
@@ -75,6 +95,10 @@ final class DictionaryExtension: LauncherExtension {
             list.append(Command(id: "reverse", title: "reverse",
                                 withText: useTyped ? { [unowned self] in host.show(reverseMode, $0) } : nil) { [unowned self] in
                 host.present(reverseMode, "")
+            })
+            list.append(Command(id: "word", title: "word",
+                                withText: useTyped ? { [unowned self] in host.show(wordMode, $0) } : nil) { [unowned self] in
+                host.present(wordMode, "")
             })
         }
         return list
@@ -142,37 +166,91 @@ final class DictionaryExtension: LauncherExtension {
     private func stopReverse() {
         preparing?.cancel()
         preparing = nil
-        asking?.task.cancel()
-        asking = nil
+        meanings.stop()
+        middles.stop()
         index = nil
         wanted = false
         failure = nil
-        answers = [:]
-        last = []
+    }
+
+    /// Both commands show the same thing, so the one that is open is drawn again.
+    private func refresh() {
+        host.refresh(Self.reverseName)
+        host.refresh(Self.wordName)
+    }
+
+    /// The row shown while there is no index: how far it is, or why it was not made. Asks for the index.
+    private func waitingRows() -> PanelResults {
+        if let failure {
+            return PanelResults([PanelItem(title: failure, iconPath: nil, symbol: "exclamationmark.triangle",
+                                           kind: ItemKind(label: "Try Again", standalone: true), keepsOpen: true) { [unowned self] in
+                self.failure = nil
+                prepare()
+                refresh()
+            }])
+        }
+        wanted = true
+        if preparing == nil { prepare() }
+        return PanelResults([PanelItem(title: progress, iconPath: nil, keepsOpen: true, busy: true) {}])
+    }
+
+    /// The words of the last answer of `answers`, or the failure when there is none.
+    private func rows(of answers: Answers) -> PanelResults {
+        if answers.last.isEmpty, let failure {
+            return PanelResults([PanelItem(title: failure, iconPath: nil, symbol: "exclamationmark.triangle", keepsOpen: true) {}])
+        }
+        let found = answers.last
+        return PanelResults(count: found.count) { [unowned self] i in wordRow(found[i].word, score: found[i].score) }
     }
 
     private func reverseRows(_ q: String) -> PanelResults {
-        guard let index else {
-            if let failure {
-                return PanelResults([PanelItem(title: failure, iconPath: nil, symbol: "exclamationmark.triangle",
-                                               kind: ItemKind(label: "Try Again", standalone: true), keepsOpen: true) { [unowned self] in
-                    self.failure = nil
-                    prepare()
-                    host.refresh(Self.reverseName)
-                }])
-            }
-            wanted = true
-            if preparing == nil { prepare() }
-            return PanelResults([PanelItem(title: progress, iconPath: nil, keepsOpen: true, busy: true) {}])
-        }
+        guard let index else { return waitingRows() }
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard text.count >= 3 else { last = []; return .empty }
-        if let found = answers[text] { last = found } else { ask(text, index) }
-        if last.isEmpty, let failure {
-            return PanelResults([PanelItem(title: failure, iconPath: nil, symbol: "exclamationmark.triangle", keepsOpen: true) {}])
+        guard text.count >= 3 else { meanings.last = []; return .empty }
+        if let found = meanings.found[text] {
+            meanings.last = found
+        } else {
+            let settings = settings, limit = limit
+            ask(text, \.meanings) {
+                let vector = try await WordIndexer.embed([Embeddings.query(text, model: settings.model)], settings, timeout: 30)[0]
+                return index.nearest(vector, limit: limit)
+            }
         }
-        let found = last
-        return PanelResults(count: found.count) { [unowned self] i in wordRow(found[i].word, score: found[i].score) }
+        return rows(of: meanings)
+    }
+
+    // MARK: Word
+
+    var wordMode: PanelMode {
+        PanelMode(name: Self.wordName, placeholder: wordPlaceholder, search: { [unowned self] q in
+            wordRows(q)
+        }, onClose: { [unowned self] in
+            host.root("")
+        }, showsDetail: true, staysOpen: keepOpen)
+    }
+
+    /// The words between the typed ones. A typed word that the index has is its vector there, made from
+    /// its definitions as the vectors of the answers are; other text gets a vector from the server.
+    private func wordRows(_ q: String) -> PanelResults {
+        guard let index else { return waitingRows() }
+        let parts = WordIndex.parts(q)
+        guard parts.count >= 2 else { middles.last = []; return .empty }
+        let text = parts.joined(separator: ",")
+        if let found = middles.found[text] {
+            middles.last = found
+        } else {
+            let settings = settings, limit = limit
+            ask(text, \.middles) {
+                var vectors = parts.map { index.vector(of: $0) }
+                let missing = vectors.indices.filter { vectors[$0] == nil }
+                if !missing.isEmpty {
+                    let made = try await WordIndexer.embed(missing.map { Embeddings.query(parts[$0], model: settings.model) }, settings, timeout: 30)
+                    for (i, vector) in zip(missing, made) { vectors[i] = vector }
+                }
+                return index.between(vectors.compactMap { $0 }, limit: limit, not: parts)
+            }
+        }
+        return rows(of: middles)
     }
 
     private func wordRow(_ word: String, score: Float) -> PanelItem {
@@ -212,7 +290,7 @@ final class DictionaryExtension: LauncherExtension {
                 NSLog("raymarch: dictionary:reverse: \(error)")
                 preparing = nil
                 failure = (error as? ConfigError)?.description ?? error.localizedDescription
-                host.refresh(Self.reverseName)
+                refresh()
             }
         }
     }
@@ -220,8 +298,9 @@ final class DictionaryExtension: LauncherExtension {
     private func ready(_ made: WordIndex) {
         index = made
         preparing = nil
-        answers = [:]
-        host.refresh(Self.reverseName)
+        meanings.found = [:]
+        middles.found = [:]
+        refresh()
     }
 
     private static let count: NumberFormatter = {
@@ -234,30 +313,30 @@ final class DictionaryExtension: LauncherExtension {
         guard preparing != nil, index == nil else { return }
         func n(_ x: Int) -> String { Self.count.string(from: x as NSNumber) ?? String(x) }
         progress = total == 0 ? "Reading the dictionary" : "Making the word index: \(n(done)) of \(n(total)) words"
-        host.refresh(Self.reverseName)
+        refresh()
     }
 
-    private func ask(_ text: String, _ index: WordIndex) {
-        guard asking?.text != text else { return }
-        asking?.task.cancel()
-        let settings = settings, limit = limit
+    /// Has `find` give the words for `text`, off the main thread, and keeps them in the answers at `path`.
+    private func ask(_ text: String, _ path: ReferenceWritableKeyPath<DictionaryExtension, Answers>,
+                     _ find: @escaping @Sendable () async throws -> [Match]) {
+        guard self[keyPath: path].asking?.text != text else { return }
+        self[keyPath: path].asking?.task.cancel()
         let task = Task { [weak self] in
             do {
-                let vector = try await WordIndexer.embed([Embeddings.query(text, model: settings.model)], settings, timeout: 30)[0]
-                let found = index.nearest(vector, limit: limit)
+                let found = try await Task.detached(priority: .userInitiated) { try await find() }.value
                 guard let self, !Task.isCancelled else { return }
-                if answers.count > 500 { answers = [:] }
-                answers[text] = found
-                asking = nil
+                if self[keyPath: path].found.count > 500 { self[keyPath: path].found = [:] }
+                self[keyPath: path].found[text] = found
+                self[keyPath: path].asking = nil
                 failure = nil
-                host.refresh(Self.reverseName)
+                refresh()
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                asking = nil
+                self[keyPath: path].asking = nil
                 failure = (error as? ConfigError)?.description ?? error.localizedDescription
-                host.refresh(Self.reverseName)
+                refresh()
             }
         }
-        asking = (text, task)
+        self[keyPath: path].asking = (text, task)
     }
 }
