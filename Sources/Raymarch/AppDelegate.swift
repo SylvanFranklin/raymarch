@@ -532,6 +532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let hit = found[i - lead.count]
                 if let row = catalog.rows.made[hit] { return row }
                 let row = item(for: catalog.hits[hit], key: catalog.keys[hit])
+                // A command whose symbol shows its state gets a new row each time.
+                if case .command(let c) = catalog.hits[hit], c.stateSymbol != nil { return row }
                 catalog.rows.made[hit] = row
                 return row
             }
