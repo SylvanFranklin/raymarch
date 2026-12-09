@@ -114,24 +114,6 @@ import Testing
         #expect(throws: (any Error).self) { try WordIndex.load(from: url) }
     }
 
-    @Test func wordIndexFindsTheWordsBetween() throws {
-        let stamp = WordIndex.Stamp(model: "m", dimensions: 2, source: "words")
-        let index = try WordIndex(stamp: stamp, words: ["East", "north", "northeast", "west", "south"], width: 2,
-                                  vectors: [1, 0] + [0, 1] + Embeddings.normalized([1, 1]) + [-1, 0] + [0, -1])
-        #expect(index.vector(of: "north") == [0, 1] && index.vector(of: "east") == [1, 0] && index.vector(of: "up") == nil)
-        let east = try #require(index.vector(of: "east")), north = try #require(index.vector(of: "north"))
-        // The typed words are the closest to their own middle after the answer; they are left out.
-        #expect(index.between([east, north], limit: 9).map(\.word) == ["northeast", "East", "north", "west", "south"])
-        #expect(index.between([east, north], limit: 1, not: ["east", "north"]).map(\.word) == ["northeast"])
-        #expect(index.between([east, north], limit: 9, not: ["east", "north"]).map(\.word) == ["northeast", "west", "south"])
-        // One vector, vectors of two lengths and vectors that cancel each other have no middle.
-        #expect(index.between([east], limit: 9).isEmpty && index.between([east, [1]], limit: 9).isEmpty)
-        #expect(WordIndex.middle([[1, 0], [-1, 0]]) == nil)
-        #expect(WordIndex.middle([[1, 0], [0, 1], [0, 1]]) == Embeddings.normalized([1, 2]))
-        #expect(WordIndex.parts(" river,  dirt road ,") == ["river", "dirt road"])
-        #expect(WordIndex.parts("river").count == 1 && WordIndex.parts(" , ").isEmpty)
-    }
-
     @Test func writesTheTextOfAWord() {
         #expect(WordDocuments.isEntry("stomach stom·ach | ˈstəmək | noun 1 the internal organ", of: "stomach"))
         #expect(WordDocuments.isEntry("bank1 | baNGk | noun the land alongside a river", of: "bank"))
@@ -159,8 +141,6 @@ import Testing
         #expect(try s.string("reverse_words") == "/usr/share/dict/words")
         #expect(try s.int("reverse_limit") == 30)
         #expect(Config.standard.commandSymbols["dictionary:reverse"] == "text.magnifyingglass")
-        #expect(Config.standard.commandSymbols["dictionary:word"] == "arrow.left.and.right")
-        #expect(try s.string("word_placeholder") == "two words, with a comma between them")
     }
 
     @Test func settingsHaveDefaults() throws {

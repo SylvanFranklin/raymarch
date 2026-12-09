@@ -312,10 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return PanelPrompt(host: extensionHost).fileMode("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.",
                                                              types: ["csv"], button: "Import")
         }
-        // For looking at dictionary:search, dictionary:reverse and dictionary:word, with --query.
+        // For looking at dictionary:search and dictionary:reverse, with --query.
         if CommandLine.arguments.contains("--dictionary") { return dictionary.searchMode }
         if CommandLine.arguments.contains("--reverse") { return dictionary.reverseMode }
-        if CommandLine.arguments.contains("--word") { return dictionary.wordMode }
         return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
@@ -375,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
-    /// Kept by name for --dictionary, --reverse and --word.
+    /// Kept by name for --dictionary and --reverse.
     private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
     private lazy var pdf = PDFExtension(host: extensionHost)

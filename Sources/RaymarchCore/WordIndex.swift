@@ -108,38 +108,6 @@ public struct WordIndex: Sendable {
         }
         return best.map { (words[$0], scores[$0]) }
     }
-
-    /// The vector of a word of the index; one spelled with other capitals when that is all there is.
-    public func vector(of word: String) -> [Float]? {
-        guard let i = words.firstIndex(of: word) ?? words.firstIndex(where: { $0.caseInsensitiveCompare(word) == .orderedSame }) else { return nil }
-        return data.withUnsafeBytes { raw in
-            Array(UnsafeRawBufferPointer(rebasing: raw[offset + i * width * 4..<offset + (i + 1) * width * 4]).bindMemory(to: Float.self))
-        }
-    }
-
-    /// The words between `vectors` (each of length 1): the ones closest to their middle, closest first,
-    /// `limit` at most. The words of `not`, the ones the vectors are of, are left out: each is close to
-    /// the middle, and is no answer.
-    public func between(_ vectors: [[Float]], limit: Int, not: [String] = []) -> [(word: String, score: Float)] {
-        guard let middle = Self.middle(vectors) else { return [] }
-        let out = Set(not.map { $0.lowercased() })
-        return Array(nearest(middle, limit: limit + out.count).filter { !out.contains($0.word.lowercased()) }.prefix(limit))
-    }
-
-    /// The vector in the middle of `vectors`, of length 1. nil without two of one length, or when they
-    /// cancel each other.
-    public static func middle(_ vectors: [[Float]]) -> [Float]? {
-        guard vectors.count >= 2, let width = vectors.first?.count, width > 0, vectors.allSatisfy({ $0.count == width }) else { return nil }
-        var sum = [Float](repeating: 0, count: width)
-        for v in vectors { vDSP_vadd(sum, 1, v, 1, &sum, 1, vDSP_Length(width)) }
-        guard sum.contains(where: { abs($0) > 1e-6 }) else { return nil }
-        return Embeddings.normalized(sum)
-    }
-
-    /// The words typed for dictionary:word: the texts between the commas, without the empty ones.
-    public static func parts(_ text: String) -> [String] {
-        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-    }
 }
 
 /// The texts an embedding model reads for the word index.

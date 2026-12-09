@@ -110,10 +110,6 @@ that the macOS dictionary has is embedded once, from its definitions: 50,000 wor
 the first time the command opens or with `raymarch --index-words`. The pane beside the words shows the
 entry of the selected one. Enter copies the word.
 
-`dictionary:word` (with `reverse = true`) finds the words between two words, from the same vectors: type
-"king, woman" and it lists the words closest to the middle of the two, queen first. More words with more commas give
-the words between them all. Enter copies the word.
-
 ## Transcription
 
 The optional [transcription extension](extensions/transcribe) records the microphone and transcribes

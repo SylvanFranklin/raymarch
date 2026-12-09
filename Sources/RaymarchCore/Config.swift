@@ -372,7 +372,6 @@ public struct Config {
     "clipboard:history" = "clipboard"
     "dictionary:search" = "book"
     "dictionary:reverse" = "text.magnifyingglass"
-    "dictionary:word" = "arrow.left.and.right"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
     "raymarch:usage" = "chart.bar"
@@ -470,7 +469,7 @@ public struct Config {
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
     use_typed = true     # its hotkey, pressed with text typed in the root search, looks up that text; false = the selected word
-    keep_open = true     # dictionary:search, dictionary:reverse and dictionary:word stay open when focus moves to another window or app, so you can read while you work there; escape or the hotkey closes them. false = as close_on_focus_loss says
+    keep_open = true     # dictionary:search and dictionary:reverse stay open when focus moves to another window or app, so you can read while you work there; escape or the hotkey closes them. false = as close_on_focus_loss says
     # dictionary:reverse finds a word from its meaning: "fear of small spaces" finds claustrophobia. A local
     # embedding model compares the typed text with the definitions of each word. Needs an OpenAI-compatible
     # embeddings server on this Mac, e.g. oMLX with EmbeddingGemma 2; nothing leaves the Mac. The first time
@@ -485,11 +484,6 @@ public struct Config {
     reverse_dimensions = 256     # numbers in each vector: 128, 256, 512 or 768 with EmbeddingGemma; 0 = the model's own. Fewer is a smaller index
     reverse_words = "/usr/share/dict/words"   # a file with a word on each line
     reverse_limit = 30           # the most words shown
-    # dictionary:word (with reverse = true) finds the words between two words: "king, woman" finds queen.
-    # Type the two with a comma between them; more words with more commas give the words between them all.
-    # The answers are the words closest to the middle of the vectors of the typed ones, so the server is
-    # only asked for text that is not a word of the index.
-    word_placeholder = "two words, with a comma between them"
 
     # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
     # matches the start of a word in the name, so "inv 24" finds "Invoice-2024.pdf".
