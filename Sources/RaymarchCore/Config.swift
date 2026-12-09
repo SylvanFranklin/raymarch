@@ -397,6 +397,7 @@ public struct Config {
     "passwords:import" = "square.and.arrow.down"
     "passwords:browser_setup" = "puzzlepiece.extension"
     "passwords:sites" = "link"
+    "passwords:audit" = "checklist"
     "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"

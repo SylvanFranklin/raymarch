@@ -57,6 +57,7 @@ they sync directly, with no server and no account.
 | `passwords:import` | copies in a KeePassXC database, a Proton Pass export (Settings › Export, no passphrase) or the CSV of Apple Passwords (File › Export All Passwords to File) |
 | `passwords:browser_setup` | writes the browser extension and shows how to load it |
 | `passwords:sites` | lists the pages where a login was filled; Enter opens one |
+| `passwords:audit` | lists what to clean up: copies of a login, different passwords for one login (the one filled or changed last first), one password for more than one site, no password, weak passwords, and entries not filled or changed for 2 years. Enter on one shows its entries beside their details (a letter for each password: the same letter, the same password). ⌘C copies a password and ⌘↩ opens the site, to try it. Enter on an entry: keep it and delete the others, or delete it |
 | `passwords:sync` | syncs now and lists each device |
 | `passwords:lock` | forgets the key on this device |
 
