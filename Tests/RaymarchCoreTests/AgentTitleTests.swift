@@ -10,6 +10,8 @@ import Testing
         #expect(AgentTitle.clean("", app: "codex") == nil)
         #expect(AgentTitle.clean(nil, app: "codex") == nil)
         #expect(AgentTitle.clean("<task-notification>", app: "claude-code") == nil)
+        #expect(AgentTitle.clean("π - sylvan", app: "qwen") == nil)
+        #expect(AgentTitle.clean("π - Fix parser - raymarch", app: "pi") == "Fix parser")
     }
 
     @Test func shortensALongFolder() {
