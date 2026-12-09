@@ -41,7 +41,7 @@ enum HarnessLogo {
         if let cached = cache[key] { return cached }
         let fill = "#" + (logo.color ?? (dark ? "FFFFFF" : "1D1D1F"))
         // A margin around the 24-point artwork so it sits like an app icon's glyph.
-        let back = logo.background.map { #"<rect x="-3" y="-3" width="30" height="30" rx="7" fill="#\#($0)"/>"# } ?? ""
+        let back = logo.background.map { "<rect x=\"-3\" y=\"-3\" width=\"30\" height=\"30\" rx=\"7\" fill=\"#\($0)\"/>" } ?? ""
         let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30" width="60" height="60">\#(back)<path fill="\#(fill)" d="\#(logo.path)"/></svg>"#
         let image = NSImage(data: Data(svg.utf8))
         cache[key] = image
