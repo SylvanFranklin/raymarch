@@ -95,13 +95,6 @@ final class DictionaryExtension: LauncherExtension {
         { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
     }
 
-    private func open(_ word: String) -> () -> Void {
-        {
-            let encoded = word.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? word
-            if let url = URL(string: "dict://" + encoded) { NSWorkspace.shared.open(url) }
-        }
-    }
-
     /// The whole entry as text: the definitions under their parts of speech, then the origin.
     private func outline(_ entry: Dictionary.Entry) -> String {
         var text = DictionaryText.outline(entry.senses)
@@ -113,14 +106,13 @@ final class DictionaryExtension: LauncherExtension {
     /// title: it is short at the right ("adj."), and in full in the pane.
     private func rows(for word: String) -> [PanelItem] {
         let entry = dictionary.entry(word, definitions: definitions, thesaurus: thesaurus)
-        let inApp = (title: "Open in Dictionary", run: open(word))
         func row(_ text: String, label: String, id: String, preview: String, kind: String, partOfSpeech: String?) -> PanelItem {
             var info: [(label: String, value: String, iconPath: String?)] = [("Word", word, nil)]
             if let partOfSpeech { info.append(("Part of speech", partOfSpeech, nil)) }
             info.append(("Kind", kind, nil))
             return PanelItem(title: text, iconPath: nil, kind: ItemKind(label: label),
                              detail: { PanelDetail(id: word + "\u{1}" + id, preview: .text(preview), wrapsWords: true, information: info) },
-                             openInApp: inApp, action: copy(text))
+                             action: copy(text))
         }
         var items: [PanelItem] = []
         for (i, s) in entry.senses.enumerated() {
@@ -134,11 +126,6 @@ final class DictionaryExtension: LauncherExtension {
         if let origin = entry.origin {
             items.append(row(origin, label: "orig.", id: "o", preview: origin, kind: "Origin", partOfSpeech: nil))
         }
-        let whole = outline(entry)
-        items.append(PanelItem(title: "Open “\(word)” in Dictionary", iconPath: nil,
-                               symbol: host.symbol(Self.qualified("search"), "book"), kind: .command,
-                               detail: whole.isEmpty ? nil : { PanelDetail(id: word + "\u{1}all", preview: .text(whole), wrapsWords: true) },
-                               action: open(word)))
         return items
     }
 
@@ -195,7 +182,7 @@ final class DictionaryExtension: LauncherExtension {
         return PanelItem(title: word, iconPath: nil, kind: ItemKind(label: DictionaryText.label(entry.senses.first?.partOfSpeech) ?? ""),
                          detail: { PanelDetail(id: "word\u{1}" + word, preview: .text(whole), wrapsWords: true,
                                                information: [("Word", word, nil), ("Match", match, nil)]) },
-                         openInApp: (title: "Open in Dictionary", run: open(word)), action: copy(word))
+                         action: copy(word))
     }
 
     /// Reads the index made for these settings from disk. Without one, makes it when dictionary:reverse
