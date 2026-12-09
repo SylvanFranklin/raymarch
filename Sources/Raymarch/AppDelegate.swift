@@ -330,6 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
             Command(id: "macos:empty_trash", title: "macos:empty_trash") { Trash.empty() },
+            Command(id: "macos:caffeinate", title: "macos:caffeinate") { Caffeinate.toggle() },
         ]
         return (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
     }
