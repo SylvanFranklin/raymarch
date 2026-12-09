@@ -33,6 +33,8 @@ public struct Config {
         public var rankByUsage: Bool
         /// With text typed, matching agents come after apps, commands, settings and files.
         public var agentsLast: Bool
+        /// The most characters of an agent's folder on the right of its row; 0 = all of it.
+        public var agentFolder: Int
         /// The root search opens with the text it had when the launcher closed.
         public var keepQuery: Bool
         /// Saved links can have aliases: `alias address` saves one, and the alias finds the link.
@@ -212,6 +214,9 @@ public struct Config {
     # With text typed, list matching agents (rex, herdr) after apps, commands, settings and files;
     # false = before them. With nothing typed they stay at the top.
     agents_last = true
+    # The most characters of an agent's folder on the right of its row, so a long path does not move the
+    # other text. A longer path shows as its last folder, cut with "…" if that is too long. 0 = the whole path.
+    agent_folder = 12
     # true = the root search opens with the text it had when the launcher closed, selected,
     # so typing replaces it; false = it opens empty.
     keep_query = false
@@ -776,6 +781,7 @@ public struct Config {
             expanded: try get("search", "expanded", \.bool),
             rankByUsage: try get("search", "rank_by_usage", \.bool),
             agentsLast: try get("search", "agents_last", \.bool),
+            agentFolder: try get("search", "agent_folder", \.int),
             keepQuery: try get("search", "keep_query", \.bool),
             linkAliases: try get("search", "link_aliases", \.bool),
             anyWordOrder: try get("search", "any_word_order", \.bool),

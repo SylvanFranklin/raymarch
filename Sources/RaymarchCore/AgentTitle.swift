@@ -14,4 +14,12 @@ public enum AgentTitle {
         if lower == app.lowercased() || ["claude", "claude code", "claude-code", "codex", "zsh", "bash", "fish"].contains(lower) { return nil }
         return text
     }
+
+    /// The folder of an agent, short enough for the right of its row: whole when it has `limit` characters
+    /// at most, else its last part, cut with an ellipsis when that is too long too. 0 = no limit.
+    public static func shortFolder(_ folder: String, limit: Int) -> String {
+        guard limit > 0, folder.count > limit else { return folder }
+        let last = folder.split(separator: "/").last.map(String.init) ?? folder
+        return last.count > limit ? last.prefix(max(1, limit - 1)) + "…" : last
+    }
 }
