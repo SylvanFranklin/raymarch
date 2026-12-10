@@ -32,7 +32,10 @@ final class ClipboardExtension: LauncherExtension {
     func disable() { stopTyping(); monitor.apply(nil) }
 
     var commands: [Command] {
-        [Command(id: "history", title: "history") { [unowned self] in host.present(mode, "") },
+        [Command(id: "history", title: "history") { [unowned self] in
+            monitor.retryPersistenceIfNeeded()
+            host.present(mode, "")
+         },
          Command(id: "typewrite", title: "typewrite") { [unowned self] in typewrite() }]
     }
 
@@ -108,7 +111,7 @@ final class ClipboardExtension: LauncherExtension {
     }()
 
     private func detail(_ entry: ClipEntry) -> PanelDetail {
-        let preview: PanelDetail.Preview = entry.image.map { .image(monitor.imageURL($0)) } ?? .text(entry.text)
+        let preview: PanelDetail.Preview = entry.image.map { .image(monitor.imageURL($0), decrypt: monitor.imageDecryptor()) } ?? .text(entry.text)
         var info = entry.information
         info.append(("Copied", Self.copiedFormat.string(from: entry.date), nil))
         return PanelDetail(id: entry.identity + "\u{1}" + entry.date.description, preview: preview, information: info)
