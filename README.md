@@ -40,7 +40,7 @@ make watch   # reinstall automatically whenever the sources change
 
 The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 
-`symbols:search` opens a grid of emoji and Unicode symbols. Type a name or keyword, move with the arrow keys, and press Enter to paste or ⌘C to copy. Enter copies if Accessibility permission is off.
+`symbols:emoji` opens a grid of emoji. `symbols:unicode` opens a grid of every named Unicode character, common symbols (arrows, math, currency, keyboard keys, box drawing, Greek) first; it also finds a code point (`U+2318`). Type a name or keyword, move with the arrow keys, and press Enter to paste or ⌘C to copy. Enter copies if Accessibility permission is off.
 
 `macos:procs` shows running processes by CPU use with memory and PID. `macos:ports` shows listening TCP and UDP ports and their owners. Type to filter. Enter asks before sending SIGTERM. Use ⌘F or Actions (⌘K) > Force Kill for SIGKILL. Set the refresh interval under `[macos]`.
 

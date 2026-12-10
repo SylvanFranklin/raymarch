@@ -130,7 +130,7 @@ extension Config {
     set_alias = ["cmd+e"]
     # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
     # user name) and do not paste it (Actions > Copy Password). On a saved network of wifi:join: copy its
-    # password. In symbols:search: copy the symbol. With text selected in the search field, cmd+c copies that text.
+    # password. In symbols:emoji and symbols:unicode: copy the symbol. With text selected in the search field, cmd+c copies that text.
     copy = ["cmd+c"]
     # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
     # Nothing is removed before Enter in that view.
@@ -204,7 +204,8 @@ extension Config {
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
     "clipboard:typewrite" = "keyboard"
-    "symbols:search" = "face.smiling"
+    "symbols:emoji" = "face.smiling"
+    "symbols:unicode" = "character.textbox"
     "dictionary:search" = "book"
     "dictionary:reverse" = "text.magnifyingglass"
     "raymarch:settings" = "gearshape"
@@ -255,7 +256,9 @@ extension Config {
     # Extensions: optional features, each under [extensions.<name>].
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
-    # symbols:search opens a grid of emoji and symbols. Search by name or keyword.
+    # symbols:emoji opens a grid of emoji; symbols:unicode a grid of every named Unicode character, common
+    # ones (arrows, math, currency, keyboard keys, box drawing, Greek) first. Search by name or keyword;
+    # in symbols:unicode also by code point ("U+2318" or "2318").
     # Arrow keys move between cells. Page Up and Page Down scroll one page.
     # Enter pastes with Accessibility permission and copies without it. Cmd+C copies only.
     # Recently used symbols show first when the search is empty.
@@ -263,6 +266,8 @@ extension Config {
     enabled = true
     cell_size = 52       # target cell size in points; cells fill the width under [appearance]
     skin_tone = ""       # preferred emoji tone: "", "light", "medium-light", "medium", "medium-dark", "dark"
+    emoji_placeholder = "search emoji"
+    unicode_placeholder = "search unicode"
 
     # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one

@@ -1,50 +1,72 @@
 import AppKit
 import RaymarchCore
 
+/// symbols:emoji and symbols:unicode: grids of emoji, and of every named Unicode character.
 @MainActor
 final class SymbolsExtension: LauncherExtension {
     static let id = "symbols"
-    private static let recentKey = "recentSymbols"
     private let host: ExtensionHost
     private var settings: SymbolPickerSettings?
-    private var catalog: SymbolCatalog?
+    private var catalogs: [SymbolKind: SymbolCatalog] = [:]
 
     init(host: ExtensionHost) { self.host = host }
 
     func apply(_ settings: ExtensionSettings) throws {
         let next = try SymbolPickerSettings(settings)
-        if self.settings?.skinTone != next.skinTone { catalog = nil }
+        if self.settings?.skinTone != next.skinTone { catalogs[.emoji] = nil }
         self.settings = next
+        // The Unicode catalog takes a moment to make; make it before symbols:unicode first opens.
+        if catalogs[.unicode] == nil {
+            Task.detached(priority: .utility) {
+                let catalog = SymbolCatalog(.unicode)
+                await MainActor.run { [weak self] in
+                    if let self, catalogs[.unicode] == nil { catalogs[.unicode] = catalog }
+                }
+            }
+        }
     }
 
     var commands: [Command] {
-        [Command(id: "search", title: "search", keepsOpen: true, withText: { [unowned self] in host.show(mode, $0) }) { [unowned self] in
-            host.present(mode, "")
-        }]
+        SymbolKind.allCases.map { kind in
+            Command(id: kind.rawValue, title: kind.rawValue, keepsOpen: true,
+                    withText: { [unowned self] in host.show(mode(kind), $0) }) { [unowned self] in
+                host.present(mode(kind), "")
+            }
+        }
     }
 
-    private var recent: [String] { UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? [] }
+    private static func recentKey(_ kind: SymbolKind) -> String { kind == .emoji ? "recentSymbols" : "recentUnicode" }
 
-    var mode: PanelMode {
-        PanelMode(name: Self.id, placeholder: "search emoji and symbols", search: { [unowned self] query in
-            let catalog = self.catalog ?? SymbolCatalog(skinTone: settings?.skinTone ?? .none)
-            self.catalog = catalog
-            let found = catalog.search(query, recent: recent)
+    private func recent(_ kind: SymbolKind) -> [String] {
+        UserDefaults.standard.stringArray(forKey: Self.recentKey(kind)) ?? []
+    }
+
+    private func catalog(_ kind: SymbolKind) -> SymbolCatalog {
+        if let catalog = catalogs[kind] { return catalog }
+        let catalog = SymbolCatalog(kind, skinTone: settings?.skinTone ?? .none)
+        catalogs[kind] = catalog
+        return catalog
+    }
+
+    func mode(_ kind: SymbolKind) -> PanelMode {
+        let placeholder = kind == .emoji ? settings?.emojiPlaceholder : settings?.unicodePlaceholder
+        return PanelMode(name: "\(Self.id):\(kind.rawValue)", placeholder: placeholder ?? "search \(kind.rawValue)", search: { [unowned self] query in
+            let found = catalog(kind).search(query, recent: recent(kind))
             return PanelResults(count: found.count) { [unowned self] index in
                 let entry = found[index]
                 return PanelItem(title: entry.name, iconPath: nil, gridText: entry.glyph, gridDetail: entry.codePoints,
-                                 copy: ("Copy Symbol", { [unowned self] in copy(entry.glyph) }), launchTitle: "Paste Symbol") { [unowned self] in
-                    copy(entry.glyph)
+                                 copy: ("Copy Symbol", { [unowned self] in copy(entry.glyph, kind) }), launchTitle: "Paste Symbol") { [unowned self] in
+                    copy(entry.glyph, kind)
                     if AXIsProcessTrusted() { host.paste() }
                 }
             }
         }, onClose: { [unowned self] in host.root("") }, gridCellSize: { [unowned self] in Double(settings?.cellSize ?? 52) })
     }
 
-    private func copy(_ glyph: String) {
+    private func copy(_ glyph: String, _ kind: SymbolKind) {
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(glyph, forType: .string)
-        UserDefaults.standard.set(SymbolCatalog.recording(glyph, in: recent), forKey: Self.recentKey)
+        UserDefaults.standard.set(SymbolCatalog.recording(glyph, in: recent(kind)), forKey: Self.recentKey(kind))
     }
 }

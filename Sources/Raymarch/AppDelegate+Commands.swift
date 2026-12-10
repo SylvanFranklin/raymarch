@@ -25,7 +25,8 @@ extension AppDelegate {
         // For looking at dictionary:search and dictionary:reverse, with --query.
         if CommandLine.arguments.contains("--dictionary") { return dictionary.searchMode }
         if CommandLine.arguments.contains("--reverse") { return dictionary.reverseMode }
-        if CommandLine.arguments.contains("--symbols"), activeExtensions.contains(where: { $0 === symbols }) { return symbols.mode }
+        if CommandLine.arguments.contains("--symbols"), activeExtensions.contains(where: { $0 === symbols }) { return symbols.mode(.emoji) }
+        if CommandLine.arguments.contains("--unicode"), activeExtensions.contains(where: { $0 === symbols }) { return symbols.mode(.unicode) }
         return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 

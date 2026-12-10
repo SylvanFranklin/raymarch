@@ -3,11 +3,13 @@ import Testing
 
 @Suite struct SymbolsTests {
     private static let catalog = SymbolCatalog()
+    private static let unicode = SymbolCatalog(.unicode)
 
     @Test func searchesNamesAndKeywords() {
-        let catalog = Self.catalog
-        #expect(catalog.search("HEART").contains { $0.glyph == "❤️" })
-        #expect(catalog.search("smile").contains { $0.glyph == "😀" })
+        #expect(Self.catalog.search("HEART").contains { $0.glyph == "❤️" })
+        #expect(Self.catalog.search("smile").contains { $0.glyph == "😀" })
+        #expect(Self.catalog.search("zzyzxyz").isEmpty)
+        let catalog = Self.unicode
         #expect(catalog.search("arrow left").contains { $0.glyph == "←" })
         #expect(catalog.search("check mark").contains { $0.glyph == "✓" })
         #expect(catalog.search("Sterling").contains { $0.glyph == "£" })
@@ -23,12 +25,25 @@ import Testing
         #expect(SymbolData.emoji.split(separator: "\n").count == 3972)
         #expect(catalog.search("🫪").first?.name == "distorted face")
         #expect(catalog.search("lighthouse").first?.codePoints == "U+1F6D9")
-        #expect(catalog.search("Omani rial").first?.codePoints == "U+20C4")
+        #expect(Self.unicode.search("Omani rial").first?.codePoints == "U+20C4")
         #expect(catalog.search("🇺🇸").first?.codePoints == "U+1F1FA U+1F1F8")
         #expect(catalog.search("1️⃣").first?.codePoints == "U+0031 U+FE0F U+20E3")
         #expect(catalog.search("👨‍👩‍👧‍👦").first?.codePoints == "U+1F468 U+200D U+1F469 U+200D U+1F467 U+200D U+1F466")
         #expect(catalog.search("🏻").first?.codePoints == "U+1F3FB")
-        #expect(catalog.search("⌘").first?.codePoints == "U+2318")
+        #expect(Self.unicode.search("⌘").first?.codePoints == "U+2318")
+    }
+
+    @Test func emojiAndUnicodeAreSeparate() {
+        #expect(Self.catalog.search("").allSatisfy { $0.glyph != "⌘" && $0.glyph != "∫" })
+        #expect(Self.catalog.search("greek omega").isEmpty)
+        #expect(Self.unicode.search("grinning face").isEmpty == false)
+        #expect(Self.unicode.search("").first?.glyph == "⌘")
+        #expect(Self.unicode.search("").count > 30_000)
+        #expect(Self.unicode.search("latin small letter a with grave").first?.glyph == "à")
+        #expect(Self.unicode.search("hebrew letter alef").contains { $0.glyph == "א" })
+        #expect(Self.unicode.search("U+2318").first?.glyph == "⌘")
+        #expect(Self.unicode.search("0x3bb").first?.glyph == "λ")
+        #expect(Self.unicode.search("2318").contains { $0.glyph == "⌘" })
     }
 
     @Test func prefersConfiguredSkinTone() {
@@ -40,7 +55,7 @@ import Testing
     }
 
     @Test func keepsRecentGlyphsFirstOnlyForEmptyQueries() {
-        let catalog = Self.catalog
+        let catalog = Self.unicode
         let recent = SymbolCatalog.recording("✓", in: ["⌘", "✓"])
         #expect(recent == ["✓", "⌘"])
         #expect(catalog.search(" ", recent: ["removed"] + recent).prefix(2).map(\.glyph) == recent)
@@ -55,8 +70,11 @@ import Testing
         #expect(settings.enabled)
         #expect(try SymbolPickerSettings(settings).cellSize == 52)
         #expect(try SymbolPickerSettings(settings).skinTone == SymbolSkinTone.none)
-        #expect(defaults.commandSymbols["symbols:search"] == "face.smiling")
-        #expect(CommandDescriptions.all["symbols:search"] != nil)
+        #expect(defaults.commandSymbols["symbols:emoji"] == "face.smiling")
+        #expect(defaults.commandSymbols["symbols:unicode"] == "character.textbox")
+        #expect(CommandDescriptions.all["symbols:emoji"] != nil)
+        #expect(CommandDescriptions.all["symbols:unicode"] != nil)
+        #expect(defaults.commandSymbols["symbols:search"] == nil)
 
         let changed = try Config.parse("""
         [extensions.symbols]
