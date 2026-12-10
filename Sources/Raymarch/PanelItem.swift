@@ -75,6 +75,10 @@ struct PanelItem {
     var setAlias: (() -> Void)? = nil
     /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste.
     var copy: (title: String, run: () -> Void)? = nil
+    /// The name of the main action in the Actions menu.
+    var launchTitle = "Open"
+    /// What the force_quit keybind and the Force Kill menu action do for a process.
+    var forceKill: (() -> Void)? = nil
     let action: () -> Void
 }
 
@@ -102,11 +106,14 @@ struct PanelDetail {
 /// hundreds of items builds the dozen on screen.
 final class PanelResults {
     let count: Int
+    /// Stable IDs for lists that can change order while the panel is open.
+    let selectionIDs: [String]?
     private let make: (Int) -> PanelItem
     private var made: [Int: PanelItem] = [:]
 
-    init(count: Int, make: @escaping (Int) -> PanelItem) {
+    init(count: Int, selectionIDs: [String]? = nil, make: @escaping (Int) -> PanelItem) {
         self.count = count
+        self.selectionIDs = selectionIDs
         self.make = make
     }
 
@@ -145,4 +152,8 @@ struct PanelMode {
     /// The panel stays open when focus moves to another window or app, whatever close_on_focus_loss
     /// says: for something to read while working elsewhere, e.g. a definition.
     var staysOpen = false
+    /// Stops work when the panel is hidden or switches to another mode.
+    var onLeave: (() -> Void)? = nil
+    /// Requires a fresh key press for a confirmation.
+    var allowsLaunchRepeat = true
 }

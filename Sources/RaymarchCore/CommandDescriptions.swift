@@ -16,6 +16,8 @@ public enum CommandDescriptions {
         "macos:shut_down": "Shut down the Mac; power off the computer, turn it off",
         "macos:empty_trash": "Empty the Trash; delete the files in the bin for good and free disk space",
         "macos:caffeinate": "Keep the Mac awake: prevent sleep and stop the display from turning off or dimming, like coffee. Run again to let it sleep",
+        "macos:procs": "Find running processes by name or PID, sorted by CPU use. See memory use and terminate or force kill a process",
+        "macos:ports": "Find which process uses a listening TCP or UDP port. Search by port number and terminate or force kill its owner",
 
         "transcribe:record": "Dictate: record speech from the microphone and type the text; voice to text, speech recognition",
         "transcribe:record_send": "Dictate a message: record speech, type the text and press return to send it",
@@ -39,6 +41,7 @@ public enum CommandDescriptions {
         "clipboard:history": "Show what was copied before; clipboard history, paste an old copy",
         "clipboard:typewrite": "Type the copied text as key presses, for places where paste does not work",
         "wifi:join": "Join a Wi-Fi network; connect to wireless internet, list networks",
+        "bluetooth:devices": "List paired Bluetooth devices and battery levels. Connect or disconnect wireless headphones, keyboards, mice and other accessories",
 
         "passwords:search": "Find a saved password and copy it; login credentials, password manager",
         "passwords:username": "Find a saved login and copy its username or email",

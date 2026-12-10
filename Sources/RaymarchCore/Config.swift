@@ -110,7 +110,7 @@ public struct Config {
         public var setHotkey: [KeyCombo]
         /// Quit the selected app if it is running.
         public var quit: [KeyCombo]
-        /// Force quit the selected app if it is running.
+        /// Force quit the selected running app or ask before sending SIGKILL to a process.
         public var forceQuit: [KeyCombo]
         /// Quit the selected app and open it again once it has exited.
         public var restart: [KeyCombo]
@@ -167,6 +167,7 @@ public struct Config {
     public var keybinds: Keybinds
     public var colorPicker: ColorPicker
     public var icon: Icon
+    public var macosRefresh: Double
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
     /// Ids of commands that are off: not listed, and their hotkeys do nothing.
@@ -296,7 +297,7 @@ public struct Config {
     actions = ["cmd+k"]      # menu of actions for the selected item; in the menu it closes it, and typing goes to the search bar again
     set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
     quit = ["cmd+q"]         # quit the selected app if it is running
-    force_quit = ["cmd+f"]   # force quit the selected app if it is running
+    force_quit = ["cmd+f"]   # force quit a running app, or ask before sending SIGKILL in macos:procs and macos:ports
     restart = ["cmd+r"]      # quit the selected app and reopen it
     zoom_in = ["cmd+=", "cmd+shift+="]  # bigger text and rows; fewer rows fit
     zoom_out = ["cmd+-"]                # smaller text and rows; more rows fit
@@ -346,6 +347,14 @@ public struct Config {
     max_items = 50
     placeholder = "search colors"
 
+    [macos]
+    # Seconds between updates while macos:procs or macos:ports is open (0.5 to 3600).
+    # macos:procs lists processes by CPU use. Type a name or PID.
+    # macos:ports lists TCP listeners and unconnected UDP ports. Type a port number to find it.
+    # Enter asks before sending SIGTERM. Use force_quit or Actions > Force Kill to send SIGKILL.
+    # If the process needs administrator privileges, confirm the retry in the launcher.
+    refresh = 2
+
     # The app icon shown in Finder, Spotlight and the launcher: a picture.
     # It is put into the bundle when the app is built, so run make install after changing it.
     # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
@@ -375,6 +384,8 @@ public struct Config {
     "macos:shut_down" = "power"
     "macos:empty_trash" = "trash"
     "macos:caffeinate" = "cup.and.saucer"
+    "macos:procs" = "waveform.path.ecg"
+    "macos:ports" = "network"
     "raymarch:restart" = "arrow.clockwise"
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
@@ -422,6 +433,7 @@ public struct Config {
     "airdrop:send" = "airplayaudio"
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
+    "bluetooth:devices" = "antenna.radiowaves.left.and.right"
     "downloads:show_last" = "arrow.down.doc"
     "downloads:show_last_media" = "photo.on.rectangle"
 
@@ -686,6 +698,12 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "join a network"
 
+    # Bluetooth: bluetooth:devices lists paired devices, with connected devices first.
+    # Type a name to find a device. Enter connects or disconnects it. The list shows
+    # the battery level when macOS reports it.
+    [extensions.bluetooth]
+    enabled = true
+
     # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
     # embedding model compares the typed text with each app (its name, its App Store category and the
     # document kinds it opens) and each command (its name). The ones that stand out show after the apps
@@ -819,6 +837,10 @@ public struct Config {
         launchAtLogin = try get(nil, "launch_at_login", \.bool)
         liveReload = try get(nil, "live_reload", \.bool)
         closeOnFocusLoss = try get(nil, "close_on_focus_loss", \.bool)
+        macosRefresh = try get("macos", "refresh", \.double)
+        guard (0.5...3600).contains(macosRefresh) else {
+            throw ConfigError("macos.refresh must be between 0.5 and 3600 seconds")
+        }
         let accent = try color("accent")
         let symbols = try get("appearance", "symbols", \.string)
         let eyeRecording = try get("appearance", "eye_recording", \.string)

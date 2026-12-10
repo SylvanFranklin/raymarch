@@ -335,6 +335,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Caffeinate.toggle()
                 if panel.isVisible { panel.updateResults() }
             },
+            Command(id: "macos:procs", title: "macos:procs", keepsOpen: true) { [unowned self] in
+                processMonitor.open(.procs)
+            },
+            Command(id: "macos:ports", title: "macos:ports", keepsOpen: true) { [unowned self] in
+                processMonitor.open(.ports)
+            },
         ]
         let scripts = config.scripts.sorted { $0.key < $1.key }.map { scriptCommands.command($0.key, $0.value) }
         return (list + activeExtensions.flatMap { $0.qualifiedCommands } + scripts).filter { !config.disabledCommands.contains($0.id) }
@@ -370,6 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
+        BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
     ]
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
@@ -384,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
     private lazy var pdf = PDFExtension(host: extensionHost)
+    private lazy var processMonitor = ProcessMonitor(host: extensionHost) { [unowned self] in config.macosRefresh }
     private lazy var scriptCommands = ScriptCommands(host: extensionHost, current: { [unowned self] id in
         config.disabledCommands.contains(ScriptCommand.prefix + id) ? nil : config.scripts[id]
     }, dismiss: { [unowned self] in

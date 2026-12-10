@@ -650,11 +650,18 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var menuEntries: [MenuEntry] {
         guard selected < results.count else { return [] }
         let item = results[selected]
-        var entries = [MenuEntry(title: "Open", keys: config.keybinds.launch.first?.symbols ?? [], inFooter: false) {
+        var entries = [MenuEntry(title: item.launchTitle, keys: config.keybinds.launch.first?.symbols ?? [], inFooter: false) {
             [unowned self] in
             overlay = .none
             launchSelected()
         }]
+        if let forceKill = item.forceKill {
+            entries.append(MenuEntry(title: "Force Kill", keys: config.keybinds.forceQuit.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                forceKill()
+            })
+        }
         if let target = item.hotkeyTarget {
             // An app's footer shows only Actions; its actions are all in the menu.
             entries.append(MenuEntry(title: "Set Hotkey", keys: config.keybinds.setHotkey.first?.symbols ?? [],
@@ -1078,6 +1085,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Shows the panel in `mode`, starting with `query` typed (and selected, so typing replaces it).
     /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
     func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
+        if isVisible { self.mode.onLeave?() }
         self.mode = mode
         chooseInput()
         setPlaceholder()
@@ -1158,7 +1166,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func dismiss(restoreFocus: Bool = true) {
         let wasVisible = isVisible
         if wasVisible && mode.name == "apps" { keptQuery = query }
-        if isVisible { onVisibilityChange(false); watchApps(false) }
+        if wasVisible { mode.onLeave?(); onVisibilityChange(false); watchApps(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -1225,7 +1233,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             if k.actions.contains(combo) { overlay = .none; refresh() }
             else if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
-            else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
+            else if k.launch.contains(combo), menuSelected < entries.count {
+                if mode.allowsLaunchRepeat || !event.isARepeat { entries[menuSelected].run() }
+            }
             else if k.setHotkey.contains(combo) { recordSelected() }
             else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
@@ -1233,6 +1243,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.copy.contains(combo), selected < results.count, results[selected].copy != nil,
                     (menuField.currentEditor()?.selectedRange.length ?? 0) == 0 { copySelected() }
             else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
+            else if k.forceQuit.contains(combo), selected < results.count, let forceKill = results[selected].forceKill {
+                overlay = .none
+                forceKill()
+            }
             else if let how = appControl(for: combo) { control(how) }
             else if k.clear.contains(combo), !menuQuery.isEmpty { menuField.stringValue = ""; menuQuery = ""; menuSelected = 0; refresh() }
             else if k.close.contains(combo) { overlay = .none; refresh() }
@@ -1258,6 +1272,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         else if k.setHotkey.contains(combo) { recordSelected() }
+        else if k.forceQuit.contains(combo), selected < results.count, let forceKill = results[selected].forceKill { forceKill() }
         else if let how = appControl(for: combo), selected < results.count, results[selected].quit != nil {
             control(how)
         }
@@ -1281,9 +1296,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             dismiss(restoreFocus: false)
             open.run()
         }
-        else if k.launch.contains(combo) { launchSelected() }
+        else if k.launch.contains(combo) { if mode.allowsLaunchRepeat || !event.isARepeat { launchSelected() } }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
-        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command { launchRow(n - 1) }
+        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command {
+            if mode.allowsLaunchRepeat || !event.isARepeat { launchRow(n - 1) }
+        }
         else { return event }
         return nil
     }
@@ -1302,22 +1319,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func moveSelection(_ delta: Int) { move(delta) }
 
     private func move(_ delta: Int) {
-        guard !results.isEmpty else { return }
-        selected = (selected + delta + results.count) % results.count
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.moving(by: delta, resultCount: results.count, visibleRows: rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
     /// Moves the list and the selection together by a third of the rows on screen, like vim's ctrl-u and
     /// ctrl-d; stops at the first and last entries instead of wrapping.
     private func scrollThird(_ direction: Int) {
-        guard !results.isEmpty else { return }
-        let step = max(1, rows.count / 3) * direction
-        offset = min(max(0, results.count - rows.count), max(0, offset + step))
-        selected = min(results.count - 1, max(0, selected + step))
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.paging(direction: direction, resultCount: results.count, visibleRows: rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
@@ -1345,8 +1360,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             if lines != 0 { detailView.scrollTerminal(lines) }
             return
         }
-        let maxOffset = max(0, results.count - rows.count)
-        guard maxOffset > 0 else { return }
+        guard results.count > rows.count else { return }
         let rowsMoved: Int
         if event.hasPreciseScrollingDeltas {
             scrollRemainder -= event.scrollingDeltaY
@@ -1357,10 +1371,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             rowsMoved = event.scrollingDeltaY > 0 ? -1 : event.scrollingDeltaY < 0 ? 1 : 0
         }
         guard rowsMoved != 0 else { return }
-        let newOffset = min(maxOffset, max(0, offset + rowsMoved))
-        if newOffset == offset { scrollRemainder = 0; return }
-        offset = newOffset
-        selected = min(max(selected, offset), offset + rows.count - 1)
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.scrolling(by: rowsMoved, resultCount: results.count, visibleRows: rows.count) else {
+            scrollRemainder = 0
+            return
+        }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
@@ -1418,24 +1435,32 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Re-runs the search for the current text in place, keeping the selection, e.g. when a status changes.
     func updateResults() {
         guard isVisible, overlay == .none else { return }
-        let keep = selected
-        query = input.stringValue
-        results = mode.search(query)
-        selected = min(keep, max(0, results.count - 1))
+        searchKeepingSelection()
         refresh()
     }
 
     /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.
     func reloadResults() {
-        let keep = selected
-        query = input.stringValue
-        results = mode.search(query)
-        selected = min(keep, max(0, results.count - 1))
-        offset = min(offset, selected)
+        searchKeepingSelection()
         refresh()
         if overlay == .actions, menuField.currentEditor() != nil { return }
         makeFirstResponder(input)
         (input.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
+    }
+
+    private func searchKeepingSelection() {
+        let ids = results.selectionIDs
+        let id = ids.flatMap { $0.indices.contains(selected) ? $0[selected] : nil }
+        query = input.stringValue
+        results = mode.search(query)
+        if let id, let index = results.selectionIDs?.firstIndex(of: id) { selected = index }
+        else { selected = min(selected, max(0, results.count - 1)) }
+        if ids != nil || results.selectionIDs != nil {
+            offset = max(0, min(offset, results.count - rows.count, selected))
+            if selected >= offset + rows.count { offset = max(0, selected - rows.count + 1) }
+        } else {
+            offset = min(offset, selected)
+        }
     }
 
     func controlTextDidChange(_ obj: Notification) {
