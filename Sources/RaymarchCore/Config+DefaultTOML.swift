@@ -538,6 +538,8 @@ extension Config {
     # leaves the Mac. Type the question and press Return (from the root search, its hotkey or Return on
     # ask:question asks what is typed); the answer streams into the panel. Return copies the answer.
     # Each question stands alone. Needs an OpenAI-compatible server (POST <url>/chat/completions).
+    # The command and its rows show the model's logo (Qwen, Gemma or Gemini, GPT, Claude); a symbol
+    # set for ask:question in [commands.symbols] shows instead.
     [extensions.ask]
     enabled = false
     url = "http://127.0.0.1:8000/v1"   # the server; /chat/completions is added
@@ -546,7 +548,7 @@ extension Config {
     system = "Answer briefly and plainly."   # the system prompt; empty = none
     thinking = false     # let a Qwen model reason before it answers: slower, sometimes better
     max_tokens = 0       # the longest answer, in tokens; 0 = the server's limit
-    placeholder = "ask a question"
+    placeholder = ""     # empty = "ask " and the model's family, e.g. "ask Qwen"
     use_typed = true     # from the root search, ask what is typed at once
     keep_open = true     # the panel stays open when focus moves to another app
 

@@ -182,6 +182,7 @@ extension AppDelegate {
         case .command(let c):
             var row = PanelItem(title: c.stateTitle?() ?? c.title, iconPath: nil,
                              symbol: c.stateSymbol?() ?? config.commandSymbols[c.id] ?? c.defaultSymbol ?? "?",
+                             image: c.stateSymbol?() == nil && config.commandSymbols[c.id] == nil ? c.image : nil,
                              kind: .command,
                              shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
                              hotkeyTarget: .command(c.id),

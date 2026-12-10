@@ -3,7 +3,8 @@ import RaymarchCore
 
 /// ask:question asks a local chat model (an OpenAI-compatible server on this Mac, e.g. Qwen in oMLX)
 /// one question. Type it and press Return; the answer streams into the panel. Return on the answer
-/// copies it. Each question stands alone: the model is not shown earlier ones.
+/// copies it. Each question stands alone: the model is not shown earlier ones. The command and its
+/// rows show the configured model's logo (HarnessLogo), and the texts name its family, e.g. "Qwen".
 @MainActor
 final class AskExtension: LauncherExtension {
     static let id = "ask"
@@ -33,12 +34,24 @@ final class AskExtension: LauncherExtension {
         placeholder = try s.string("placeholder")
         useTyped = try s.bool("use_typed")
         keepOpen = try s.bool("keep_open")
+        if placeholder.isEmpty { placeholder = "ask " + brand }
         guard Chat.request(base: url, model: model, question: "") != nil else {
             throw ConfigError("'extensions.ask.url' must be an http address")
         }
     }
 
     func disable() { stop() }
+
+    /// The configured model's logo, or nil (the symbol shows) for a model HarnessLogo does not know.
+    private var logo: NSImage? { HarnessLogo.image(for: model) }
+
+    /// The model's family as people say it: the letters it starts with, e.g. "Qwen" for
+    /// "Qwen4-35B-A3B-oQ4e-mtp"; the whole name when it starts with none.
+    private var brand: String {
+        let name = model.split(separator: "/").last.map(String.init) ?? model
+        let letters = name.prefix { $0.isLetter }
+        return letters.isEmpty ? name : String(letters)
+    }
 
     private func stop() {
         task?.cancel()
@@ -51,7 +64,7 @@ final class AskExtension: LauncherExtension {
                      let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
                      if !q.isEmpty { ask(q) }
                      host.show(mode, q)
-                 } : nil) { [unowned self] in
+                 } : nil, image: logo) { [unowned self] in
             host.present(mode, "")
         }]
     }
@@ -69,11 +82,11 @@ final class AskExtension: LauncherExtension {
         let shown = Chat.visible(answer)
         let answered = !question.isEmpty && (typed.isEmpty || typed == question)
         if !answered {
-            let hint = typed.isEmpty ? "Type a question, then press Return to ask \(model)." : "Return asks \(model):\n\n\(typed)"
-            return PanelItem(title: typed.isEmpty ? "Ask" : typed, iconPath: nil, symbol: "questionmark.bubble", keepsOpen: true,
+            let hint = typed.isEmpty ? "Type a question, then press Return to ask \(brand)." : "Return asks \(brand):\n\n\(typed)"
+            return PanelItem(title: typed.isEmpty ? "Ask" : typed, iconPath: nil, symbol: "questionmark.bubble", image: logo, keepsOpen: true,
                              detail: { PanelDetail(id: "ask\u{1}hint\u{1}" + typed, preview: .text(hint), wrapsWords: true,
                                                    information: [("Model", self.model, nil)]) },
-                             launchTitle: "Ask") { [unowned self] in
+                             launchTitle: "Ask " + brand) { [unowned self] in
                 guard !typed.isEmpty else { return }
                 ask(typed)
             }
@@ -85,7 +98,7 @@ final class AskExtension: LauncherExtension {
         else { text = shown }
         let state = failure != nil ? "Failed" : busy ? "Answering" : "Done"
         let copy = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(shown, forType: .string) }
-        return PanelItem(title: question, iconPath: nil, symbol: "questionmark.bubble", busy: busy,
+        return PanelItem(title: question, iconPath: nil, symbol: "questionmark.bubble", image: logo, busy: busy,
                          detail: { [question, model] in
                              PanelDetail(id: "ask\u{1}\(question)\u{1}\(text.count)\u{1}\(state)", preview: .text(text), wrapsWords: true,
                                          information: [("Question", question, nil), ("Model", model, nil), ("State", state, nil)])

@@ -18,6 +18,8 @@ struct Command {
     /// or global). The launcher stays open for it, so it closes the launcher itself if it should.
     var withText: ((String) -> Void)? = nil
     var defaultSymbol: String? = nil
+    /// A picture shown instead of the symbol, e.g. a model's logo; a symbol set in [commands.symbols] wins.
+    var image: NSImage? = nil
     let run: () -> Void
 }
 
