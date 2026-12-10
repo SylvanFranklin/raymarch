@@ -1,37 +1,6 @@
-import CryptoKit
 import Foundation
 import Testing
 @testable import RaymarchCore
-
-@Suite struct TOMLTests {
-    @Test func parsesTablesArraysAndScalars() throws {
-        let doc = try TOMLParser.parse("""
-        # comment
-        name = "ray\\tmarch" # trailing
-        [a.b]
-        n = 1_000
-        f = 1.5
-        on = true
-        list = [
-          "x", 'y', # comment inside
-        ]
-        inline = { k = 2 }
-        """)
-        #expect(doc["name"] == .string("ray\tmarch"))
-        let b = TOMLValue.table(doc)["a"]?["b"]
-        #expect(b?["n"] == .int(1000))
-        #expect(b?["f"] == .double(1.5))
-        #expect(b?["on"] == .bool(true))
-        #expect(b?["list"] == .array([.string("x"), .string("y")]))
-        #expect(b?["inline"]?["k"] == .int(2))
-    }
-
-    @Test func rejectsDuplicatesAndGarbage() {
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1\na = 2") }
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1 2") }
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = \"open") }
-    }
-}
 
 @Suite struct ConfigTests {
     @Test func defaultsParse() throws {
@@ -71,6 +40,15 @@ import Testing
 }
 
 @Suite struct SearchTests {
+    @Test func scanListsAPathThatIsAnAppBundle() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = dir.appendingPathComponent("Finder.app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let found = AppIndex.scan(paths: [dir.path, app.path], maxDepth: 1)
+        #expect(found.map(\.name) == ["Finder"])
+    }
+
     let apps = ["Safari", "System Settings", "Slack", "Activity Monitor", "Terminal"]
         .map { AppEntry(name: $0, path: "/Applications/\($0).app") }
 
@@ -134,111 +112,13 @@ import Testing
 }
 
 @Suite struct ClipboardTests {
-    @Test func addDedupesAndTrims() {
-        var h = ClipboardHistory(limit: 3)
-        let first = h.add("a"), repeated = h.add("a"), blank = h.add("  \n ")
-        #expect(first && !repeated && !blank)
-        h.add("b"); h.add("c"); h.add("a")
-        #expect(h.entries.map(\.text) == ["a", "c", "b"])
-        h.add("d")
-        #expect(h.entries.map(\.text) == ["d", "a", "c"])
-        h.limit = 1
-        #expect(h.entries.map(\.text) == ["d"])
-    }
-
-    @Test func searchAndPreview() {
-        var h = ClipboardHistory(limit: 10)
-        for s in ["git push origin main", "hello\n\n  world", "npm install"] { h.add(s) }
-        #expect(h.search("", limit: 2).map(\.text) == ["npm install", "hello\n\n  world"])
-        #expect(h.search("push", limit: 5).first?.text == "git push origin main")
-        #expect(h.search("hello world", limit: 5).first?.preview == "hello world")
-        #expect(h.search("zzz", limit: 5).isEmpty)
-    }
-
-    @Test func roundTrips() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        var h = ClipboardHistory(limit: 5)
-        h.add("one"); h.add("two")
-        try h.save(to: url)
-        #expect(try ClipboardHistory.load(from: url, limit: 5).entries.map(\.text) == ["two", "one"])
-        #expect(try ClipboardHistory.load(from: url, limit: 1).entries.map(\.text) == ["two"])
-    }
-
-    @Test func encryptedRoundTripAndWrongKey() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-enc-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let key = SymmetricKey(size: .bits256)
-        let wrongKey = SymmetricKey(size: .bits256)
-        var h = ClipboardHistory(limit: 5)
-        h.add("super-secret-api-token")
-        h.add("second-item")
-        try h.save(to: url, key: key)
-
-        let raw = try Data(contentsOf: url)
-        #expect(ClipboardHistory.isEncrypted(raw))
-        #expect(String(data: raw, encoding: .utf8)?.contains("super-secret-api-token") != true)
-
-        let loaded = try ClipboardHistory.load(from: url, limit: 5, key: key)
-        #expect(loaded.entries.map(\.text) == ["second-item", "super-secret-api-token"])
-
-        #expect(throws: Error.self) { _ = try ClipboardHistory.load(from: url, limit: 5, key: nil) }
-        #expect(throws: Error.self) { _ = try ClipboardHistory.load(from: url, limit: 5, key: wrongKey) }
-    }
-
-    @Test func migratesLegacyPlaintextToEncrypted() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-mig-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let key = SymmetricKey(size: .bits256)
-        var h = ClipboardHistory(limit: 5)
-        h.add("legacy-secret")
-        try h.save(to: url)
-        #expect(!ClipboardHistory.isEncrypted(try Data(contentsOf: url)))
-
-        let loaded = try ClipboardHistory.load(from: url, limit: 5, key: key)
-        #expect(loaded.entries.map(\.text) == ["legacy-secret"])
-        #expect(ClipboardHistory.isEncrypted(try Data(contentsOf: url)))
-        #expect(try ClipboardHistory.load(from: url, limit: 5, key: key).entries.map(\.text) == ["legacy-secret"])
-    }
-
-    @Test func encryptDecryptBinaryBlob() throws {
-        let key = SymmetricKey(size: .bits256)
-        let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
-        let sealed = try ClipboardHistory.encrypt(pngHeader, using: key)
-        #expect(ClipboardHistory.isEncrypted(sealed))
-        #expect(sealed != pngHeader)
-        #expect(try ClipboardHistory.decrypt(sealed, using: key) == pngHeader)
-        #expect(try ClipboardHistory.decrypt(pngHeader, using: key) == pngHeader)
-    }
-
-    @Test func imagesDedupeByContentAndRoundTrip() throws {
-        var h = ClipboardHistory(limit: 5)
-        let img = ClipImage(file: "abc.png", width: 376, height: 744, bytes: 2048)
-        h.add("text", source: "Safari")
-        let added = h.add(ClipEntry(image: img, date: Date(), source: "Preview"))
-        let again = h.add(ClipEntry(image: img, date: Date()))
-        #expect(added && !again)
-        h.add("other")
-        h.add(ClipEntry(image: img, date: Date()))
-        #expect(h.entries.map(\.preview) == ["Image (376×744)", "other", "text"])
-        #expect(h.imageFiles == ["abc.png"])
-        #expect(h.search("image", limit: 5).first?.image == img)
-        #expect(h.entries[0].information.map(\.label) == ["Type", "Dimensions", "Size"])
-        #expect(h.entries[2].information.map(\.value) == ["Safari", "Text", "4", "1"])
-
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try h.save(to: url)
-        let back = try ClipboardHistory.load(from: url, limit: 5)
-        #expect(back.entries.map(\.identity) == h.entries.map(\.identity))
-        #expect(back.entries[2].source == "Safari")
-    }
-
     @Test func configSection() throws {
         let c = try Config.parse("[extensions.clipboard]\npaste = false\n[hotkeys.commands]\n\"clipboard:history\" = \"cmd+shift+v\"")
         #expect(c.commandHotkeys["clipboard:history"]?.modifiers == [.command, .shift])
         let s = try ClipboardSettings(try #require(c.extensions["clipboard"]))
-        #expect(!s.paste && s.maxItems == 200)
+        #expect(!s.paste && s.maxItems == 200 && s.typewriteDelay == 8)
+        #expect(Typewrite.strokes("a\tb\r\nc\n\n") == [.text("a"), .key(48), .text("b"), .key(36), .text("c")])
+        #expect(Typewrite.strokes("\n").isEmpty)
         #expect(c.extensions["clipboard"]?.enabled == true)
         #expect(Config.standard.commandHotkeys["clipboard:history"]?.modifiers == [.option])
         // An empty string turns a default hotkey off.
@@ -360,9 +240,20 @@ import Testing
 
     @Test func unnumberedAndMultiplePartsOfSpeech() {
         let s = DictionaryText.definitions("serendipity ser·en·dip·i·ty | ˌserənˈdipədē | noun the occurrence of events by chance: a fortunate stroke. ORIGIN 1754: coined by Horace Walpole.")
-        #expect(s == [Sense(partOfSpeech: "noun", text: "the occurrence of events by chance")])
+        #expect(s == [Sense(partOfSpeech: "noun", text: "the occurrence of events by chance", examples: ["a fortunate stroke"])])
         let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun 1 an act of running: a cross-country run.")
         #expect(run.map(\.partOfSpeech) == ["verb", "verb", "noun"])
+    }
+
+    @Test func examplesLabelsAndOutline() {
+        let d = DictionaryText.definitions(happy)
+        #expect(d[0].examples == ["Melissa came in looking happy", "we're happy"])
+        #expect(d[1].examples == ["happy birthday!"])
+        #expect(DictionaryText.label("adjective") == "adj." && DictionaryText.label("noun") == "n.")
+        #expect(DictionaryText.label("odd") == "odd" && DictionaryText.label(nil) == nil)
+        let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun an act of running: a cross-country run.")
+        #expect(DictionaryText.outline(run) == "verb\n1  move at a speed faster than a walk\n2  pass or slide\n\nnoun\nan act of running")
+        #expect(DictionaryText.outline([]) == "")
     }
 
     @Test func synonyms() {

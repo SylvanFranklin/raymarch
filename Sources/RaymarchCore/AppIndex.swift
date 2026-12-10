@@ -16,6 +16,7 @@ public struct AppEntry: Hashable {
 
 public enum AppIndex {
     /// Finds .app bundles under the given directories, not descending into bundles themselves.
+    /// A path that is itself a .app bundle (e.g. Finder, which lives in CoreServices) is listed as it is.
     public static func scan(paths: [String], maxDepth: Int) -> [AppEntry] {
         let fm = FileManager.default
         var seen = Set<String>()
@@ -23,6 +24,7 @@ public enum AppIndex {
 
         // The directory listing already carries each entry's type, so plain folders need no extra stat.
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+        let resourceKeys = Set(keys)
         func walk(_ dir: String, _ depth: Int) {
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir, isDirectory: true),
                                                          includingPropertiesForKeys: keys,
@@ -31,7 +33,7 @@ public enum AppIndex {
                 let item = url.lastPathComponent
                 guard !item.hasPrefix(".") else { continue }
                 let path = (dir as NSString).appendingPathComponent(item)
-                let values = try? url.resourceValues(forKeys: Set(keys))
+                let values = try? url.resourceValues(forKeys: resourceKeys)
                 if item.hasSuffix(".app") {
                     let real = values?.isSymbolicLink == true ? (path as NSString).resolvingSymlinksInPath : path
                     if seen.insert(real).inserted {
@@ -48,7 +50,17 @@ public enum AppIndex {
             }
         }
 
-        for p in paths { walk((p as NSString).expandingTildeInPath, 0) }
+        for p in paths {
+            let path = (p as NSString).expandingTildeInPath
+            if path.hasSuffix(".app") {
+                let real = (path as NSString).resolvingSymlinksInPath
+                if fm.fileExists(atPath: real), seen.insert(real).inserted {
+                    out.append(AppEntry(name: String((path as NSString).lastPathComponent.dropLast(4)), path: path))
+                }
+            } else {
+                walk(path, 0)
+            }
+        }
         return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
@@ -217,11 +229,14 @@ public struct SearchIndex: Sendable {
     private let lengths: [Int]
     /// Lowercased names that aren't ASCII, matched by character instead; "" for the rest.
     private let lowered: [String]
+    /// A bit for each byte modulo 64. A missing bit rules out a match before fuzzy scoring.
+    private let masks: [UInt64]
     private let ascii: [Bool]
 
     public init(names: [String]) {
         count = names.count
         var bytes: [UInt8] = [], starts = [0], lengths: [Int] = [], lowered: [String] = [], ascii: [Bool] = []
+        var masks: [UInt64] = []
         for name in names {
             let low = name.lowercased()
             let isASCII = low.utf8.allSatisfy { $0 < 0x80 }
@@ -229,8 +244,10 @@ public struct SearchIndex: Sendable {
             starts.append(bytes.count)
             lengths.append(min(name.utf8.count, 0xFFFFF))
             lowered.append(isASCII ? "" : low)
+            masks.append(low.utf8.reduce(0) { $0 | (1 &<< $1) })
             ascii.append(isASCII)
         }
+        self.masks = masks
         (self.bytes, self.starts, self.lengths, self.lowered, self.ascii) = (bytes, starts, lengths, lowered, ascii)
     }
 
@@ -266,13 +283,15 @@ public struct SearchIndex: Sendable {
             qASCII = q.allSatisfy { $0 < 0x80 }
         }
         guard !q.isEmpty, count > 0 else { return }
+        // Spaces can match separators or be skipped during subsequence matching.
+        let required = q.reduce(UInt64(0)) { $1 == 32 ? $0 : $0 | (1 &<< $1) }
         let text = String(decoding: q, as: UTF8.self)
         bytes.withUnsafeBufferPointer { all in
             q.withUnsafeBufferPointer { qb in
                 for i in 0..<count {
                     let s: Int?
                     if ascii[i] {
-                        if !qASCII { continue } // a non-ASCII character can't occur in an ASCII name
+                        if !qASCII || masks[i] & required != required { continue }
                         s = Fuzzy.score(ascii: qb, UnsafeBufferPointer(rebasing: all[starts[i]..<starts[i + 1]]))
                     } else {
                         s = Fuzzy.score(characters: text, lowered[i])

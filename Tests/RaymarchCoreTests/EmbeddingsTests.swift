@@ -12,8 +12,11 @@ import Testing
                 == "title: Cut | text: Cut is a video app for macOS. It opens: Movie, Project")
         #expect(Embeddings.appDocument(name: "Cut", info: [:], model: "other") == "Cut is an app for macOS")
         #expect(Embeddings.appDocument(name: "Cut", info: ["LSApplicationCategoryType": "com.example.odd"], model: "other") == "Cut is an app for macOS")
-        #expect(Embeddings.commandDocument(id: "transcribe:paste_last", model: "EmbeddingGemma") == "title: none | text: transcribe paste last")
-        #expect(Embeddings.commandDocument(id: "pick_color", model: "other") == "pick color")
+        #expect(Embeddings.commandDocument(id: "transcribe:no_such", model: "EmbeddingGemma") == "title: none | text: transcribe no such")
+        #expect(Embeddings.commandDocument(id: "no_such", model: "other") == "no such")
+        #expect(Embeddings.commandDocument(id: "macos:caffeinate", model: "EmbeddingGemma")
+                == "title: macos caffeinate | text: " + CommandDescriptions.all["macos:caffeinate"]!)
+        #expect(Embeddings.commandDocument(id: "x", model: "other", description: "does y") == "x: does y")
         #expect(Embeddings.query("video editor", model: "embeddinggemma-2-bf16") == "task: search result | query: video editor")
         #expect(Embeddings.query("video editor", model: "other") == "video editor")
     }
@@ -67,6 +70,80 @@ import Testing
         let back = try EmbeddingStore.load(from: url)
         #expect(back == EmbeddingStore(model: "m", vectors: ["a": [0.25, -1.5, 3], "b": [1]]))
         #expect(throws: (any Error).self) { try EmbeddingStore.load(from: url.appendingPathExtension("none")) }
+    }
+
+    @Test func asksForShortVectorsAsBase64() throws {
+        let r = try #require(Embeddings.request(base: "http://127.0.0.1:8000/v1", model: "m", input: ["a"], apiKey: "", dimensions: 256, base64: true))
+        let sent = try #require(r.httpBody)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(body["dimensions"] as? Int == 256)
+        #expect(body["encoding_format"] as? String == "base64")
+        let plain = try #require(Embeddings.request(base: "http://127.0.0.1:8000/v1", model: "m", input: ["a"], apiKey: ""))
+        let plainSent = try #require(plain.httpBody)
+        let plainBody = try #require(try JSONSerialization.jsonObject(with: plainSent) as? [String: Any])
+        #expect(plainBody["dimensions"] == nil && plainBody["encoding_format"] == nil)
+
+        // [3, 4] and [0, 2] as 32-bit little-endian floats.
+        func base64(_ v: [Float]) -> String { v.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString() }
+        let reply = Data(#"{"data":[{"index":0,"embedding":"\#(base64([3, 4]))"},{"index":1,"embedding":"\#(base64([0, 2]))"}]}"#.utf8)
+        #expect(try Embeddings.vectors(from: reply, count: 2) == [[0.6, 0.8], [0, 1]])
+        // A server that does not cut the vectors: they are cut here, and made length 1 again.
+        #expect(try Embeddings.vectors(from: reply, count: 2, dimensions: 1) == [[1], [0]])
+        #expect(throws: ConfigError.self) { try Embeddings.vectors(from: reply, count: 2, dimensions: 3) }
+        #expect(throws: ConfigError.self) { try Embeddings.vectors(from: Data(#"{"data":[{"embedding":"abc"}]}"#.utf8), count: 1) }
+    }
+
+    @Test func wordIndexFindsTheClosestWords() throws {
+        let stamp = WordIndex.Stamp(model: "m", dimensions: 2, source: "words")
+        let index = try WordIndex(stamp: stamp, words: ["east", "north", "northeast", "west"], width: 2,
+                                  vectors: [1, 0] + [0, 1] + Embeddings.normalized([1, 1]) + [-1, 0])
+        #expect(index.nearest([1, 0], limit: 2).map(\.word) == ["east", "northeast"])
+        #expect(index.nearest([0, 1], limit: 9).map(\.word) == ["north", "northeast", "east", "west"])
+        #expect(index.nearest([1, 0], limit: 1).first?.score == 1)
+        #expect(index.nearest([1, 0, 0], limit: 2).isEmpty && index.nearest([1, 0], limit: 0).isEmpty)
+        #expect(throws: ConfigError.self) { try WordIndex(stamp: stamp, words: ["a"], width: 2, vectors: [1]) }
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-words-\(UUID().uuidString)/words.index")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try index.save(to: url)
+        let back = try WordIndex.load(from: url)
+        #expect(back.stamp == stamp && back.words == index.words && back.width == 2)
+        #expect(back.nearest(Embeddings.normalized([1, 1]), limit: 1).map(\.word) == ["northeast"])
+        // A file that is not an index, or one cut short, is not read.
+        try Data("no".utf8).write(to: url)
+        #expect(throws: (any Error).self) { try WordIndex.load(from: url) }
+        try index.save(to: url)
+        try Data(contentsOf: url).dropLast(4).write(to: url)
+        #expect(throws: (any Error).self) { try WordIndex.load(from: url) }
+    }
+
+    @Test func writesTheTextOfAWord() {
+        #expect(WordDocuments.isEntry("stomach stom·ach | ˈstəmək | noun 1 the internal organ", of: "stomach"))
+        #expect(WordDocuments.isEntry("bank1 | baNGk | noun the land alongside a river", of: "bank"))
+        #expect(WordDocuments.isEntry("Polish | ˈpōliSH | adjective relating to Poland", of: "polish"))
+        #expect(!WordDocuments.isEntry("stomach stom·ach | ˈstəmək | noun 1 the internal organ", of: "stomachful"))
+        #expect(!WordDocuments.isEntry("runner run·ner | ˈrənər | noun a person who runs", of: "run"))
+        #expect(!WordDocuments.isEntry("run", of: "run") && !WordDocuments.isEntry("run | rən |", of: ""))
+        let senses = [Sense(partOfSpeech: "noun", text: "a coal miner"), Sense(partOfSpeech: "noun", text: "a ship carrying coal")]
+        #expect(WordDocuments.document(word: "collier", senses: senses, model: "embeddinggemma-2-bf16") == "title: collier | text: a coal miner; a ship carrying coal")
+        #expect(WordDocuments.document(word: "collier", senses: senses, model: "other") == "collier: a coal miner; a ship carrying coal")
+        #expect(WordDocuments.document(word: "collier", senses: [], model: "other") == nil)
+        // Only the first definitions, and no more than 500 characters of them.
+        let many = (0..<20).map { Sense(partOfSpeech: nil, text: "sense \($0) " + String(repeating: "x", count: 90)) }
+        let long = WordDocuments.document(word: "w", senses: many, model: "other") ?? ""
+        #expect(long.contains("sense 4") && !long.contains("sense 5"))
+    }
+
+    @Test func reverseSettingsHaveDefaults() throws {
+        let s = try #require(Config.standard.extensions["dictionary"])
+        #expect(try s.bool("reverse") == false)
+        #expect(try s.bool("keep_open") == true)
+        #expect(try s.string("reverse_url") == "http://127.0.0.1:8000/v1")
+        #expect(try s.string("reverse_model") == "embeddinggemma-2-bf16")
+        #expect(try s.int("reverse_dimensions") == 256)
+        #expect(try s.string("reverse_words") == "/usr/share/dict/words")
+        #expect(try s.int("reverse_limit") == 30)
+        #expect(Config.standard.commandSymbols["dictionary:reverse"] == "text.magnifyingglass")
     }
 
     @Test func settingsHaveDefaults() throws {
