@@ -174,6 +174,7 @@ extension AppDelegate {
                 recordLaunch(key)
             }
             row.setAlias = { [unowned self] in presentAliasMode(.app(entry.name)) }
+            row.aliases = aliases(for: .app(entry.name))
             if uninstallOn, UninstallExtension.offers(entry.path) {
                 row.uninstall = { [unowned self] in uninstaller.review(path: entry.path, name: entry.name) }
             }
@@ -190,6 +191,7 @@ extension AppDelegate {
             }
             row.disable = { [unowned self] in disableCommand(c.id) }
             row.setAlias = { [unowned self] in presentAliasMode(.command(c.id)) }
+            row.aliases = aliases(for: .command(c.id))
             return row
         }
     }

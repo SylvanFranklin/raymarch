@@ -38,6 +38,8 @@ struct PanelItem {
     var gridDetail: String? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
+    /// Aliases of an app or a command, shown in small boxes after the title.
+    var aliases: [String] = []
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
     var shortcut: [String]? = nil
     /// A file whose icon goes left of the key caps: the app that defines a suggested shortcut, e.g. AeroSpace.

@@ -2,8 +2,7 @@ import AppKit
 import RaymarchCore
 
 /// Aliases for apps and commands ([aliases.apps], [aliases.commands]): set_alias on an app or a
-/// command, or the Set Alias command, which lists them all, takes its aliases and writes them into the
-/// config file.
+/// command takes its aliases and writes them into the config file.
 extension AppDelegate {
     /// The aliases set for an app (matched by name, ignoring case) or a command.
     func aliases(for target: HotkeyTarget) -> [String] {
@@ -49,30 +48,6 @@ extension AppDelegate {
             let message = setAliases(new, for: target)
             panel.present(appsMode, query: new.first ?? "")
             panel.statusText = message
-        }
-    }
-
-    /// The Set Alias command: every app and command, to choose the one to alias.
-    var aliasPickerMode: PanelMode {
-        PanelMode(name: "alias-pick", placeholder: "app or command to alias") { [unowned self] q in
-            let catalog = catalog(at: Date())
-            let found = Self.isBlank(q) ? catalog.unfiltered : catalog.index.rank(q, boost: catalog.boosts)
-            return PanelResults(count: found.count) { [unowned self] i in
-                let hit = found[i]
-                let aliases = catalog.aliases[hit]
-                let title = catalog.names[hit] + (aliases.isEmpty ? "" : " — " + aliases.joined(separator: ", "))
-                switch catalog.hits[hit] {
-                case .app(let entry):
-                    return PanelItem(title: title, iconPath: entry.path, kind: .application, keepsOpen: true) { [unowned self] in
-                        presentAliasMode(.app(entry.name))
-                    }
-                case .command(let c):
-                    return PanelItem(title: title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? c.defaultSymbol ?? "?",
-                                     kind: .command, keepsOpen: true) { [unowned self] in
-                        presentAliasMode(.command(c.id))
-                    }
-                }
-            }
         }
     }
 

@@ -193,7 +193,6 @@ extension Config {
     # "script:ip" = "globe"
     pick_color = "eyedropper"
     color_history = "paintpalette"
-    set_alias = "tag"
     # Extension commands, and the macos: ones, are named "<name>:<command>", quoted as keys.
     "macos:sleep" = "moon"
     "macos:restart" = "restart"
@@ -627,8 +626,8 @@ extension Config {
 
     # Other names that find apps and commands in the root search, e.g. "ff" for Firefox. Typing an alias
     # matches the item; with exactly the alias typed, the item is first, so Enter opens it. Give one name
-    # or a list. Set them in the launcher: set_alias (Actions > Set Alias) on an app or a command, or the
-    # Set Alias command, which lists them all. Raymarch writes them here. An alias belongs to one item.
+    # or a list. Set them in the launcher with set_alias (Actions > Set Alias) on an app or a command;
+    # Raymarch writes them here. An alias belongs to one item. Each shows in a small box after the title.
     # Apps by name, as listed in the launcher.
     [aliases.apps]
     # Firefox = "ff"
