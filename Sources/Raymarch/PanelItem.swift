@@ -11,9 +11,6 @@ struct ItemKind: Hashable {
     static let application = ItemKind(label: "Application")
     static let command = ItemKind(label: "Command")
     static let color = ItemKind(label: "Color")
-    static let definition = ItemKind(label: "Definition")
-    static let synonyms = ItemKind(label: "Synonyms")
-    static let origin = ItemKind(label: "Origin")
     static let calculator = ItemKind(label: "Copy Answer")
     static let url = ItemKind(label: "Open URL")
     static let link = ItemKind(label: "Link")
@@ -70,8 +67,14 @@ struct PanelItem {
     /// What the save_link keybind does on a web address, and its name in the menu ("Save Link" or
     /// "Remove Link"); returns a message for the footer.
     var saveLink: (title: String, run: () -> String)? = nil
+    /// What the uninstall keybind does on an app: opens the view of what uninstalling it removes.
+    var uninstall: (() -> Void)? = nil
+    /// What the disable_command keybind does on a command: turns it off; returns a message for the footer.
+    var disable: (() -> String)? = nil
     /// What the set_alias keybind does on a saved link: opens the view that takes its alias.
     var setAlias: (() -> Void)? = nil
+    /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste.
+    var copy: (title: String, run: () -> Void)? = nil
     let action: () -> Void
 }
 
@@ -88,6 +91,9 @@ struct PanelDetail {
     let preview: Preview
     /// Details of one group (an agent's terminal as it changes) keep the terminal preview's scroll.
     var group: String? = nil
+    /// A text preview breaks its lines between words, as prose reads; false breaks them anywhere, so
+    /// copied text with long unbroken runs (a path, a key) fills the lines.
+    var wrapsWords = false
     /// Label and value rows under "Information"; a value may have a file whose icon goes beside it.
     var information: [(label: String, value: String, iconPath: String?)] = []
 }
@@ -134,4 +140,9 @@ struct PanelMode {
     var showsDetail = false
     /// With showsDetail, the detail takes the whole panel and the list is hidden; keys still act on its rows.
     var detailOnly = false
+    /// The typed text is a secret, e.g. a master password: the field shows dots.
+    var secret = false
+    /// The panel stays open when focus moves to another window or app, whatever close_on_focus_loss
+    /// says: for something to read while working elsewhere, e.g. a definition.
+    var staysOpen = false
 }

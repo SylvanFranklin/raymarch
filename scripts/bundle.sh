@@ -15,8 +15,8 @@ APP="$OUT/Raymarch.app"
 BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
 
 # The password manager is a submodule; fetch it if this checkout has none.
-# Without access to the submodule the app is built without the vault extension (see Package.swift).
-[ -f Vault/Package.swift ] || git submodule update --init || echo "bundle: no Vault submodule; building without the vault extension" >&2
+# Without access to the submodule the app is built without the passwords extension (see Package.swift).
+[ -f Vault/Package.swift ] || git submodule update --init Vault || echo "bundle: no Vault submodule; building without the passwords extension" >&2
 swift build -c release --product raymarch
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
@@ -49,11 +49,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop, and has Finder empty the Trash for macos:empty_trash.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Raymarch records the microphone for the transcribe commands.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Raymarch records the microphone for dictation and transcribe commands.</string>
 </dict>
 </plist>
 EOF

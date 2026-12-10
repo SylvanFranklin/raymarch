@@ -41,6 +41,8 @@ import Testing
         #expect(c.search.agentsLast)
         #expect(!c.search.keepQuery)
         #expect(try Config.parse("[search]\nkeep_query = true").search.keepQuery)
+        #expect(c.search.anyWordOrder)
+        #expect(try !Config.parse("[search]\nany_word_order = false").search.anyWordOrder)
         #expect(c.appearance.font == "Menlo")
         #expect(c.search.fallbacks.isEmpty)
         #expect(try Config.parse("[search]\nfallbacks = [\"dictionary:search\"]").search.fallbacks == ["dictionary:search"])
@@ -85,6 +87,15 @@ import Testing
 }
 
 @Suite struct SearchTests {
+    @Test func scanListsAPathThatIsAnAppBundle() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = dir.appendingPathComponent("Finder.app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let found = AppIndex.scan(paths: [dir.path, app.path], maxDepth: 1)
+        #expect(found.map(\.name) == ["Finder"])
+    }
+
     let apps = ["Safari", "System Settings", "Slack", "Activity Monitor", "Terminal"]
         .map { AppEntry(name: $0, path: "/Applications/\($0).app") }
 
@@ -93,6 +104,12 @@ import Testing
         #expect(Fuzzy.score("raymarch restart", "raymarch:restart") == 3000)
         #expect(Fuzzy.score("restart", "macos:restart") == 2000)
         #expect(Fuzzy.score("spot play", "spotify:play_pause") != nil)
+        // Words that don't match in their order match in any order, below every other match.
+        #expect(Fuzzy.score("import p", "passwords:import") == 201)
+        #expect(Fuzzy.score("import p", "pdf:open") == nil)
+        #expect(Fuzzy.score(characters: "import p", "passwords:import") == 201)
+        #expect(Fuzzy.rank("import p", ["passwords:import", "Import Photos"], limit: 5) { $0 } == ["Import Photos", "passwords:import"])
+        #expect(SearchIndex(names: ["pdf:open", "passwords:import"]).rank("import p") == [1])
         #expect(Fuzzy.rank("raymarch restart", ["Raymarch", "raymarch:restart", "macos:restart"], limit: 5) { $0 } == ["raymarch:restart"])
         #expect(AppIndex.search("s", in: apps, limit: 3).map(\.name) == ["Slack", "Safari", "System Settings"])
         #expect(AppIndex.search("set", in: apps, limit: 1).first?.name == "System Settings")
@@ -200,7 +217,9 @@ import Testing
         let c = try Config.parse("[extensions.clipboard]\npaste = false\n[hotkeys.commands]\n\"clipboard:history\" = \"cmd+shift+v\"")
         #expect(c.commandHotkeys["clipboard:history"]?.modifiers == [.command, .shift])
         let s = try ClipboardSettings(try #require(c.extensions["clipboard"]))
-        #expect(!s.paste && s.maxItems == 200)
+        #expect(!s.paste && s.maxItems == 200 && s.typewriteDelay == 8)
+        #expect(Typewrite.strokes("a\tb\r\nc\n\n") == [.text("a"), .key(48), .text("b"), .key(36), .text("c")])
+        #expect(Typewrite.strokes("\n").isEmpty)
         #expect(c.extensions["clipboard"]?.enabled == true)
         #expect(Config.standard.commandHotkeys["clipboard:history"]?.modifiers == [.option])
         // An empty string turns a default hotkey off.
@@ -241,6 +260,21 @@ import Testing
         #expect(u.value("missing", at: t0) == 0)
         u.prune(at: t0 + 30 * 24 * 3600)
         #expect(u.records.isEmpty)
+    }
+
+    @Test func countsStayAndOldFilesHaveNone() throws {
+        var u = UsageStats()
+        u.record("command:a", at: t0); u.record("command:a", at: t0); u.record("app:/b", at: t0)
+        u.prune(at: t0 + 300 * 24 * 3600)
+        #expect(u.records.isEmpty)
+        #expect(u.count("command:a") == 2)
+        #expect(u.count("app:/b") == 1)
+        #expect(u.count("never") == 0)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString).json")
+        try u.save(to: url)
+        #expect(try UsageStats.load(from: url).count("command:a") == 2)
+        try Data(#"{"records":{}}"#.utf8).write(to: url)
+        #expect(try UsageStats.load(from: url).counts.isEmpty)
     }
 
     @Test func frequentBeatsRareRecentBeatsOld() {
@@ -307,9 +341,20 @@ import Testing
 
     @Test func unnumberedAndMultiplePartsOfSpeech() {
         let s = DictionaryText.definitions("serendipity ser·en·dip·i·ty | ˌserənˈdipədē | noun the occurrence of events by chance: a fortunate stroke. ORIGIN 1754: coined by Horace Walpole.")
-        #expect(s == [Sense(partOfSpeech: "noun", text: "the occurrence of events by chance")])
+        #expect(s == [Sense(partOfSpeech: "noun", text: "the occurrence of events by chance", examples: ["a fortunate stroke"])])
         let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun 1 an act of running: a cross-country run.")
         #expect(run.map(\.partOfSpeech) == ["verb", "verb", "noun"])
+    }
+
+    @Test func examplesLabelsAndOutline() {
+        let d = DictionaryText.definitions(happy)
+        #expect(d[0].examples == ["Melissa came in looking happy", "we're happy"])
+        #expect(d[1].examples == ["happy birthday!"])
+        #expect(DictionaryText.label("adjective") == "adj." && DictionaryText.label("noun") == "n.")
+        #expect(DictionaryText.label("odd") == "odd" && DictionaryText.label(nil) == nil)
+        let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun an act of running: a cross-country run.")
+        #expect(DictionaryText.outline(run) == "verb\n1  move at a speed faster than a walk\n2  pass or slide\n\nnoun\nan act of running")
+        #expect(DictionaryText.outline([]) == "")
     }
 
     @Test func synonyms() {
@@ -427,6 +472,16 @@ import Testing
         #expect(k.zoomIn.map(\.configString) == ["cmd+=", "shift+cmd+="])
         #expect(k.zoomOut.first?.configString == "cmd+-" && k.zoomReset.first?.configString == "cmd+0")
         #expect(Config.standard.appearance.actionsMenu == "right")
+        #expect(Config.standard.appearance.actionsSearch)
+    }
+
+    @Test func actionSearch() {
+        let titles = ["Open", "Set Hotkey", "Copy Password", "Quit", "Force Quit"]
+        #expect(ActionSearch.matching("", in: titles) == [0, 1, 2, 3, 4])
+        #expect(ActionSearch.matching("  ", in: titles) == [0, 1, 2, 3, 4])
+        #expect(ActionSearch.matching("quit", in: titles) == [3, 4])
+        #expect(ActionSearch.matching("hot", in: titles) == [1])
+        #expect(ActionSearch.matching("zzz", in: titles).isEmpty)
     }
 }
 

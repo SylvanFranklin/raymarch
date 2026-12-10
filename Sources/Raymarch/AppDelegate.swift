@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var colorHotKey: HotKey?
     private var usage = UsageStats()
     private var links = (try? SavedLinks.load(from: SavedLinks.storeURL)) ?? SavedLinks()
+    /// search.link_favicons: the icons of the saved links' sites.
+    private let linkIcons = LinkIcons()
     /// Global hotkeys set for individual apps and commands ([hotkeys.apps], [hotkeys.commands]).
     private var itemHotKeys: [HotKey] = []
 
@@ -51,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catch { NSLog("raymarch: could not read usage stats: \(error)") }
         usage.prune()
         panel = LauncherPanel(config: config)
+        linkIcons.onChange = { [unowned self] in if panel.isVisible, panel.mode.name == "apps" { panel.updateResults() } }
+        if config.search.linkFavicons { linkIcons.fetchMissing(links.entries) }
         panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
         panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
         panel.onLauncherHotkey = { [unowned self] combo in
@@ -259,7 +263,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // --wait N gives rows that load later (semantic search) N more milliseconds.
             let wait = args.firstIndex(of: "--wait").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil } ?? 0
+            // --uninstall PATH --run uninstalls that app first; the picture is of the result after the wait.
+            let runs = args.contains("--uninstall") && args.contains("--run")
+            let after = runs ? uninstaller.runForSnapshot() : nil
             try? await Task.sleep(for: .milliseconds(300 + max(0, wait)))
+            if let after { panel.preview(after) }
             if CommandLine.arguments.contains("--layers"), let view = panel.contentView, let layer = view.layer {
                 // What the layers hold, which is what reaches the screen, rather than a fresh drawing of the views.
                 panel.displayIfNeeded()
@@ -286,9 +294,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Modes
 
-    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps.
+    /// `--clipboard` makes `--show` and `--snapshot` open clipboard history instead of apps, and
+    /// `--pick-icon` the icon styles.
     private var startMode: PanelMode {
-        CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
+        if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
+        // For looking at the views that ask a question in the launcher, and at raymarch:usage.
+        if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
+        if let i = CommandLine.arguments.firstIndex(of: "--uninstall") {
+            let next = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : ""
+            if next.hasSuffix(".app") { return uninstaller.reviewMode(forAppAt: next) }
+        }
+        if CommandLine.arguments.contains("--prompt") {
+            return PanelPrompt(host: extensionHost).stepMode("Unlock the vault", "Raymarch keeps the vault's key in your keychain. This is asked once.",
+                                                             [.secret("Master password")], "Unlock")
+        }
+        if CommandLine.arguments.contains("--prompt-file") {
+            return PanelPrompt(host: extensionHost).fileMode("Choose the Passwords export", "In Passwords: File › Export All Passwords to File.",
+                                                             types: ["csv"], button: "Import")
+        }
+        // For looking at dictionary:search and dictionary:reverse, with --query.
+        if CommandLine.arguments.contains("--dictionary") { return dictionary.searchMode }
+        if CommandLine.arguments.contains("--reverse") { return dictionary.reverseMode }
+        return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
     // MARK: Commands
@@ -302,37 +329,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Command(id: "macos:sleep", title: "macos:sleep") { Power.sleep() },
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
+            Command(id: "macos:empty_trash", title: "macos:empty_trash") { Trash.empty() },
+            Command(id: "macos:caffeinate", title: "macos:caffeinate", keepsOpen: true,
+                    stateSymbol: { Caffeinate.isOn ? "cup.and.heat.waves.fill" : nil }) { [unowned self] in
+                Caffeinate.toggle()
+                if panel.isVisible { panel.updateResults() }
+            },
         ]
-        let all = list + activeExtensions.flatMap { $0.qualifiedCommands }
+        let all = (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
         guard config.search.commandWords else { return all }
         return all.map { var c = $0; if c.title == c.id { c.title = CommandName.words(c.id) }; return c }
+    }
+
+    /// Adds a command to commands.disabled in the config file, then reloads. Returns a message for the footer.
+    private func disableCommand(_ id: String) -> String {
+        guard let url = configURL, let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return "Couldn't read the config"
+        }
+        let ids = config.disabledCommands.union([id]).sorted()
+        let new = ConfigWriter.set(text, table: "commands", key: "disabled",
+                                   literal: "[" + ids.map(ConfigWriter.quote).joined(separator: ", ") + "]")
+        do {
+            _ = try Config.parse(new)
+            try new.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            return "Couldn't save: \(error)"
+        }
+        reloadNow()
+        return "Disabled \(id)"
     }
 
     // MARK: Extensions
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
-        RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() },
-        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension(),
-        DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible },
+        raymarch,
+        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension { [unowned self] in NSColor(config.appearance.accent) },
+        dictionary,
         KeePassXCExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
-        SemanticExtension(host: extensionHost), AskExtension(host: extensionHost),
-        DictationExtension(host: extensionHost),
-    ] + vaultExtensions
-    /// The vault extension, where the Vault submodule was there to build with.
-    private var vaultExtensions: [LauncherExtension] {
+        SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
+        AskExtension(host: extensionHost), DictationExtension(host: extensionHost),
+    ] + passwordExtensions
+
+    private var passwordExtensions: [LauncherExtension] {
         #if canImport(VaultKit)
-        [VaultExtension(host: extensionHost)]
+        [PasswordsExtension(host: extensionHost)]
         #else
         []
         #endif
     }
+
+    /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
+    private var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
+    /// Kept by name for the Uninstall action of an app's row, and for --uninstall.
+    private lazy var uninstaller = UninstallExtension(host: extensionHost)
+    /// Kept by name for --pick-icon.
+    private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
+    /// Kept by name for --dictionary and --reverse.
+    private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
     private lazy var pdf = PDFExtension(host: extensionHost)
     private lazy var extensionHost: ExtensionHost = {
@@ -354,7 +414,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             commandWords: { [unowned self] in config.search.commandWords },
             warming: { [unowned self] in warming },
             catalog: { [unowned self] in let c = catalog(at: Date()); return (c.keys, c.names) },
-            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) })
+            uses: { [unowned self] in usage.count($0) },
+            catalogRows: { [unowned self] keys, limit in catalogRows(keys, limit: limit) },
+            appearance: { [unowned self] in config.appearance })
     }()
     private var activeExtensions: [LauncherExtension] = []
 
@@ -380,6 +442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.apply(config: config)
         LoginItem.sync(enabled: config.launchAtLogin)
         AgentRows.typedLast = config.search.agentsLast
+        AgentRows.folderLimit = config.search.agentFolder
+        Fuzzy.anyWordOrder = config.search.anyWordOrder
         colorPicker.apply(config.colorPicker)
         registerHotKey()
         watchConfig()
@@ -482,10 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if i < lead.count { return lead[i] }
                 if i >= lead.count + found.count { return trail[i - lead.count - found.count] }
                 let hit = found[i - lead.count]
-                if let row = catalog.rows.made[hit] { return row }
-                let row = item(for: catalog.hits[hit], key: catalog.keys[hit])
-                catalog.rows.made[hit] = row
-                return row
+                return row(catalog, hit)
             }
         }
     }
@@ -507,6 +568,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var rootFound: [Int] = []
     private var rootExtra: Set<Int> = []
 
+    /// The row of a catalog hit, kept until the catalog is rebuilt. A command whose symbol shows its
+    /// state gets a new row each time, so the symbol is current.
+    private func row(_ catalog: Catalog, _ hit: Int) -> PanelItem {
+        if let row = catalog.rows.made[hit] { return row }
+        let row = item(for: catalog.hits[hit], key: catalog.keys[hit])
+        if case .command(let c) = catalog.hits[hit], c.stateSymbol != nil { return row }
+        catalog.rows.made[hit] = row
+        return row
+    }
+
     /// ExtensionHost.catalogRows.
     private func catalogRows(_ keys: [String], limit: Int) -> [PanelItem] {
         guard limit > 0, !keys.isEmpty else { return [] }
@@ -514,9 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var rows: [PanelItem] = []
         for key in keys where rows.count < limit {
             guard let hit = catalog.keys.firstIndex(of: key), !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
-            let row = catalog.rows.made[hit] ?? item(for: catalog.hits[hit], key: key)
-            catalog.rows.made[hit] = row
-            rows.append(row)
+            rows.append(row(catalog, hit))
         }
         return rows
     }
@@ -536,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func item(for hit: Hit, key: String, typed: String? = nil) -> PanelItem {
         switch hit {
         case .app(let entry):
-            return PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
+            var row = PanelItem(title: entry.name, iconPath: entry.path, kind: .application,
                              shortcut: hotkey(for: .app(entry.name))?.symbols ?? appShortcuts[entry.path]?.keys,
                              // A suggested shortcut is marked with the icon of the app that defines it.
                              shortcutBadge: hotkey(for: .app(entry.name)) == nil ? appShortcuts[entry.path].flatMap { badgePath($0.source) } : nil,
@@ -547,8 +616,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    configuration: NSWorkspace.OpenConfiguration())
                 recordLaunch(key)
             }
+            if uninstallOn, UninstallExtension.offers(entry.path) {
+                row.uninstall = { [unowned self] in uninstaller.review(path: entry.path, name: entry.name) }
+            }
+            return row
         case .command(let c):
-            return PanelItem(title: c.title, iconPath: nil, symbol: config.commandSymbols[c.id] ?? "?",
+            var row = PanelItem(title: c.title, iconPath: nil, symbol: c.stateSymbol?() ?? config.commandSymbols[c.id] ?? "?",
                              kind: .command,
                              shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
                              hotkeyTarget: .command(c.id),
@@ -556,6 +629,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 recordLaunch(key)
                 if let typed, let withText = c.withText { withText(typed) } else { c.run() }
             }
+            row.disable = { [unowned self] in disableCommand(c.id) }
+            return row
         }
     }
 
@@ -572,11 +647,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let known = links.contains(link)
         let remove = known && alias == nil
+        let favicons = config.search.linkFavicons
+        if known, favicons { item.image = linkIcons.image(for: link) }
         item.saveLink = (remove ? "Remove Link" : known ? "Set Alias" : "Save Link", { [unowned self] in
             if remove { links.remove(link) } else { links.add(link, alias: alias) }
             do { try links.save(to: SavedLinks.storeURL) } catch {
                 NSLog("raymarch: could not save links: \(error)")
                 return "Could not save links"
+            }
+            if favicons {
+                if remove { linkIcons.forget(link, remaining: links.entries) } else if linkIcons.image(for: link) == nil { linkIcons.fetch(link) }
             }
             return (remove ? "Removed " : "Saved ") + (alias.map { $0 + " — " } ?? "") + link
         })

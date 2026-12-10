@@ -31,15 +31,8 @@ final class AirDropExtension: NSObject, LauncherExtension, NSSharingServiceDeleg
 
     private func sendFiles() {
         if let files = Outgoing.finderSelection() ?? Outgoing.clipboardFiles() { share(files); return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "AirDrop"
-        panel.message = "Choose files to send with AirDrop"
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        share(panel.urls)
+        PanelPrompt(host: host).file("Choose a file to send with AirDrop", "To send more than one, or a folder, select them in Finder first.",
+                                     types: [], button: "AirDrop") { [unowned self] in share([$0]) }
     }
 
     private func share(_ items: [Any]) {

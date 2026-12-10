@@ -2,8 +2,8 @@
 import Foundation
 import PackageDescription
 
-// The password manager is a private git submodule (git submodule update --init). Without it the app is
-// built without the vault extension, which compiles only where VaultKit can be imported.
+// The password manager is an optional git submodule (git submodule update --init). Without it the app is
+// built without the passwords extension, which compiles only where VaultKit can be imported.
 let hasVault = FileManager.default.fileExists(atPath: Context.packageDirectory + "/Vault/Package.swift")
 
 let package = Package(

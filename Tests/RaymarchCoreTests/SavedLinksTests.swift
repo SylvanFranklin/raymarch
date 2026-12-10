@@ -104,6 +104,22 @@ import Testing
         links.setAlias("x", for: "https://none.com")
         #expect(links.aliases.isEmpty)
         #expect(Config.standard.keybinds.setAlias == [try KeyCombo(parsing: "cmd+e")])
+        #expect(Config.standard.keybinds.copy == [try KeyCombo(parsing: "cmd+c")])
+        // The look that the passwords browser extension gets.
+        let theme = Config.standard.appearance.browserTheme(family: "Menlo")
+        #expect(theme == ["bg": "#000000", "fg": "#d3c6aa", "dim": "#859289", "accent": "#a7c080", "sel": "#4d4c43", "border": "#343f44",
+                          "bw": "1px", "radius": "12px", "size": "14px", "font": "Menlo"])
+        #expect(Config.standard.appearance.browserTheme(family: "")["font"] == nil)
+        #expect(try RGBA(hex: "#10203080").css == "#10203080")
+    }
+
+    @Test func disableCommands() throws {
+        #expect(Config.standard.keybinds.disableCommand == [try KeyCombo(parsing: "cmd+d")])
+        #expect(Config.standard.disabledCommands.isEmpty)
+        // [commands] may come after [commands.symbols], as when Raymarch adds it to a file.
+        let text = ConfigWriter.set("[commands.symbols]\npick_color = \"x\"\n", table: "commands", key: "disabled", literal: "[\"keepassxc:search\"]")
+        let c = try Config.parse(text)
+        #expect(c.disabledCommands == ["keepassxc:search"] && c.commandSymbols["pick_color"] == "x")
     }
 
     @Test func saveLinkKeybind() throws {

@@ -36,12 +36,18 @@ public struct Config {
         public var rankByUsage: Bool
         /// With text typed, matching agents come after apps, commands, settings and files.
         public var agentsLast: Bool
+        /// The most characters of an agent's folder on the right of its row; 0 = all of it.
+        public var agentFolder: Int
         /// The root search opens with the text it had when the launcher closed.
         public var keepQuery: Bool
         /// Saved links can have aliases: `alias address` saves one, and the alias finds the link.
         public var linkAliases: Bool
         /// Commands named by their id show it as words: "brew install" in place of "brew:install".
         public var commandWords: Bool
+        /// Saved links show the icon of their site (its favicon), fetched when the link is saved.
+        public var linkFavicons: Bool
+        /// Typed words that don't match in their order match in any order.
+        public var anyWordOrder: Bool
         /// Command ids listed last in the root search for any typed text, also text that matches nothing.
         public var fallbacks: [String]
     }
@@ -99,6 +105,8 @@ public struct Config {
         public var terminalFit: Bool
         /// Which bottom corner the actions menu opens in: "left" or "right".
         public var actionsMenu: String
+        /// The actions menu has a search field that takes the typing while the menu is open.
+        public var actionsSearch: Bool
         public var placeholder: String
     }
 
@@ -138,6 +146,12 @@ public struct Config {
         public var saveLink: [KeyCombo]
         /// On a saved link: open a view that takes the link's alias.
         public var setAlias: [KeyCombo]
+        /// On a password: copy it and do not paste it.
+        public var copy: [KeyCombo]
+        /// On an app, with the uninstall extension on: show what uninstalling it removes.
+        public var uninstall: [KeyCombo]
+        /// On a command: add it to commands.disabled, so it is not listed and its hotkeys do nothing.
+        public var disableCommand: [KeyCombo]
     }
 
     public struct ColorPicker {
@@ -148,7 +162,7 @@ public struct Config {
         public var placeholder: String
     }
 
-    /// The app icon, drawn from a geometric template or a picture when the bundle is built.
+    /// The app icon, a picture (assets/icons) put into the bundle when it is built.
     public struct Icon: Equatable {
         public enum Style: String, CaseIterable { case trace, march, orbit, rings, prism, grid, chevron, sphere
             /// Pictures (assets/icons). They have their own colors and shape.
@@ -176,6 +190,8 @@ public struct Config {
     public var icon: Icon
     /// Symbols for built-in commands, keyed by command id; commands without one show "?".
     public var commandSymbols: [String: String]
+    /// Ids of commands that are off: not listed, and their hotkeys do nothing.
+    public var disabledCommands: Set<String>
     /// Global hotkeys set for apps, keyed by app name as written.
     public var appHotkeys: [String: KeyCombo]
     /// Global hotkeys set for commands, keyed by command id.
@@ -205,12 +221,13 @@ public struct Config {
     close_on_focus_loss = true
 
     [search]
-    # Directories scanned for .app bundles. "~" expands to your home directory.
+    # Directories scanned for .app bundles, or single .app bundles. "~" expands to your home directory.
     paths = [
       "/Applications",
       "/System/Applications",
       "/System/Applications/Utilities",
       "~/Applications",
+      "/System/Library/CoreServices/Finder.app",
     ]
     # How many directory levels below each path to descend.
     max_depth = 2
@@ -221,6 +238,9 @@ public struct Config {
     # With text typed, list matching agents (rex, herdr) after apps, commands, settings and files;
     # false = before them. With nothing typed they stay at the top.
     agents_last = true
+    # The most characters of an agent's folder on the right of its row, so a long path does not move the
+    # other text. A longer path shows as its last folder, cut with "…" if that is too long. 0 = the whole path.
+    agent_folder = 12
     # true = the root search opens with the text it had when the launcher closed, selected,
     # so typing replaces it; false = it opens empty.
     keep_query = false
@@ -230,6 +250,14 @@ public struct Config {
     # false = the alias is not used.
     link_aliases = true
     command_words = false # true: commands read as words, "brew install" and "macos shut down", in place of brew:install and macos:shut_down; ids in this file keep their form
+    # true = a saved link shows the icon of its site (the favicon) in the search. Raymarch gets the icon
+    # from the site when the link is saved, and at start for a saved link that has none. The icons are
+    # kept in ~/Library/Caches/raymarch/favicons. false = saved links show the link symbol, and no
+    # icon is fetched.
+    link_favicons = true
+    # true = two or more typed words that match nothing in their order match in any order, after all
+    # other matches: `import p` finds passwords:import. false = only in the order typed.
+    any_word_order = true
     # Commands (by id) that are always listed last when text is typed, also when nothing matches, e.g.
     # ["raymarch:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
     # text if it takes text: self_modify starts the agent on it, the others open with it as their search.
@@ -274,6 +302,7 @@ public struct Config {
     footer = true        # bar along the bottom: messages and the actions shortcut
     terminal_fit = true  # agent terminal previews scale text to fill their width, up to font_size; false = fixed small text
     actions_menu = "right" # corner the actions and hotkey popups open in: left or right
+    actions_search = true  # the actions menu has a search field: typing there filters the actions; false = no field
     placeholder = "search apps"
 
     # Keys inside the launcher. Each action takes a list of combos.
@@ -288,7 +317,7 @@ public struct Config {
     # In a submenu, go up one level at once, with the search text cleared. It comes before clear and close:
     # with clear = ["escape"], back = ["escape"] makes escape clear first only in the root search.
     back = []
-    actions = ["cmd+k"]      # menu of actions for the selected item
+    actions = ["cmd+k"]      # menu of actions for the selected item; in the menu it closes it, and typing goes to the search bar again
     set_hotkey = ["cmd+b"]   # record a global hotkey for the selected item, skipping the menu
     quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit the selected app if it is running
@@ -308,6 +337,15 @@ public struct Config {
     # On a saved link, with link_aliases on: type an alias for it and press Enter (Actions > Set Alias).
     # With nothing typed, Enter removes the alias the link has.
     set_alias = ["cmd+e"]
+    # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
+    # user name) and do not paste it (Actions > Copy Password). On a saved network of wifi:join: copy its
+    # password. With text selected in the search field, cmd+c copies that text.
+    copy = ["cmd+c"]
+    # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
+    # Nothing is removed before Enter in that view.
+    uninstall = ["cmd+x"]
+    # On a command: disable it (Actions > Disable). Its id goes into disabled under [commands].
+    disable_command = ["cmd+d"]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
     # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
@@ -317,6 +355,7 @@ public struct Config {
     "clipboard:history" = "alt+v"   # an empty string turns a default hotkey off
     "transcribe:record" = "f5"      # hold to record
     "transcribe:paste_last" = "cmd+alt+v"
+    "downloads:show_last_media" = "alt+shift+f"
 
     # Commands (by id) whose keys work only while the launcher is open, so other apps keep them,
     # e.g. "raymarch:self_modify" = "cmd+s". With text typed, self_modify's and home_agent's keys start
@@ -331,17 +370,23 @@ public struct Config {
     max_items = 50
     placeholder = "search colors"
 
-    # The app icon shown in Finder, Spotlight and the launcher: a simple geometric figure or a picture.
-    # It is drawn into the bundle when the app is built, so run make install after changing it.
+    # The app icon shown in Finder, Spotlight and the launcher: a picture.
+    # It is put into the bundle when the app is built, so run make install after changing it.
     # Preview it with: raymarch --icon icon.png (or --icon-sheet sheet.png for every style).
+    # raymarch:pick_icon shows every style, sets style, then builds and installs from the source if it is there.
     [icon]
     # style: trace, march, orbit, rings, prism, grid, chevron or sphere are figures.
     # eye_light, eye_green and eye_dark are pictures: shape and the colors do not apply to them.
-    style = "trace"
+    style = "eye_green"
     shape = "squircle"   # squircle, circle or square
     background = ""      # empty = appearance.background
     foreground = ""      # empty = appearance.foreground
     accent = ""          # empty = appearance.accent
+
+    # Commands (by id, e.g. "keepassxc:search") that are off: they are not listed, and their hotkeys do
+    # nothing. keybinds.disable_command (cmd+d) on a command adds it here; remove an id to get the command back.
+    [commands]
+    disabled = []
 
     # Built-in commands are listed in the launcher next to apps. Give each a symbol:
     # an SF Symbol name (e.g. "arrow.clockwise"), "raymarch" for Raymarch's logo ([icon]),
@@ -355,12 +400,18 @@ public struct Config {
     "macos:sleep" = "moon"
     "macos:restart" = "restart"
     "macos:shut_down" = "power"
+    "macos:empty_trash" = "trash"
+    "macos:caffeinate" = "cup.and.saucer"
     "raymarch:restart" = "arrow.clockwise"
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
+    "clipboard:typewrite" = "keyboard"
     "dictionary:search" = "book"
+    "dictionary:reverse" = "text.magnifyingglass"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:usage" = "chart.bar"
+    "raymarch:pick_icon" = "photo.on.rectangle"
     "raymarch:self_modify" = "raymarch"
     "raymarch:close_self_modify" = "xmark.circle"
     "raymarch:home_agent" = "house"
@@ -375,6 +426,15 @@ public struct Config {
     "screenshot:area" = "rectangle.dashed"
     "screenshot:ocr" = "text.viewfinder"
     "keepassxc:search" = "key"
+    "passwords:search" = "lock.shield"
+    "passwords:username" = "person.text.rectangle"
+    "passwords:add" = "plus.rectangle.on.rectangle"
+    "passwords:sync" = "arrow.triangle.2.circlepath"
+    "passwords:import" = "square.and.arrow.down"
+    "passwords:browser_setup" = "puzzlepiece.extension"
+    "passwords:sites" = "link"
+    "passwords:audit" = "checklist"
+    "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
     "dictation:history" = "waveform"
@@ -391,6 +451,8 @@ public struct Config {
     "airdrop:send" = "airplayaudio"
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
+    "downloads:show_last" = "arrow.down.doc"
+    "downloads:show_last_media" = "photo.on.rectangle"
 
     # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
@@ -399,7 +461,9 @@ public struct Config {
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
-    # new value, written into this file.
+    # new value, written into this file. raymarch:usage lists every command with how many times it was run,
+    # by the launcher or a hotkey, the most used first. raymarch:pick_icon lists the icon styles with a picture of each;
+    # Enter sets icon.style, then builds and installs Raymarch from its source (self_modify_dir) and restarts it.
     [extensions.raymarch]
     enabled = true
     settings = true                      # list raymarch:settings
@@ -407,7 +471,7 @@ public struct Config {
     # raymarch:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
     # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
     # to show in the launcher. raymarch:close_self_modify ends the Rex sessions of all those agents.
-    self_modify_dir = ""                 # Raymarch's source; empty = where this build was made
+    self_modify_dir = ""                 # Raymarch's source; empty = where this build was made (the main checkout, for a build from a git worktree)
     self_modify_rex = ""                 # the rex command; empty = find it on the PATH or inside Rex.app
     self_modify_command = "claude"       # the agent, run with your login shell's environment
     self_modify_model = "claude-opus-5-5"
@@ -416,13 +480,15 @@ public struct Config {
     self_modify_notify = true            # a notification when the agent finishes (needs the rex extension); it then leads the root search until you open it
     self_modify_notify_opens_agent = true # clicking the notification shows the agent's pane in Rex; false = opens the launcher
     self_modify_mute = false             # true = mute the self_modify agent's tab in Rex: no Rex sound or notification when it finishes
-    self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's raymarch:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, then make install, which rebuilds Raymarch and restarts it; it waits while Raymarch is recording, so let it. Commit in every git repository you change."
+    self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's raymarch:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, commit, then run make install, which merges your branch into main, rebuilds Raymarch from main and restarts it, so the installed copy has the work of every agent; it waits while Raymarch is recording or another install runs, so let it. If it stops on a merge conflict or a failed test, fix that on your branch, commit and run it again. Never install in another way. Commit in every git repository you change."
     # raymarch:home_agent: type any task and the same agent (self_modify_command, _model, _effort,
     # _permission_mode, _rex) does it in a new Rex session in your home directory.
     home_agent_dir = ""                  # where the agent starts; empty = your home directory
     home_agent_context = "The user typed this task into Raymarch, a macOS launcher, and is not watching this terminal, so don't ask questions; decide, do the task and finish. Follow the user's CLAUDE.md."
 
     # Clipboard history: copied text is remembered; clipboard:history browses it.
+    # clipboard:typewrite types the clipboard's text key by key into the frontmost app, for fields that
+    # refuse a paste (needs Accessibility permission). Escape, or a second run, stops the typing.
     # Copies marked as concealed (e.g. by password managers) are never recorded.
     [extensions.clipboard]
     enabled = true
@@ -433,8 +499,12 @@ public struct Config {
     # When false, or without permission, the entry is only copied.
     paste = true
     placeholder = "search clipboard"
+    # Milliseconds between the keys of clipboard:typewrite; more for a field that drops characters.
+    typewrite_delay_ms = 8
 
     # Dictionary: dictionary:search looks up what you type, or the selected word, in the macOS dictionaries.
+    # The list has the definitions, the synonyms and the origin, with the part of speech short at the right
+    # ("adj."); the pane beside it has the whole text of the selected one, with its examples.
     # Names are as shown in Dictionary.app's settings; part of a name is enough.
     [extensions.dictionary]
     enabled = true
@@ -442,6 +512,21 @@ public struct Config {
     thesaurus = ""       # empty = the first thesaurus found, e.g. "Oxford American Writer’s Thesaurus"
     placeholder = "define a word"
     use_typed = true     # its hotkey, pressed with text typed in the root search, looks up that text; false = the selected word
+    keep_open = true     # dictionary:search and dictionary:reverse stay open when focus moves to another window or app, so you can read while you work there; escape or the hotkey closes them. false = as close_on_focus_loss says
+    # dictionary:reverse finds a word from its meaning: "fear of small spaces" finds claustrophobia. A local
+    # embedding model compares the typed text with the definitions of each word. Needs an OpenAI-compatible
+    # embeddings server on this Mac, e.g. oMLX with EmbeddingGemma 2; nothing leaves the Mac. The first time
+    # it opens, each word of reverse_words that the dictionary has is embedded (50,000 words in about 90
+    # seconds; raymarch --index-words does it ahead). The vectors are kept in
+    # ~/Library/Caches/dev.raymarch.Raymarch/words.index, and made again when a setting below changes.
+    reverse = false
+    reverse_placeholder = "describe a word"
+    reverse_url = "http://127.0.0.1:8000/v1"   # the server; /embeddings is added
+    reverse_model = "embeddinggemma-2-bf16"
+    reverse_api_key = ""         # sent as a Bearer token; empty = none
+    reverse_dimensions = 256     # numbers in each vector: 128, 256, 512 or 768 with EmbeddingGemma; 0 = the model's own. Fewer is a smaller index
+    reverse_words = "/usr/share/dict/words"   # a file with a word on each line
+    reverse_limit = 30           # the most words shown
 
     # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
     # matches the start of a word in the name, so "inv 24" finds "Invoice-2024.pdf".
@@ -498,13 +583,25 @@ public struct Config {
     [extensions.brew]
     enabled = true
 
+    # Uninstall: on an app in the root search, Actions > Uninstall (keybinds.uninstall, cmd+x) shows what
+    # goes: the app, and its files in ~/Library (settings, caches, containers, saved state, logs, launch
+    # agents). Enter on a file keeps it; Enter on the first row uninstalls. The app and its files go to
+    # the Trash, so they can be put back. For an app that a Homebrew cask installed, brew then removes the
+    # cask (uninstall --zap --force). Finder asks for an administrator when an item needs one.
+    # Apps of macOS have no such action.
+    [extensions.uninstall]
+    enabled = false
+    brew = true          # remove an app that a cask installed with Homebrew; false = always the Trash
+
     # System Settings: system_settings:search searches the panes of System Settings and the options in
     # them, the same ones its own search finds, and opens the one you choose. With nothing typed it lists the panes.
+    # In search.fallbacks, or by a key under [hotkeys.launcher], it searches for the text typed in the main search.
     [extensions.system_settings]
     enabled = false
     in_search = true     # also show the best matches in the main search, after apps and commands
     max_results = 3      # how many the main search shows
     min_length = 2       # characters typed before the main search shows any
+    symbols = true       # show the symbol of the pane on each row; false = text only
 
     # Menu bar: menu_bar:search lists every menu item of the app in front, as File › Save, with its
     # shortcut; type to search them and Enter chooses the item, as a click on it would. With the launcher
@@ -532,18 +629,24 @@ public struct Config {
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
-    # Vault: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
+    # Passwords: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
     # that the master password opens; the key is kept in the macOS keychain, so the master password is
-    # asked for once on each device. vault:search lists the entries; Enter pastes the password.
-    # vault:username pastes the user name instead. vault:add makes an entry with a random password.
-    # vault:import_keepassxc copies in a KeePassXC database (needs keepassxc-cli) and
-    # vault:import_proton_pass a Proton Pass export (Settings › Export, no passphrase); an import done
-    # twice, or on two devices, adds nothing twice. vault:lock forgets the key on this device.
+    # asked for once on each device. passwords:search lists the entries; Enter pastes the password.
+    # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
+    # passwords:import lists three sources: a KeePassXC database (needs keepassxc-cli), a Proton Pass
+    # export (Settings › Export, no passphrase) and the CSV of Apple Passwords (File › Export All Passwords
+    # to File). An import done twice, or on two devices, adds nothing twice. passwords:lock forgets the key
+    # on this device.
+    # Browser: passwords:browser_setup writes an extension for Chrome and browsers made from it, and shows
+    # how to load it. On a login field the extension lists the logins of that site; a click fills one.
+    # It asks this app through a socket that only your user can open; the key stays here. A login is
+    # for a site by its address, or after you chose it there in the extension's popup. passwords:sites
+    # lists the pages where a login was filled; Enter opens one.
     # Sync: your devices in the tailnet that run Raymarch with this extension keep the same entries.
     # Each listens on its Tailscale address only (port) and answers your own devices only; what they
     # send is sealed with the vault's key. The first use on a new device finds the vault of another
-    # device that is on and asks for its master password. vault:sync syncs now and lists each device.
-    [extensions.vault]
+    # device that is on and asks for its master password. passwords:sync syncs now and lists each device.
+    [extensions.passwords]
     enabled = false
     dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
@@ -551,9 +654,25 @@ public struct Config {
     sync = true          # sync with your other devices through Tailscale
     port = 47821         # TCP port of the sync, the same on every device
     sync_interval = 300  # seconds between syncs; 0 = only when the vault is used
-    keepassxc_database = ""   # for vault:import_keepassxc; empty = choose the file each time
+    browser = true       # answer the browser extension
+    # true = the extension's list of logins, save bar and popup have the colors, font, border and corners
+    # under [appearance]; false = the browser's own light or dark look. A change shows after a page loads again.
+    browser_theme = true
+    # Keys of the browser extension on a page and in its popup, written as in [keybinds]; [] = no key.
+    # A changed key works in a page after the page loads again. In the list of logins under a field:
+    browser_next = ["down", "ctrl+n"]      # choose the next login
+    browser_previous = ["up", "ctrl+p"]    # choose the previous login
+    browser_fill = ["return"]              # fill the chosen login; with none chosen the key goes to the page
+    browser_close = ["escape"]             # close the list
+    browser_open = ["alt+down"]            # in a login field: show the list again
+    # On the bar that asks to save a login or to update its password:
+    browser_save = ["alt+return"]          # save or update
+    browser_dismiss = ["alt+escape"]       # not now
+    # The key that fills the login used last (cmd+shift+l) and the key that opens the popup are the
+    # browser's: set them at chrome://extensions/shortcuts.
+    keepassxc_database = ""   # for passwords:import from KeePassXC; empty = choose the file each time
     keepassxc_key_file = ""   # empty = none
-    placeholder = "search vault"
+    placeholder = "search passwords"
 
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
@@ -599,13 +718,24 @@ public struct Config {
     [extensions.airdrop]
     enabled = true
 
+    # Downloads: downloads:show_last shows the file added last to path, selected in Finder. Hidden files
+    # and downloads that are not complete (.crdownload, .download, .part) are skipped.
+    # downloads:show_last_media (⌥⇧F) does the same for the movie or picture added last under media_paths.
+    [extensions.downloads]
+    enabled = false
+    path = "~/Downloads"
+    media_paths = ["~/Movies", "~/Pictures"]   # folders searched, with everything under them; a Photos library is not searched
+
     # Wi-Fi: wifi:join lists the networks in range: the connected one first, then saved ones, then the
     # strongest. Type to search them. Enter joins an open or saved network at once; for another it opens
     # a view that takes the password: type it and press Enter. The password shows while you type it.
     # macOS gives network names only with Location Services permission, asked for the first time.
+    # On a saved network the copy keybind (cmd+c, Actions > Copy Password) copies the password macOS
+    # keeps for it; macOS asks for an administrator first. The copy is hidden from clipboard history.
     [extensions.wifi]
     enabled = false
     refresh = 10         # seconds between scans while the list is open; 0 = scan once
+    clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "join a network"
 
     # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
@@ -724,9 +854,12 @@ public struct Config {
             expanded: try get("search", "expanded", \.bool),
             rankByUsage: try get("search", "rank_by_usage", \.bool),
             agentsLast: try get("search", "agents_last", \.bool),
+            agentFolder: try get("search", "agent_folder", \.int),
             keepQuery: try get("search", "keep_query", \.bool),
             linkAliases: try get("search", "link_aliases", \.bool),
             commandWords: try get("search", "command_words", \.bool),
+            linkFavicons: try get("search", "link_favicons", \.bool),
+            anyWordOrder: try get("search", "any_word_order", \.bool),
             fallbacks: try strings("search", "fallbacks")
         )
         appearance = Appearance(
@@ -781,6 +914,7 @@ public struct Config {
                 }
                 return side
             }(),
+            actionsSearch: try get("appearance", "actions_search", \.bool),
             placeholder: try get("appearance", "placeholder", \.string)
         )
         keybinds = Keybinds(
@@ -804,7 +938,10 @@ public struct Config {
             openInApp: try combos("open_in_app"),
             closeAgent: try combos("close_agent"),
             saveLink: try combos("save_link"),
-            setAlias: try combos("set_alias")
+            setAlias: try combos("set_alias"),
+            copy: try combos("copy"),
+            uninstall: try combos("uninstall"),
+            disableCommand: try combos("disable_command")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
@@ -846,6 +983,7 @@ public struct Config {
             }
         }
         commandSymbols = try stringTable("commands", "symbols")
+        disabledCommands = Set(try strings("commands", "disabled"))
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")
         launcherHotkeys = try hotkeys("launcher")

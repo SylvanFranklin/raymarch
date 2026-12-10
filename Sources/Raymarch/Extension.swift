@@ -8,6 +8,8 @@ struct Command {
     var id: String
     var title: String
     var keepsOpen = false
+    /// A symbol that replaces the configured one while it returns one, e.g. to show that the command is on.
+    var stateSymbol: (() -> String?)? = nil
     /// Runs when a hotkey that ran the command is let go, for commands that act while a key is held.
     var release: (() -> Void)? = nil
     /// Run instead of `run`, with the text typed in the root search, by the command's hotkey (launcher
@@ -97,7 +99,11 @@ struct ExtensionHost {
     /// Everything the root search lists, in two arrays of one length: the keys ("app:<path>",
     /// "command:<id>") and the names shown. The same arrays until the apps or the config change.
     let catalog: () -> (keys: [String], names: [String])
+    /// How many times a catalog key was run, by the launcher or a hotkey, since the counts began.
+    let uses: (_ key: String) -> Int
     /// The root search's own rows for these keys, in this order, `limit` at most. A key that the search
     /// under way already lists by name, or that is not in the catalog, gets no row.
     let catalogRows: (_ keys: [String], _ limit: Int) -> [PanelItem]
+    /// The launcher's look under [appearance], for an extension that draws outside the launcher.
+    let appearance: () -> Config.Appearance
 }
