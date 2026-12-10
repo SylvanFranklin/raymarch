@@ -80,6 +80,10 @@ import Testing
         (#"a = "\q""#, 1, #"invalid escape '\q'"#),
         (#"a = "\uD800""#, 1, "invalid unicode escape"),
         (#"a = "\U00110000""#, 1, "invalid unicode escape"),
+        (#"a = "\u+041""#, 1, "invalid unicode escape"),
+        (#"a = "\u41"#, 1, "invalid unicode escape"),
+        ("a = \"\\u12\n34", 1, "invalid unicode escape"),
+        ("a = \"\\\nnext = 1", 1, "unterminated string"),
     ])
     func reportsLineAndCause(_ source: String, _ line: Int, _ message: String) {
         do {
