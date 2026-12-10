@@ -101,6 +101,16 @@ import Testing
         #expect(history.imageFiles.isEmpty)
     }
 
+    @Test func changingLimitAlsoEnforcesTheMinimum() {
+        var history = ClipboardHistory(limit: 2, entries: [ClipEntry(text: "newest", date: date)])
+        history.limit = 0
+        #expect(history.limit == 1)
+        #expect(history.entries.map(\.text) == ["newest"])
+        history.limit = -1
+        #expect(history.limit == 1)
+        #expect(history.entries.map(\.text) == ["newest"])
+    }
+
     @Test func searchRanksMatchesAndKeepsRecencyForTies() {
         let entries = [
             ClipEntry(text: "x note", date: date + 4),

@@ -97,7 +97,12 @@ public struct ClipEntry: Codable, Hashable, Sendable {
 /// Copied text and images, newest first, without duplicates.
 public struct ClipboardHistory: Sendable {
     public private(set) var entries: [ClipEntry]
-    public var limit: Int { didSet { trim() } }
+    public var limit: Int {
+        didSet {
+            limit = max(1, limit)
+            trim()
+        }
+    }
 
     /// Larger copies (a whole file, a huge log) are skipped rather than stored.
     public static let maxLength = 100_000
