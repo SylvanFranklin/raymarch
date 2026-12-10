@@ -53,7 +53,7 @@ public struct ClipEntry: Codable, Hashable, Sendable {
     }
 
     /// What makes two entries the same copy: the text, or the image's content.
-    public var identity: String { image.map { "image:" + $0.file } ?? text }
+    public var identity: String { image.map { "image:" + $0.file } ?? "text:" + text }
 
     /// Rows for the details pane, without the copy date (formatted by the app in the user's locale).
     public var information: [(label: String, value: String)] {
