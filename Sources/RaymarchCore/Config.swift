@@ -416,6 +416,7 @@ public struct Config {
     "airdrop:send" = "airplayaudio"
     "airdrop:receive" = "tray.and.arrow.down"
     "wifi:join" = "wifi"
+    "bluetooth:devices" = "antenna.radiowaves.left.and.right"
     "downloads:show_last" = "arrow.down.doc"
     "downloads:show_last_media" = "photo.on.rectangle"
 
@@ -679,6 +680,12 @@ public struct Config {
     refresh = 10         # seconds between scans while the list is open; 0 = scan once
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "join a network"
+
+    # Bluetooth: bluetooth:devices lists paired devices, with connected devices first.
+    # Type a name to find a device. Enter connects or disconnects it. The list shows
+    # the battery level when macOS reports it.
+    [extensions.bluetooth]
+    enabled = true
 
     # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
     # embedding model compares the typed text with each app (its name, its App Store category and the
