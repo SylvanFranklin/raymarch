@@ -126,7 +126,8 @@ extension Config {
     # $XDG_DATA_HOME/raymarch/links.json. See link_aliases under [search] for aliases.
     save_link = ["cmd+d"]
     # On a saved link, with link_aliases on: type an alias for it and press Enter (Actions > Set Alias).
-    # With nothing typed, Enter removes the alias the link has.
+    # With nothing typed, Enter removes the alias the link has. On an app or a command: type its aliases,
+    # separated by commas, and press Enter; they go under [aliases]. With nothing typed, Enter removes them.
     set_alias = ["cmd+e"]
     # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
     # user name) and do not paste it (Actions > Copy Password). On a saved network of wifi:join: copy its
@@ -192,6 +193,7 @@ extension Config {
     # "script:ip" = "globe"
     pick_color = "eyedropper"
     color_history = "paintpalette"
+    set_alias = "tag"
     # Extension commands, and the macos: ones, are named "<name>:<command>", quoted as keys.
     "macos:sleep" = "moon"
     "macos:restart" = "restart"
@@ -622,6 +624,19 @@ extension Config {
     # Extra or overriding shortcuts by app name, as listed in the launcher. Separate keys with spaces.
     [apps.shortcuts]
     # Safari = "⌥ W"
+
+    # Other names that find apps and commands in the root search, e.g. "ff" for Firefox. Typing an alias
+    # matches the item; with exactly the alias typed, the item is first, so Enter opens it. Give one name
+    # or a list. Set them in the launcher: set_alias (Actions > Set Alias) on an app or a command, or the
+    # Set Alias command, which lists them all. Raymarch writes them here. An alias belongs to one item.
+    # Apps by name, as listed in the launcher.
+    [aliases.apps]
+    # Firefox = "ff"
+    # "Visual Studio Code" = ["code", "editor"]
+
+    # Commands by id.
+    [aliases.commands]
+    # "clipboard:history" = "clip"
 
     """
 }

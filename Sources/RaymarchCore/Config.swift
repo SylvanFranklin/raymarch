@@ -52,6 +52,10 @@ public struct Config {
     public var launcherHotkeys: [String: KeyCombo]
     /// Shortcuts that open apps elsewhere (e.g. AeroSpace), shown beside them; keyed by lowercased app name.
     public var appShortcuts: [String: String]
+    /// [aliases.apps]: other names that find an app, keyed by app name as written.
+    public var appAliases: [String: [String]]
+    /// [aliases.commands]: other names that find a command, keyed by command id.
+    public var commandAliases: [String: [String]]
     /// Window manager configs whose app shortcuts are imported for display.
     public var shortcutImports: [String]
     /// [extensions.<id>] tables by id; each extension reads its own.
@@ -222,6 +226,23 @@ public struct Config {
             exts[id] = ExtensionSettings(id: id, table: table)
         }
         extensions = exts
+        func aliasTable(_ key: String) throws -> [String: [String]] {
+            try get("aliases", key) { v -> [String: [String]]? in
+                guard let t = v.table else { return nil }
+                var out: [String: [String]] = [:]
+                for (k, x) in t {
+                    let list: [String]
+                    if let s = x.string { list = [s] } else if let a = x.array, a.allSatisfy({ $0.string != nil }) {
+                        list = a.compactMap(\.string)
+                    } else { return nil }
+                    let clean = list.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    if !clean.isEmpty { out[k] = clean }
+                }
+                return out
+            }
+        }
+        appAliases = try aliasTable("apps")
+        commandAliases = try aliasTable("commands")
         appShortcuts = Swift.Dictionary(try stringTable("apps", "shortcuts").map { ($0.key.lowercased(), $0.value) },
                                         uniquingKeysWith: { a, _ in a })
     }

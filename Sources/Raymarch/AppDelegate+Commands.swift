@@ -38,6 +38,7 @@ extension AppDelegate {
             Command(id: "color_history", title: "Color History") { [unowned self] in
                 toggle(colorMode, named: "colors")
             },
+            Command(id: "set_alias", title: "Set Alias", keepsOpen: true) { [unowned self] in panel.present(aliasPickerMode) },
             Command(id: "macos:sleep", title: "macos:sleep") { Power.sleep() },
             Command(id: "macos:restart", title: "macos:restart") { Power.restart() },
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
