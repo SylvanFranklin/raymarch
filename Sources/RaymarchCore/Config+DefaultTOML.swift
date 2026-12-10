@@ -308,7 +308,7 @@ extension Config {
     # Keep history across restarts, in $XDG_DATA_HOME/raymarch/clipboard.json (~/.local/share by default).
     persist = true
     # Paste into the frontmost app after choosing an entry (needs Accessibility permission).
-    # When false, or without permission, the entry is only copied.
+    # When false, or without permission, the entry is only copied. The copy keybind (⌘C) only copies.
     paste = true
     placeholder = "search clipboard"
     # Milliseconds between the keys of clipboard:typewrite; more for a field that drops characters.
