@@ -53,7 +53,17 @@ public struct SymbolCatalog: Sendable {
         public let codePoints: String
     }
 
-    private struct IndexedEntry {
+    /// What a search found: entries made only when read, so a list of every character costs little.
+    public struct Results: RandomAccessCollection, Equatable, Sendable {
+        let catalog: SymbolCatalog
+        let indices_: [Int32]
+        public var startIndex: Int { 0 }
+        public var endIndex: Int { indices_.count }
+        public subscript(position: Int) -> Entry { catalog.entry(Int(indices_[position])) }
+        public static func == (a: Results, b: Results) -> Bool { a.indices_ == b.indices_ }
+    }
+
+    private struct IndexedEntry: Sendable {
         let entry: Entry
         let name: String
         let searchText: String
@@ -74,98 +84,120 @@ public struct SymbolCatalog: Sendable {
             base = String(String.UnicodeScalarView(scalars.filter { $0.value != 0xFE0F && !(0x1F3FB...0x1F3FF).contains($0.value) }))
         }
 
-        init(_ scalar: Unicode.Scalar, name rawName: String) {
-            let hex = String(scalar.value, radix: 16, uppercase: true)
-            let code = String(repeating: "0", count: max(0, 4 - hex.count)) + hex
-            entry = Entry(glyph: String(Character(scalar)), name: rawName.lowercased(), codePoints: "U+" + code)
-            name = SymbolCatalog.words(entry.name).joined(separator: " ")
-            searchText = name + " " + code.lowercased()
-            tones = []
-            base = entry.glyph
+        var isToneVariant: Bool { !tones.isEmpty && !base.isEmpty }
+    }
+
+    /// Every assigned, printable scalar that has a name, kept as bytes: "<name> <hex>\n" for each, in order.
+    private struct NamedTable: Sendable {
+        var haystack: [UInt8] = []
+        var starts: [Int32] = []
+        var nameEnds: [Int32] = []
+        var scalars: [UInt32] = []
+
+        func entry(_ i: Int) -> Entry {
+            let scalar = Unicode.Scalar(scalars[i])!
+            let name = String(decoding: haystack[Int(starts[i])..<Int(nameEnds[i])], as: UTF8.self)
+            return Entry(glyph: String(Character(scalar)), name: name, codePoints: SymbolCatalog.codeText(scalars[i]))
         }
 
-        var isToneVariant: Bool { !tones.isEmpty && !base.isEmpty }
+        func index(of value: UInt32) -> Int? {
+            var low = 0, high = scalars.count
+            while low < high {
+                let mid = (low + high) / 2
+                if scalars[mid] < value { low = mid + 1 } else { high = mid }
+            }
+            return low < scalars.count && scalars[low] == value ? low : nil
+        }
     }
 
     private static let emoji = SymbolData.emoji.split(separator: "\n").map(IndexedEntry.init)
     private static let common = SymbolData.common.split(separator: "\n").map(IndexedEntry.init)
-    /// Every assigned, printable scalar that has a name, after the common ones. Made once, when first used.
-    private static let named: [IndexedEntry] = {
+    /// Made once, when first used.
+    private static let named: NamedTable = {
         let skipped: Set<Unicode.GeneralCategory> = [.control, .surrogate, .privateUse, .unassigned, .format,
                                                      .lineSeparator, .paragraphSeparator]
-        var found: [IndexedEntry] = []
-        found.reserveCapacity(40_000)
-        for value in UInt32(0x20)...0x10FFFF {
+        let curated = Set(common.compactMap { $0.entry.glyph.unicodeScalars.count == 1 ? $0.entry.glyph.unicodeScalars.first!.value : nil })
+        var table = NamedTable()
+        table.haystack.reserveCapacity(6_000_000)
+        for value in UInt32(0x20)...0x10FFFF where !curated.contains(value) {
             guard let scalar = Unicode.Scalar(value) else { continue }
             let properties = scalar.properties
             guard !skipped.contains(properties.generalCategory), let name = properties.name else { continue }
-            found.append(IndexedEntry(scalar, name: name))
+            table.starts.append(Int32(table.haystack.count))
+            table.haystack.append(contentsOf: words(name).joined(separator: " ").utf8)
+            table.nameEnds.append(Int32(table.haystack.count))
+            table.haystack.append(32)
+            table.haystack.append(contentsOf: String(value, radix: 16).utf8)
+            table.haystack.append(10)
+            table.scalars.append(value)
         }
-        return found
+        return table
     }()
 
     private let ordered: [IndexedEntry]
-    private let entries: [Entry]
-    /// The search text of every entry, in order, each ended by a newline, for one fast scan per term.
+    /// The search text of every entry of ordered, each ended by a newline, for one fast scan per term.
     private let haystack: [UInt8]
-    /// Where each entry's text starts in haystack.
-    private let starts: [Int]
-    private let byGlyph: [String: Entry]
+    private let starts: [Int32]
+    private let named: NamedTable?
+    private let byGlyph: [String: Int]
     private let preferredNames: [String: String]
 
-    public init(_ kind: SymbolKind = .emoji, skinTone: SymbolSkinTone = .none) {
-        if kind == .unicode {
-            var seen = Set<String>()
-            ordered = (Self.common + Self.named).filter { seen.insert($0.entry.glyph).inserted }
-            entries = ordered.map(\.entry)
-            byGlyph = Dictionary(entries.map { ($0.glyph, $0) }, uniquingKeysWith: { first, _ in first })
-            preferredNames = [:]
-            (haystack, starts) = Self.index(ordered)
-            return
-        }
-        let variants = Self.emoji.filter(\.isToneVariant)
-        let preferred = skinTone.scalar.map { tone in
-            Dictionary(variants.filter { $0.tones == [tone] }.map { ($0.base, $0) },
-                       uniquingKeysWith: { first, _ in first })
-        } ?? [:]
-        var promoted = Set<String>()
-        var demoted: [IndexedEntry] = []
-        var preferredNames: [String: String] = [:]
-        var ordered: [IndexedEntry] = []
-        for item in Self.emoji where !item.isToneVariant {
-            if let variant = preferred[item.base], promoted.insert(variant.entry.glyph).inserted {
-                ordered.append(variant)
-                preferredNames[variant.entry.glyph] = item.name
-                demoted.append(item)
-            } else {
-                ordered.append(item)
-            }
-        }
-        ordered.append(contentsOf: demoted)
-        ordered.append(contentsOf: variants.filter { !promoted.contains($0.entry.glyph) })
+    private var count: Int { ordered.count + (named?.scalars.count ?? 0) }
 
-        var seen = Set<String>()
-        self.ordered = ordered.filter { seen.insert($0.entry.glyph).inserted }
-        entries = self.ordered.map(\.entry)
-        byGlyph = Dictionary(uniqueKeysWithValues: entries.map { ($0.glyph, $0) })
-        self.preferredNames = preferredNames
-        (haystack, starts) = Self.index(self.ordered)
+    private func entry(_ index: Int) -> Entry {
+        index < ordered.count ? ordered[index].entry : named!.entry(index - ordered.count)
     }
 
-    private static func index(_ items: [IndexedEntry]) -> ([UInt8], [Int]) {
+    private func name(_ index: Int) -> String {
+        if index < ordered.count { return ordered[index].name }
+        let table = named!, i = index - ordered.count
+        return String(decoding: table.haystack[Int(table.starts[i])..<Int(table.nameEnds[i])], as: UTF8.self)
+    }
+
+    public init(_ kind: SymbolKind = .emoji, skinTone: SymbolSkinTone = .none) {
+        var ordered: [IndexedEntry] = []
+        var preferredNames: [String: String] = [:]
+        if kind == .unicode {
+            ordered = Self.common
+            named = Self.named
+        } else {
+            named = nil
+            let variants = Self.emoji.filter(\.isToneVariant)
+            let preferred = skinTone.scalar.map { tone in
+                Dictionary(variants.filter { $0.tones == [tone] }.map { ($0.base, $0) },
+                           uniquingKeysWith: { first, _ in first })
+            } ?? [:]
+            var promoted = Set<String>()
+            var demoted: [IndexedEntry] = []
+            for item in Self.emoji where !item.isToneVariant {
+                if let variant = preferred[item.base], promoted.insert(variant.entry.glyph).inserted {
+                    ordered.append(variant)
+                    preferredNames[variant.entry.glyph] = item.name
+                    demoted.append(item)
+                } else {
+                    ordered.append(item)
+                }
+            }
+            ordered.append(contentsOf: demoted)
+            ordered.append(contentsOf: variants.filter { !promoted.contains($0.entry.glyph) })
+        }
+        var seen = Set<String>()
+        self.ordered = ordered.filter { seen.insert($0.entry.glyph).inserted }
+        byGlyph = Dictionary(self.ordered.enumerated().map { ($1.entry.glyph, $0) }, uniquingKeysWith: { first, _ in first })
+        self.preferredNames = preferredNames
         var bytes: [UInt8] = []
-        var starts: [Int] = []
-        starts.reserveCapacity(items.count)
-        for item in items {
-            starts.append(bytes.count)
+        var starts: [Int32] = []
+        for item in self.ordered {
+            starts.append(Int32(bytes.count))
             bytes.append(contentsOf: item.searchText.utf8)
             bytes.append(10)
         }
-        return (bytes, starts)
+        haystack = bytes
+        self.starts = starts
     }
 
-    /// Indexes of the entries whose search text has every term.
-    private func matches(_ terms: [Substring]) -> [Int] {
+    /// Indexes into starts of the texts in haystack that have every term.
+    private static func matches(_ terms: [Substring], _ haystack: [UInt8], _ starts: [Int32]) -> [Int] {
         var found: [Int]?
         for term in terms {
             let needle = Array(term.utf8)
@@ -185,10 +217,10 @@ public struct SymbolCatalog: Sendable {
                         var low = 0, high = starts.count - 1
                         while low < high {
                             let mid = (low + high + 1) / 2
-                            if starts[mid] <= offset { low = mid } else { high = mid - 1 }
+                            if Int(starts[mid]) <= offset { low = mid } else { high = mid - 1 }
                         }
                         if allowed?[low] ?? true { hits.append(low) }
-                        at = low + 1 < starts.count ? starts[low + 1] : hay.count
+                        at = low + 1 < starts.count ? Int(starts[low + 1]) : hay.count
                     }
                 }
             }
@@ -198,35 +230,39 @@ public struct SymbolCatalog: Sendable {
         return found ?? []
     }
 
-    public func search(_ query: String, recent: [String] = []) -> [Entry] {
+    private func index(ofGlyph glyph: String) -> Int? {
+        if let i = byGlyph[glyph] { return i }
+        guard let named, glyph.unicodeScalars.count == 1, let i = named.index(of: glyph.unicodeScalars.first!.value) else { return nil }
+        return ordered.count + i
+    }
+
+    public func search(_ query: String, recent: [String] = []) -> Results {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
-            guard !recent.isEmpty else { return entries }
-            let first = recent.compactMap { byGlyph[$0] }
-            let seen = Set(first.map(\.glyph))
-            return first + entries.filter { !seen.contains($0.glyph) }
+            let first = recent.compactMap(index(ofGlyph:))
+            let seen = Set(first)
+            return Results(catalog: self, indices_: (first + (0..<count).filter { !seen.contains($0) }).map(Int32.init))
         }
-        let glyph = byGlyph[text]
-        if let glyph, !text.unicodeScalars.allSatisfy({ $0.isASCII && $0.properties.isAlphabetic || ("0"..."9").contains($0) }) {
-            return [glyph]
+        let glyph = index(ofGlyph: text) ?? Self.codePoint(text).flatMap { index(ofGlyph: String(Character($0))) }
+        if let glyph, !text.unicodeScalars.allSatisfy({ $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0)) }) {
+            return Results(catalog: self, indices_: [Int32(glyph)])
         }
-        if let scalar = Self.codePoint(text), let exact = byGlyph[String(Character(scalar))] { return [exact] }
-
         let terms = Self.words(text)
-        guard !terms.isEmpty else { return [] }
+        guard !terms.isEmpty else { return Results(catalog: self, indices_: glyph.map { [Int32($0)] } ?? []) }
         let phrase = terms.joined(separator: " ")
-        var exact: [Entry] = []
-        var matching: [Entry] = []
-        for index in matches(terms) {
-            let item = ordered[index]
-            if item.entry == glyph { continue }
-            if item.name == phrase || preferredNames[item.entry.glyph] == phrase {
-                exact.append(item.entry)
+        var found = Self.matches(terms, haystack, starts)
+        if let named { found += Self.matches(terms, named.haystack, named.starts).map { $0 + ordered.count } }
+        var exact: [Int32] = []
+        var matching: [Int32] = []
+        for index in found where index != glyph {
+            let glyphText = index < ordered.count ? ordered[index].entry.glyph : nil
+            if name(index) == phrase || glyphText.flatMap({ preferredNames[$0] }) == phrase {
+                exact.append(Int32(index))
             } else {
-                matching.append(item.entry)
+                matching.append(Int32(index))
             }
         }
-        return (glyph.map { [$0] } ?? []) + exact + matching
+        return Results(catalog: self, indices_: (glyph.map { [Int32($0)] } ?? []) + exact + matching)
     }
 
     /// "U+2318", "u+2318" or "0x2318" as a scalar.
@@ -234,6 +270,11 @@ public struct SymbolCatalog: Sendable {
         let lower = text.lowercased()
         guard let prefix = ["u+", "0x"].first(where: lower.hasPrefix) else { return nil }
         return UInt32(lower.dropFirst(prefix.count), radix: 16).flatMap(Unicode.Scalar.init)
+    }
+
+    static func codeText(_ value: UInt32) -> String {
+        let hex = String(value, radix: 16, uppercase: true)
+        return "U+" + String(repeating: "0", count: max(0, 4 - hex.count)) + hex
     }
 
     public static func recording(_ glyph: String, in recent: [String]) -> [String] {
