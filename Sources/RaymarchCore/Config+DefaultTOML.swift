@@ -534,6 +534,22 @@ extension Config {
     [extensions.bluetooth]
     enabled = true
 
+    # Ask: ask:question asks a local chat model one question, e.g. Qwen in oMLX on this Mac; nothing
+    # leaves the Mac. Type the question and press Return (from the root search, its hotkey or Return on
+    # ask:question asks what is typed); the answer streams into the panel. Return copies the answer.
+    # Each question stands alone. Needs an OpenAI-compatible server (POST <url>/chat/completions).
+    [extensions.ask]
+    enabled = false
+    url = "http://127.0.0.1:8000/v1"   # the server; /chat/completions is added
+    model = "Qwen4-35B-A3B-oQ4e-mtp"
+    api_key = ""         # sent as a Bearer token; empty = none
+    system = "Answer briefly and plainly."   # the system prompt; empty = none
+    thinking = false     # let a Qwen model reason before it answers: slower, sometimes better
+    max_tokens = 0       # the longest answer, in tokens; 0 = the server's limit
+    placeholder = "ask a question"
+    use_typed = true     # from the root search, ask what is typed at once
+    keep_open = true     # the panel stays open when focus moves to another app
+
     # Semantic search: finds apps and commands by what they are, e.g. "video editor" finds iMovie. A local
     # embedding model compares the typed text with each app (its name, its App Store category and the
     # document kinds it opens) and each command (its name). The ones that stand out show after the apps
