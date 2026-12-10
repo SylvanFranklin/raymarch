@@ -56,11 +56,16 @@ public struct SymbolCatalog: Sendable {
     /// What a search found: entries made only when read, so a list of every character costs little.
     public struct Results: RandomAccessCollection, Equatable, Sendable {
         let catalog: SymbolCatalog
-        let indices_: [Int32]
+        let indices_: [Int32]?
         public var startIndex: Int { 0 }
-        public var endIndex: Int { indices_.count }
-        public subscript(position: Int) -> Entry { catalog.entry(Int(indices_[position])) }
-        public static func == (a: Results, b: Results) -> Bool { a.indices_ == b.indices_ }
+        public var endIndex: Int { indices_?.count ?? catalog.count }
+        public subscript(position: Int) -> Entry { catalog.entry(indices_.map { Int($0[position]) } ?? position) }
+        public static func == (a: Results, b: Results) -> Bool {
+            if let x = a.indices_, let y = b.indices_ { return x == y }
+            guard a.count == b.count else { return false }
+            guard let explicit = a.indices_ ?? b.indices_ else { return true }
+            return explicit.enumerated().allSatisfy { $0.offset == Int($0.element) }
+        }
     }
 
     private struct IndexedEntry: Sendable {
@@ -124,7 +129,18 @@ public struct SymbolCatalog: Sendable {
             let properties = scalar.properties
             guard !skipped.contains(properties.generalCategory), let name = properties.name else { continue }
             table.starts.append(Int32(table.haystack.count))
-            table.haystack.append(contentsOf: words(name).joined(separator: " ").utf8)
+            // Unicode character names use ASCII letters, digits, and separators.
+            var separator = false
+            for byte in name.utf8 {
+                switch byte {
+                case 65...90, 97...122, 48...57:
+                    if separator { table.haystack.append(32) }
+                    table.haystack.append(byte >= 65 ? byte | 32 : byte)
+                    separator = false
+                default:
+                    separator = table.haystack.count > Int(table.starts.last!)
+                }
+            }
             table.nameEnds.append(Int32(table.haystack.count))
             table.haystack.append(32)
             table.haystack.append(contentsOf: String(value, radix: 16).utf8)
@@ -146,12 +162,6 @@ public struct SymbolCatalog: Sendable {
 
     private func entry(_ index: Int) -> Entry {
         index < ordered.count ? ordered[index].entry : named!.entry(index - ordered.count)
-    }
-
-    private func name(_ index: Int) -> String {
-        if index < ordered.count { return ordered[index].name }
-        let table = named!, i = index - ordered.count
-        return String(decoding: table.haystack[Int(table.starts[i])..<Int(table.nameEnds[i])], as: UTF8.self)
     }
 
     public init(_ kind: SymbolKind = .emoji, skinTone: SymbolSkinTone = .none) {
@@ -201,25 +211,35 @@ public struct SymbolCatalog: Sendable {
         var found: [Int]?
         for term in terms {
             let needle = Array(term.utf8)
-            var allowed: [Bool]?
-            if let found {
-                var mask = [Bool](repeating: false, count: starts.count)
-                for index in found { mask[index] = true }
-                allowed = mask
+            if let candidates = found {
+                found = haystack.withUnsafeBytes { hay in
+                    needle.withUnsafeBytes { pin in
+                        candidates.filter { index in
+                            let start = Int(starts[index])
+                            let end = index + 1 < starts.count ? Int(starts[index + 1]) : hay.count
+                            return memmem(hay.baseAddress! + start, end - start, pin.baseAddress!, pin.count) != nil
+                        }
+                    }
+                }
+                if found!.isEmpty { break }
+                continue
             }
             var hits: [Int] = []
             haystack.withUnsafeBytes { hay in
                 needle.withUnsafeBytes { pin in
                     guard let base = hay.baseAddress, let nb = pin.baseAddress else { return }
+                    var row = 0
                     var at = 0
                     while at < hay.count, let p = memmem(base + at, hay.count - at, nb, pin.count) {
                         let offset = base.distance(to: p)
-                        var low = 0, high = starts.count - 1
+                        var low = row, high = starts.count - 1
+                        if low == high || Int(starts[low + 1]) > offset { high = low }
                         while low < high {
                             let mid = (low + high + 1) / 2
                             if Int(starts[mid]) <= offset { low = mid } else { high = mid - 1 }
                         }
-                        if allowed?[low] ?? true { hits.append(low) }
+                        hits.append(low)
+                        row = low + 1
                         at = low + 1 < starts.count ? Int(starts[low + 1]) : hay.count
                     }
                 }
@@ -240,6 +260,7 @@ public struct SymbolCatalog: Sendable {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
             let first = recent.compactMap(index(ofGlyph:))
+            if first.isEmpty { return Results(catalog: self, indices_: nil) }
             let seen = Set(first)
             return Results(catalog: self, indices_: (first + (0..<count).filter { !seen.contains($0) }).map(Int32.init))
         }
@@ -250,13 +271,22 @@ public struct SymbolCatalog: Sendable {
         let terms = Self.words(text)
         guard !terms.isEmpty else { return Results(catalog: self, indices_: glyph.map { [Int32($0)] } ?? []) }
         let phrase = terms.joined(separator: " ")
+        let phraseBytes = Array(phrase.utf8)
         var found = Self.matches(terms, haystack, starts)
         if let named { found += Self.matches(terms, named.haystack, named.starts).map { $0 + ordered.count } }
         var exact: [Int32] = []
         var matching: [Int32] = []
         for index in found where index != glyph {
-            let glyphText = index < ordered.count ? ordered[index].entry.glyph : nil
-            if name(index) == phrase || glyphText.flatMap({ preferredNames[$0] }) == phrase {
+            let isExact: Bool
+            if index < ordered.count {
+                let item = ordered[index]
+                isExact = item.name == phrase || preferredNames[item.entry.glyph] == phrase
+            } else {
+                let table = named!, i = index - ordered.count
+                let start = Int(table.starts[i]), end = Int(table.nameEnds[i])
+                isExact = end - start == phraseBytes.count && table.haystack[start..<end].elementsEqual(phraseBytes)
+            }
+            if isExact {
                 exact.append(Int32(index))
             } else {
                 matching.append(Int32(index))

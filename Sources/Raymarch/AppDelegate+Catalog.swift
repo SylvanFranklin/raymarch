@@ -14,6 +14,7 @@ extension AppDelegate {
         let hits: [Hit]
         /// Usage keys, "app:<path>" or "command:<id>".
         let keys: [String]
+        let indexByKey: [String: Int]
         /// The name shown for each hit, which the index searches.
         let names: [String]
         let index: SearchIndex
@@ -38,8 +39,9 @@ extension AppDelegate {
                 guard case .command(let command) = hit, command.id.hasPrefix(ScriptCommand.prefix) else { return name }
                 return name + " " + command.id
             }
-            return Catalog(hits: hits,
-                           keys: hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } },
+            let keys = hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } }
+            let indexByKey = Swift.Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            return Catalog(hits: hits, keys: keys, indexByKey: indexByKey,
                            names: names, index: SearchIndex(names: searchNames))
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
@@ -98,7 +100,7 @@ extension AppDelegate {
         var seen = Set<Int>()
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         return config.search.fallbacks.compactMap { id in
-            guard let hit = catalog.keys.firstIndex(of: "command:" + id), seen.insert(hit).inserted,
+            guard let hit = catalog.indexByKey["command:" + id], seen.insert(hit).inserted,
                   !found.contains(hit), !rootExtra.contains(hit) else { return nil }
             return item(for: catalog.hits[hit], key: catalog.keys[hit], typed: text)
         }
@@ -120,7 +122,7 @@ extension AppDelegate {
         let catalog = catalog(at: Date())
         var rows: [PanelItem] = []
         for key in keys where rows.count < limit {
-            guard let hit = catalog.keys.firstIndex(of: key), !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
+            guard let hit = catalog.indexByKey[key], !rootFound.contains(hit), rootExtra.insert(hit).inserted else { continue }
             rows.append(row(catalog, hit))
         }
         return rows
