@@ -38,7 +38,9 @@ make install # build Raymarch.app, install it to ~/Applications and (re)start it
 make watch   # reinstall automatically whenever the sources change
 ```
 
-The config is `$XDG_CONFIG_HOME/raymarch/config.toml` 
+The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
+
+`symbols:search` opens a grid of emoji and Unicode symbols. Type a name or keyword, move with the arrow keys, and press Enter to paste or ⌘C to copy. Enter copies if Accessibility permission is off.
 
 ## Passwords
 

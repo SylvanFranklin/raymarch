@@ -32,6 +32,12 @@ struct PanelItem {
     var symbol: String? = nil
     /// A ready-made icon, e.g. a color swatch; used when there is no icon path.
     var image: NSImage? = nil
+    /// Large text in a grid cell. Defaults to the title when omitted.
+    var gridText: String? = nil
+    /// A second line below the selected cell's title.
+    var gridDetail: String? = nil
+    /// Name of the primary action in the actions menu.
+    var launchTitle = "Open"
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
@@ -145,4 +151,6 @@ struct PanelMode {
     /// The panel stays open when focus moves to another window or app, whatever close_on_focus_loss
     /// says: for something to read while working elsewhere, e.g. a definition.
     var staysOpen = false
+    /// Target cell size in points. Set it to show a grid instead of a list or detail pane.
+    var gridCellSize: (() -> Double)? = nil
 }

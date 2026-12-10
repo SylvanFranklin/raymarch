@@ -86,6 +86,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Sits behind the selected row. Moving the selection moves this and draws nothing.
     private let selectionView = NSView()
     private let detailView = DetailView()
+    private let gridView = PanelGridView(frame: .zero)
     private var results = PanelResults.empty
     /// The search text as last searched for. Asking the field for it makes it check with its editor each
     /// time, so everything but the search itself reads this.
@@ -227,7 +228,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     /// Rebuilding swaps the content view, which drops keyboard focus from the search field.
     private func refocusAfterBuild() {
-        if selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
+        if mode.gridCellSize == nil, selected >= offset + rows.count { offset = selected - rows.count + 1; refresh() }
         makeFirstResponder(input)
         if let editor = input.currentEditor() as? NSTextView {
             editor.insertionPointColor = NSColor(config.appearance.foreground)
@@ -374,6 +375,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         detailView.style(a, font: font)
         detailView.isHidden = true
         root.addSubview(detailView)
+        gridView.removeFromSuperview()
+        gridView.style(a, font: smallFont(0.8))
+        gridView.isHidden = true
+        root.addSubview(gridView)
         buildMenu(in: root, font: font)
         contentView = root
         refresh()
@@ -650,7 +655,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private var menuEntries: [MenuEntry] {
         guard selected < results.count else { return [] }
         let item = results[selected]
-        var entries = [MenuEntry(title: "Open", keys: config.keybinds.launch.first?.symbols ?? [], inFooter: false) {
+        var entries = [MenuEntry(title: item.launchTitle, keys: config.keybinds.launch.first?.symbols ?? [], inFooter: false) {
             [unowned self] in
             overlay = .none
             launchSelected()
@@ -872,13 +877,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     /// Places everything that moves when the results change: the footer, the menu and the window's height.
-    private func layoutContents(shown: Int) {
+    private func layoutContents(resultsHeight: CGFloat) {
         let a = config.appearance
         let typed = !query.isEmpty
         if placeholder.isHidden != typed { placeholder.isHidden = typed }
         // An expanded launcher keeps its full height so it doesn't jump while typing.
-        let height = config.search.expanded || mode.showsDetail ? a.height
-            : headerHeight + (shown > 0 ? Double(shown) * a.rowHeight + a.padding : 0) + footerHeight
+        let height = config.search.expanded || (mode.showsDetail && mode.gridCellSize == nil) ? a.height
+            : headerHeight + resultsHeight + footerHeight
         layoutFooter(height: height)
         layoutMenu(height: height)
 
@@ -893,6 +898,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     private func refresh() {
         let a = config.appearance
+        if let grid = gridLayout {
+            refreshGrid(grid)
+            return
+        }
+        gridView.isHidden = true
         let shown = mode.showsDetail && mode.detailOnly ? 0 : visibleCount
         let scale = backingScaleFactor, points = Self.iconPoints(config), space = pixelSpace
         // One column for the kind labels, as wide as the widest one showing, so key caps line up.
@@ -941,7 +951,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         } else if !selectionView.isHidden {
             selectionView.isHidden = true
         }
-        layoutContents(shown: shown)
+        layoutContents(resultsHeight: shown > 0 ? Double(shown) * a.rowHeight + a.padding : 0)
         layoutDetail()
     }
 
@@ -977,7 +987,36 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         }
     }
 
-    private var visibleCount: Int { min(rows.count, max(0, results.count - offset)) }
+    private var visibleCount: Int { min(gridLayout?.capacity ?? rows.count, max(0, results.count - offset)) }
+
+    private var gridLayout: PanelGrid? {
+        guard let cellSize = mode.gridCellSize?() else { return nil }
+        let a = config.appearance
+        return PanelGrid(width: max(1, a.width - 2 * a.padding),
+                         height: a.height - headerHeight - footerHeight - gridView.detailHeight,
+                         cellSize: cellSize * zoom)
+    }
+
+    private func refreshGrid(_ grid: PanelGrid) {
+        for row in rows where !row.isHidden { row.isHidden = true }
+        selectionView.isHidden = true
+        detailView.show(nil)
+
+        offset = grid.reveal(selected, offset: offset, count: results.count)
+        let shown = min(grid.capacity, max(0, results.count - offset))
+        let cells = (offset..<(offset + shown)).map { index in
+            let item = results[index]
+            return item.gridText ?? item.title
+        }
+        let item = selected < results.count ? results[selected] : nil
+        let height = Double(grid.rowCount(for: shown)) * grid.cellHeight + gridView.detailHeight
+        gridView.frame = NSRect(x: config.appearance.padding, y: headerHeight,
+                                width: grid.cellWidth * Double(grid.columns), height: height)
+        gridView.isHidden = false
+        gridView.show(cells, selected: item == nil ? nil : selected - offset,
+                      title: item?.title ?? "No results", detail: item?.gridDetail ?? "", layout: grid)
+        layoutContents(resultsHeight: height)
+    }
 
     /// Width of the result rows: the whole panel, or the left part beside a detail pane.
     private var listWidth: CGFloat {
@@ -1267,6 +1306,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         else if k.toggleAgents.contains(combo) { showStatus(onToggleAgents()) }
         else if k.scrollUp.contains(combo) { if !scrollTerminalPage(1) { scrollThird(-1) } }
         else if k.scrollDown.contains(combo) { if !scrollTerminalPage(-1) { scrollThird(1) } }
+        else if handleGridKey(combo) {}
         else if k.next.contains(combo) { move(1) }
         else if k.previous.contains(combo) { move(-1) }
         else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
@@ -1288,6 +1328,26 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         return nil
     }
 
+    private static let gridArrows: [UInt16: PanelGrid.Direction] = [
+        KeyCombo.keyCodes["left"]!: .left, KeyCombo.keyCodes["right"]!: .right,
+        KeyCombo.keyCodes["up"]!: .up, KeyCombo.keyCodes["down"]!: .down,
+    ]
+
+    private func handleGridKey(_ combo: KeyCombo) -> Bool {
+        guard combo.modifiers.isEmpty, let grid = gridLayout else { return false }
+        if let direction = Self.gridArrows[combo.keyCode] {
+            selected = grid.move(from: selected, toward: direction, count: results.count)
+            refresh()
+        } else if combo.keyCode == KeyCombo.keyCodes["pageup"] {
+            scrollGrid(grid, by: -grid.rows, moveSelection: true)
+        } else if combo.keyCode == KeyCombo.keyCodes["pagedown"] {
+            scrollGrid(grid, by: grid.rows, moveSelection: true)
+        } else {
+            return false
+        }
+        return true
+    }
+
     /// Key codes of the digits 1 to 9, to the digit.
     private static let digits: [UInt16: Int] = Swift.Dictionary(uniqueKeysWithValues: (1...9).map { (KeyCombo.keyCodes["\($0)"]!, $0) })
 
@@ -1304,8 +1364,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private func move(_ delta: Int) {
         guard !results.isEmpty else { return }
         selected = (selected + delta + results.count) % results.count
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        if mode.gridCellSize == nil {
+            if selected < offset { offset = selected }
+            if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        }
         refresh()
     }
 
@@ -1313,11 +1375,27 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// ctrl-d; stops at the first and last entries instead of wrapping.
     private func scrollThird(_ direction: Int) {
         guard !results.isEmpty else { return }
+        if let grid = gridLayout {
+            scrollGrid(grid, by: max(1, grid.rows / 3) * direction, moveSelection: true)
+            return
+        }
         let step = max(1, rows.count / 3) * direction
         offset = min(max(0, results.count - rows.count), max(0, offset + step))
         selected = min(results.count - 1, max(0, selected + step))
         if selected < offset { offset = selected }
         if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        refresh()
+    }
+
+    private func scrollGrid(_ grid: PanelGrid, by distance: Int, moveSelection: Bool) {
+        guard !results.isEmpty else { return }
+        let nextOffset = grid.scroll(from: offset, by: distance, count: results.count)
+        let shift = moveSelection ? distance * grid.columns : 0
+        let nextSelection = min(results.count - 1, nextOffset + grid.capacity - 1, max(nextOffset, selected + shift))
+        if offset == nextOffset { scrollRemainder = 0 }
+        guard offset != nextOffset || selected != nextSelection else { return }
+        offset = nextOffset
+        selected = nextSelection
         refresh()
     }
 
@@ -1345,18 +1423,23 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             if lines != 0 { detailView.scrollTerminal(lines) }
             return
         }
+        let grid = gridLayout
         let maxOffset = max(0, results.count - rows.count)
-        guard maxOffset > 0 else { return }
+        guard grid.map({ results.count > $0.capacity }) ?? (maxOffset > 0) else { return }
         let rowsMoved: Int
         if event.hasPreciseScrollingDeltas {
             scrollRemainder -= event.scrollingDeltaY
-            let step = config.appearance.rowHeight
+            let step = grid?.cellHeight ?? config.appearance.rowHeight
             rowsMoved = Int(scrollRemainder / step)
             scrollRemainder -= CGFloat(rowsMoved) * step
         } else {
             rowsMoved = event.scrollingDeltaY > 0 ? -1 : event.scrollingDeltaY < 0 ? 1 : 0
         }
         guard rowsMoved != 0 else { return }
+        if let grid {
+            scrollGrid(grid, by: rowsMoved, moveSelection: false)
+            return
+        }
         let newOffset = min(maxOffset, max(0, offset + rowsMoved))
         if newOffset == offset { scrollRemainder = 0; return }
         offset = newOffset
@@ -1400,9 +1483,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
             return
         }
-        guard let i = rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) }) else {
-            return super.mouseDown(with: event)
-        }
+        let index = mode.gridCellSize != nil
+            ? gridView.cell(at: gridView.convert(event.locationInWindow, from: nil))
+            : rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) })
+        guard let i = index else { return super.mouseDown(with: event) }
         selected = offset + i
         launchSelected()
     }

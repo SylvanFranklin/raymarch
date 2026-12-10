@@ -315,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // For looking at dictionary:search and dictionary:reverse, with --query.
         if CommandLine.arguments.contains("--dictionary") { return dictionary.searchMode }
         if CommandLine.arguments.contains("--reverse") { return dictionary.reverseMode }
+        if CommandLine.arguments.contains("--symbols"), activeExtensions.contains(where: { $0 === symbols }) { return symbols.mode }
         return CommandLine.arguments.contains("--clipboard") ? clipboard.mode : appsMode
     }
 
@@ -362,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     private lazy var allExtensions: [LauncherExtension] = [
         raymarch,
-        clipboard, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension { [unowned self] in NSColor(config.appearance.accent) },
+        clipboard, symbols, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost), ScreenshotExtension { [unowned self] in NSColor(config.appearance.accent) },
         dictionary,
         KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost) { [unowned self] in pdf.open($0) },
@@ -379,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var raymarch = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
     /// Kept by name for --bench and --clipboard.
     private lazy var clipboard = ClipboardExtension(host: extensionHost)
+    private lazy var symbols = SymbolsExtension(host: extensionHost)
     /// Kept by name for --dictionary and --reverse.
     private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.

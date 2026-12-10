@@ -312,7 +312,7 @@ public struct Config {
     set_alias = ["cmd+e"]
     # On an entry of passwords:search, passwords:username or keepassxc:search: copy the password (or the
     # user name) and do not paste it (Actions > Copy Password). On a saved network of wifi:join: copy its
-    # password. With text selected in the search field, cmd+c copies that text.
+    # password. In symbols:search: copy the symbol. With text selected in the search field, cmd+c copies that text.
     copy = ["cmd+c"]
     # On an app, with [extensions.uninstall] on: show what uninstalling it removes (Actions > Uninstall).
     # Nothing is removed before Enter in that view.
@@ -373,6 +373,7 @@ public struct Config {
     "raymarch:self_update" = "arrow.down.app"
     "clipboard:history" = "clipboard"
     "clipboard:typewrite" = "keyboard"
+    "symbols:search" = "face.smiling"
     "dictionary:search" = "book"
     "dictionary:reverse" = "text.magnifyingglass"
     "raymarch:settings" = "gearshape"
@@ -419,9 +420,18 @@ public struct Config {
     "downloads:show_last" = "arrow.down.doc"
     "downloads:show_last_media" = "photo.on.rectangle"
 
-    # Extensions: optional features, each under [extensions.<name>] and off unless enabled = true.
+    # Extensions: optional features, each under [extensions.<name>].
     # Their commands are listed with the others as "<extension>:<command>", e.g. "keepassxc:search",
     # and take hotkeys under [hotkeys.commands] like any other: "keepassxc:search" = "cmd+shift+k".
+    # symbols:search opens a grid of emoji and symbols. Search by name or keyword.
+    # Arrow keys move between cells. Page Up and Page Down scroll one page.
+    # Enter pastes with Accessibility permission and copies without it. Cmd+C copies only.
+    # Recently used symbols show first when the search is empty.
+    [extensions.symbols]
+    enabled = true
+    cell_size = 52       # target cell size in points; cells fill the width under [appearance]
+    skin_tone = ""       # preferred emoji tone: "", "light", "medium-light", "medium", "medium-dark", "dark"
+
     # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings

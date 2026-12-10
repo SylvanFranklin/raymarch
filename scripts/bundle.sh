@@ -22,6 +22,7 @@ BIN="$(swift build -c release --show-bin-path)/raymarch"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/raymarch"
+cp assets/Unicode-LICENSE.txt "$APP/Contents/Resources/"
 
 # Draw the icon described by [icon] in the user's config.
 ICONSET=$(mktemp -d)/AppIcon.iconset

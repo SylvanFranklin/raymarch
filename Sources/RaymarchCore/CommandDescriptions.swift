@@ -32,6 +32,7 @@ public enum CommandDescriptions {
         "system_settings:search": "Open a pane of System Settings; macOS preferences, control panel",
         "menu_bar:search": "Search and click the menu items of the front app; run a menu command",
         "keepassxc:search": "Search the KeePassXC password database and copy a password",
+        "symbols:search": "Find and insert emoji and Unicode symbols. Search for smileys, arrows, math, currency, and special characters to paste or copy",
         "clipboard:history": "Show what was copied before; clipboard history, paste an old copy",
         "clipboard:typewrite": "Type the copied text as key presses, for places where paste does not work",
         "wifi:join": "Join a Wi-Fi network; connect to wireless internet, list networks",
