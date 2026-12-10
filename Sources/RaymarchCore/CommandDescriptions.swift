@@ -35,6 +35,7 @@ public enum CommandDescriptions {
 
         "pdf:open": "Find and open a PDF document; read a pdf file",
         "dictionary:search": "Look up a word in the dictionary: its definition, meaning, synonyms and origin; thesaurus",
+        "ask:question": "Ask a local AI model (Qwen) a question and read its answer; chat, LLM, assistant",
         "dictionary:reverse": "Reverse dictionary: describe a meaning and find the word for it",
         "system_settings:search": "Open a pane of System Settings; macOS preferences, control panel",
         "menu_bar:search": "Search and click the menu items of the front app; run a menu command",
