@@ -34,7 +34,7 @@ public enum CommandDescriptions {
 
         "pdf:open": "Find and open a PDF document; read a pdf file",
         "dictionary:search": "Look up a word in the dictionary: its definition, meaning, synonyms and origin; thesaurus",
-        "ask:question": "Ask a local AI model (Qwen) a question and read its answer; chat, LLM, assistant",
+        "ai:ask": "Ask a local AI model (Qwen) a question and read its answer; chat, LLM, assistant",
         "dictionary:reverse": "Reverse dictionary: describe a meaning and find the word for it",
         "system_settings:search": "Open a pane of System Settings; macOS preferences, control panel",
         "menu_bar:search": "Search and click the menu items of the front app; run a menu command",
@@ -59,9 +59,9 @@ public enum CommandDescriptions {
         "downloads:show_last": "Show the most recently downloaded file in Finder; latest download",
         "downloads:show_last_media": "Show the most recently downloaded image or video",
 
-        "raymarch:self_modify": "Ask an AI agent to change Raymarch itself; edit the launcher's code",
-        "raymarch:home_agent": "Ask an AI agent to do a task in the home folder",
-        "raymarch:close_self_modify": "Stop and close the agent that changes Raymarch",
+        "ai:self_modify": "Ask an AI agent to change Raymarch itself; edit the launcher's code",
+        "ai:home_agent": "Ask an AI agent to do a task in the home folder",
+        "ai:close_self_modify": "Stop and close the agent that changes Raymarch",
         "raymarch:restart": "Restart Raymarch; relaunch and reload the launcher",
         "raymarch:self_update": "Update Raymarch to the newest version",
         "raymarch:pick_icon": "Choose the look of the Raymarch app icon",

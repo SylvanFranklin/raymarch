@@ -34,7 +34,7 @@ import Testing
     }
 
     @Test func settingsHaveDefaults() throws {
-        let s = try #require(Config.standard.extensions["ask"])
+        let s = try #require(Config.standard.extensions["ai"])
         #expect(s.enabled == false)
         #expect(try s.string("url") == "http://127.0.0.1:8000/v1")
         #expect(try s.string("model") == "Qwen4-35B-A3B-oQ4e-mtp")

@@ -42,7 +42,7 @@ extension Config {
         public var symbols: RGBA
         /// Title and spinner of an agent that is working, as Herdr shows one.
         public var working: RGBA
-        /// Title and spinner of an agent raymarch:self_modify started.
+        /// Title and spinner of an agent ai:self_modify started.
         public var selfModify: RGBA
         /// Title of a finished agent (self_modify, home_agent) leading the root search until opened.
         public var finishedAgent: RGBA

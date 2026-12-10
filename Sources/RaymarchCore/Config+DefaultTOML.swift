@@ -54,7 +54,7 @@ extension Config {
     # other matches: `import p` finds passwords:import. false = only in the order typed.
     any_word_order = true
     # Commands (by id) that are always listed last when text is typed, also when nothing matches, e.g.
-    # ["raymarch:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
+    # ["ai:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
     # text if it takes text: self_modify starts the agent on it, the others open with it as their search.
     # A script with an argument runs on the typed text, asking first if confirm = true.
     # A command the text matches stays in its place and is not listed twice. A command of an extension
@@ -78,7 +78,7 @@ extension Config {
     accent = "#a7c080"   # UI accents: running apps' kind, highlighted messages
     symbols = ""         # command symbols; empty = accent
     working = "#dbbc7f"  # title and spinner of a coding agent that is working (rex, herdr)
-    self_modify = "#d699b6" # the same for an agent raymarch:self_modify started
+    self_modify = "#d699b6" # the same for an agent ai:self_modify started
     finished_agent = "#7fbbb3" # a finished self_modify or home_agent agent, at the top until you open it
     blocked_agent = "#e67e80" # an agent that is blocked: it waits for you
     selection = "#4d4c43"
@@ -150,7 +150,7 @@ extension Config {
     "downloads:show_last_media" = "alt+shift+f"
 
     # Commands (by id) whose keys work only while the launcher is open, so other apps keep them,
-    # e.g. "raymarch:self_modify" = "cmd+s". With text typed, self_modify's and home_agent's keys start
+    # e.g. "ai:self_modify" = "cmd+s". With text typed, self_modify's and home_agent's keys start
     # the agent on that text at once.
     [hotkeys.launcher]
 
@@ -213,9 +213,9 @@ extension Config {
     "raymarch:keybinds" = "keyboard"
     "raymarch:usage" = "chart.bar"
     "raymarch:pick_icon" = "photo.on.rectangle"
-    "raymarch:self_modify" = "raymarch"
-    "raymarch:close_self_modify" = "xmark.circle"
-    "raymarch:home_agent" = "house"
+    "ai:self_modify" = "raymarch"
+    "ai:close_self_modify" = "xmark.circle"
+    "ai:home_agent" = "house"
     "rex:agents" = "sparkles"
     "herdr:agents" = "sparkles"
     "brew:install" = "shippingbox"
@@ -281,9 +281,9 @@ extension Config {
     enabled = true
     settings = true                      # list raymarch:settings
     keybinds = true                      # list raymarch:keybinds
-    # raymarch:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
+    # ai:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
     # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
-    # to show in the launcher. raymarch:close_self_modify ends the Rex sessions of all those agents.
+    # to show in the launcher. ai:close_self_modify ends the Rex sessions of all those agents.
     self_modify_dir = ""                 # Raymarch's source; empty = where this build was made (the main checkout, for a build from a git worktree)
     self_modify_rex = ""                 # the rex command; empty = find it on the PATH or inside Rex.app
     self_modify_command = "claude"       # the agent, run with your login shell's environment
@@ -293,8 +293,8 @@ extension Config {
     self_modify_notify = true            # a notification when the agent finishes (needs the rex extension); it then leads the root search until you open it
     self_modify_notify_opens_agent = true # clicking the notification shows the agent's pane in Rex; false = opens the launcher
     self_modify_mute = false             # true = mute the self_modify agent's tab in Rex: no Rex sound or notification when it finishes
-    self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's raymarch:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, commit, then run make install, which merges your branch into main, rebuilds Raymarch from main and restarts it, so the installed copy has the work of every agent; it waits while Raymarch is recording or another install runs, so let it. If it stops on a merge conflict or a failed test, fix that on your branch, commit and run it again. Never install in another way. Commit in every git repository you change."
-    # raymarch:home_agent: type any task and the same agent (self_modify_command, _model, _effort,
+    self_modify_context = "You are changing Raymarch, a keyboard launcher for macOS written in Swift with AppKit, from inside Raymarch itself: the user typed the request into Raymarch's ai:self_modify command and is not watching this terminal, so don't ask questions; decide, make the change and finish. Sources/Raymarch holds the app and Sources/RaymarchCore the parts with tests. Every setting, with its documented default, is in Config.defaultTOML in Sources/RaymarchCore/Config.swift. Meet a request with a change to the user's config file when a setting already covers it, and with a code change otherwise, adding a setting for new behavior. Follow AGENTS.md and the user's CLAUDE.md. After a code change run make test, commit, then run make install, which merges your branch into main, rebuilds Raymarch from main and restarts it, so the installed copy has the work of every agent; it waits while Raymarch is recording or another install runs, so let it. If it stops on a merge conflict or a failed test, fix that on your branch, commit and run it again. Never install in another way. Commit in every git repository you change."
+    # ai:home_agent: type any task and the same agent (self_modify_command, _model, _effort,
     # _permission_mode, _rex) does it in a new Rex session in your home directory.
     home_agent_dir = ""                  # where the agent starts; empty = your home directory
     home_agent_context = "The user typed this task into Raymarch, a macOS launcher, and is not watching this terminal, so don't ask questions; decide, do the task and finish. Follow the user's CLAUDE.md."
@@ -534,13 +534,14 @@ extension Config {
     [extensions.bluetooth]
     enabled = true
 
-    # Ask: ask:question asks a local chat model one question, e.g. Qwen in oMLX on this Mac; nothing
+    # AI: ai:ask asks a local chat model one question, e.g. Qwen in oMLX on this Mac; nothing
     # leaves the Mac. Type the question and press Return (from the root search, its hotkey or Return on
-    # ask:question asks what is typed); the answer streams into the panel. Return copies the answer.
+    # ai:ask asks what is typed); the answer streams into the panel. Return copies the answer; Escape closes the panel.
     # Each question stands alone. Needs an OpenAI-compatible server (POST <url>/chat/completions).
     # The command and its rows show the model's logo (Qwen, Gemma or Gemini, GPT, Claude); a symbol
-    # set for ask:question in [commands.symbols] shows instead.
-    [extensions.ask]
+    # set for ai:ask in [commands.symbols] shows instead.
+    # ai:self_modify, ai:home_agent and ai:close_self_modify are under [extensions.raymarch].
+    [extensions.ai]
     enabled = false
     url = "http://127.0.0.1:8000/v1"   # the server; /chat/completions is added
     model = "Qwen4-35B-A3B-oQ4e-mtp"

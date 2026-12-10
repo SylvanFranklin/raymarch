@@ -14,11 +14,11 @@ import RaymarchCore
 /// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
 /// writes icon.style, then builds and installs Raymarch from its source (scripts/install.sh) and restarts
 /// it, because the bundle gets the icon when the app is built. With no source, only the setting changes.
-/// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
+/// ai:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
-/// raymarch:close_self_modify ends the Rex sessions of every agent raymarch:self_modify started.
-/// raymarch:home_agent does the same with any task, in the home directory (home_agent_dir), with the
+/// ai:close_self_modify ends the Rex sessions of every agent ai:self_modify started.
+/// ai:home_agent does the same with any task, in the home directory (home_agent_dir), with the
 /// self_modify_* agent settings and home_agent_context. Their launcher hotkeys, pressed with text
 /// typed, start the agent on that text at once.
 @MainActor
@@ -82,16 +82,16 @@ final class RaymarchExtension: LauncherExtension {
 
     var commands: [Command] {
         var all = [Command(id: "self_modify", title: "self_modify", keepsOpen: true,
-                           withText: { [unowned self] in startSelfModify($0) }) { [unowned self] in
+                           withText: { [unowned self] in startSelfModify($0) }, scope: "ai") { [unowned self] in
             selfModifyError = nil
             host.present(selfModifyMode, "")
          },
          Command(id: "home_agent", title: "home_agent", keepsOpen: true,
-                 withText: { [unowned self] in startHomeAgent($0) }) { [unowned self] in
+                 withText: { [unowned self] in startHomeAgent($0) }, scope: "ai") { [unowned self] in
             homeError = nil
             host.present(homeMode, "")
          },
-         Command(id: "close_self_modify", title: "close_self_modify") { [unowned self] in closeSelfModify() },
+         Command(id: "close_self_modify", title: "close_self_modify", scope: "ai") { [unowned self] in closeSelfModify() },
          Command(id: "restart", title: "restart") { Self.restartApp() },
          Command(id: "self_update", title: "self_update", keepsOpen: true) { [unowned self] in
             update.start()

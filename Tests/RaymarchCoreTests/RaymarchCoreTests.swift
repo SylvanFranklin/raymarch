@@ -127,9 +127,9 @@ import Testing
 
     @Test func launcherHotkeys() throws {
         #expect(Config.standard.launcherHotkeys.isEmpty)
-        let c = try Config.parse("[hotkeys.launcher]\n\"raymarch:self_modify\" = \"cmd+s\"")
-        #expect(c.launcherHotkeys["raymarch:self_modify"]?.modifiers == [.command])
-        #expect(c.commandHotkeys["raymarch:self_modify"] == nil)
+        let c = try Config.parse("[hotkeys.launcher]\n\"ai:self_modify\" = \"cmd+s\"")
+        #expect(c.launcherHotkeys["ai:self_modify"]?.modifiers == [.command])
+        #expect(c.commandHotkeys["ai:self_modify"] == nil)
     }
 }
 

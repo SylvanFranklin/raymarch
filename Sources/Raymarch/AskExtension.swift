@@ -1,14 +1,14 @@
 import AppKit
 import RaymarchCore
 
-/// ask:question asks a local chat model (an OpenAI-compatible server on this Mac, e.g. Qwen in oMLX)
+/// ai:ask asks a local chat model (an OpenAI-compatible server on this Mac, e.g. Qwen in oMLX)
 /// one question. Type it and press Return; the answer streams into the panel. Return on the answer
 /// copies it. Each question stands alone: the model is not shown earlier ones. The command and its
 /// rows show the configured model's logo (HarnessLogo), and the texts name its family, e.g. "Qwen".
 @MainActor
 final class AskExtension: LauncherExtension {
-    static let id = "ask"
-    private static let modeName = "ask"
+    static let id = "ai"
+    private static let modeName = "ai-ask"
     private let host: ExtensionHost
     private var url = "", model = "", apiKey = "", system = "", placeholder = ""
     private var thinking = false, useTyped = true, keepOpen = true
@@ -36,7 +36,7 @@ final class AskExtension: LauncherExtension {
         keepOpen = try s.bool("keep_open")
         if placeholder.isEmpty { placeholder = "ask " + brand }
         guard Chat.request(base: url, model: model, question: "") != nil else {
-            throw ConfigError("'extensions.ask.url' must be an http address")
+            throw ConfigError("'extensions.ai.url' must be an http address")
         }
     }
 
@@ -59,7 +59,7 @@ final class AskExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "question", title: "question",
+        [Command(id: "ask", title: "ask",
                  withText: useTyped ? { [unowned self] text in
                      let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
                      if !q.isEmpty { ask(q) }
@@ -72,8 +72,6 @@ final class AskExtension: LauncherExtension {
     var mode: PanelMode {
         PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
             PanelResults([row(q.trimmingCharacters(in: .whitespacesAndNewlines))])
-        }, onClose: { [unowned self] in
-            host.root("")
         }, showsDetail: true, detailOnly: true, staysOpen: keepOpen)
     }
 
@@ -111,7 +109,7 @@ final class AskExtension: LauncherExtension {
         failure = nil
         guard var request = Chat.request(base: url, model: model, question: q, system: system, apiKey: apiKey,
                                          thinking: thinking, maxTokens: maxTokens) else {
-            failure = "'extensions.ask.url' must be an http address"
+            failure = "'extensions.ai.url' must be an http address"
             return refresh()
         }
         request.timeoutInterval = 120 // the first request loads the model

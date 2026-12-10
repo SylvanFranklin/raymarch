@@ -58,7 +58,7 @@ struct PanelItem {
     var busy = false
     /// A coding agent at work: the title in the working color after a turning ring, as Herdr shows it.
     var working = false
-    /// An agent raymarch:self_modify started: its title and ring in the self_modify color instead.
+    /// An agent ai:self_modify started: its title and ring in the self_modify color instead.
     var selfModify = false
     /// A finished agent leading the root search: its title in the finished_agent color.
     var finishedAgent = false
