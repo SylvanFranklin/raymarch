@@ -28,41 +28,104 @@ final class ClipboardMonitor {
     var onThumbnail: () -> Void = {}
     /// Kept while its image is on the pasteboard.
     private var tiffProvider: TIFFProvider?
+    /// Cached 256-bit key from the login keychain, used to encrypt persisted history and images.
+    private var encryptionKey: SymmetricKey?
+    /// True only after the keychain key was obtained and persisted history was loaded cleanly.
+    /// While false, disk writes and image pruning are skipped so existing encrypted history stays intact.
+    private var persistenceReady = false
+    private static let keychainService = "Raymarch Clipboard"
+    private static let keychainAccount = "clipboard-history"
+
+    private func key() -> SymmetricKey? {
+        if let encryptionKey { return encryptionKey }
+        let loaded = Keychain.symmetricKey(service: Self.keychainService, account: Self.keychainAccount)
+        if loaded == nil { NSLog("raymarch: could not access keychain for clipboard encryption") }
+        encryptionKey = loaded
+        return loaded
+    }
+
+    /// Reads an image file from disk, decrypting it if it was saved encrypted.
+    nonisolated static func readImageData(at url: URL, key: SymmetricKey?) -> Data? {
+        guard let raw = try? Data(contentsOf: url) else { return nil }
+        guard ClipboardHistory.isEncrypted(raw) else { return raw }
+        guard let key else { return nil }
+        return try? ClipboardHistory.decrypt(raw, using: key)
+    }
+
+    func imageDecryptor() -> (@Sendable (Data) -> Data?)? {
+        guard let k = key() else { return nil }
+        return { raw in
+            guard ClipboardHistory.isEncrypted(raw) else { return raw }
+            return try? ClipboardHistory.decrypt(raw, using: k)
+        }
+    }
 
     /// Copies bigger than this (as PNG) are not kept.
     nonisolated private static let maxImageBytes = 25_000_000
 
-    var imageFolder: URL { ClipboardHistory.imageFolder(persist: persist) }
+    /// Folder for newly captured images: only uses the persisted folder when persistence is active and ready.
+    var imageFolder: URL { ClipboardHistory.imageFolder(persist: persist && persistenceReady) }
 
     func imageURL(_ image: ClipImage) -> URL { imageFolder.appendingPathComponent(image.file) }
 
     /// Starts (or stops, when `c` is nil) watching the pasteboard with these settings.
     func apply(_ c: ClipboardSettings?) {
         guard let c else { stop(); return }
-        if c.persist && !persist {
-            do {
-                var stored = try ClipboardHistory.load(from: ClipboardHistory.storeURL, limit: c.maxItems)
-                // Anything copied while persistence was off stays on top.
-                for e in history.entries.reversed() { stored.add(e) }
-                moveImages(of: history, to: ClipboardHistory.imageFolder(persist: true))
-                history = stored
-            } catch {
-                NSLog("raymarch: could not read clipboard history: \(error)")
-            }
-        } else if !c.persist && persist {
-            try? FileManager.default.removeItem(at: ClipboardHistory.storeURL)
-            moveImages(of: history, to: ClipboardHistory.imageFolder(persist: false))
-            try? FileManager.default.removeItem(at: ClipboardHistory.imageFolder(persist: true))
-        }
+        let wasPersisting = persist
         persist = c.persist
         history.limit = c.maxItems
+        if c.persist && (!wasPersisting || !persistenceReady) {
+            tryEnablePersistence(maxItems: c.maxItems)
+        } else if !c.persist && wasPersisting {
+            let wasReady = persistenceReady
+            let sourceFolder = ClipboardHistory.imageFolder(persist: wasReady)
+            persistenceReady = false
+            if wasReady {
+                try? FileManager.default.removeItem(at: ClipboardHistory.storeURL)
+                ClipboardHistory.moveImages(history.imageFiles, from: sourceFolder,
+                                            to: ClipboardHistory.imageFolder(persist: false), encryptingWith: nil)
+                try? FileManager.default.removeItem(at: ClipboardHistory.imageFolder(persist: true))
+            }
+        }
         start()
     }
 
-    private func moveImages(of h: ClipboardHistory, to folder: URL) {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for file in h.imageFiles {
-            try? FileManager.default.moveItem(at: imageFolder.appendingPathComponent(file), to: folder.appendingPathComponent(file))
+    /// Retries loading persisted history when persistence is enabled but previously failed (e.g. keychain locked).
+    func retryPersistenceIfNeeded() {
+        guard persist && !persistenceReady else { return }
+        _ = tryEnablePersistence(maxItems: history.limit)
+    }
+
+    /// Loads persisted history with the keychain key, migrates legacy plaintext images, and encrypts
+    /// any temporary images copied before persistence was ready. Leaves on-disk files untouched on failure.
+    @discardableResult
+    private func tryEnablePersistence(maxItems: Int) -> Bool {
+        guard let k = key() else {
+            persistenceReady = false
+            return false
+        }
+        do {
+            var stored = try ClipboardHistory.load(from: ClipboardHistory.storeURL, limit: maxItems, key: k)
+            let pendingEntries = history.entries
+            let pendingImages = history.imageFiles
+            // Anything copied while persistence was off or locked stays on top.
+            for e in pendingEntries.reversed() { stored.add(e) }
+            let tempFolder = ClipboardHistory.imageFolder(persist: false)
+            let persistedFolder = ClipboardHistory.imageFolder(persist: true)
+            // Encrypt temporary images as they move into the persisted folder.
+            ClipboardHistory.moveImages(pendingImages, from: tempFolder, to: persistedFolder, encryptingWith: k)
+            // Migrate every legacy plaintext image already in the persisted folder (including any orphans).
+            AppDelegate.ioQueue.async {
+                ClipboardHistory.encryptImages(in: persistedFolder, files: nil, using: k)
+            }
+            history = stored
+            persistenceReady = true
+            if !pendingEntries.isEmpty { save() }
+            return true
+        } catch {
+            NSLog("raymarch: could not read clipboard history (skipping disk writes to keep saved history intact): \(error)")
+            persistenceReady = false
+            return false
         }
     }
 
@@ -99,7 +162,12 @@ final class ClipboardMonitor {
 
     /// Converts to PNG and writes the file off the main thread, then records it.
     private func addImage(_ data: Data, source: String?, sourcePath: String?) {
-        let folder = imageFolder, date = Date()
+        if persist && !persistenceReady { _ = tryEnablePersistence(maxItems: history.limit) }
+        let canPersist = persist && persistenceReady
+        let encKey = canPersist ? key() : nil
+        // Never write plaintext into the persisted folder if the key is unavailable.
+        let folder = ClipboardHistory.imageFolder(persist: canPersist && encKey != nil)
+        let date = Date()
         Task.detached(priority: .utility) {
             guard let rep = NSBitmapImageRep(data: data),
                   let png = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? data : rep.representation(using: .png, properties: [:]),
@@ -108,7 +176,12 @@ final class ClipboardMonitor {
             let url = folder.appendingPathComponent(name)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                if !FileManager.default.fileExists(atPath: url.path) { try png.write(to: url, options: .atomic) }
+                let existing = try? Data(contentsOf: url)
+                let needsWrite = existing == nil || (encKey != nil && !ClipboardHistory.isEncrypted(existing!))
+                if needsWrite {
+                    let payload = try encKey.map { try ClipboardHistory.encrypt(png, using: $0) } ?? png
+                    try payload.write(to: url, options: .atomic)
+                }
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             } catch {
                 NSLog("raymarch: could not keep copied image: \(error)")
@@ -116,6 +189,12 @@ final class ClipboardMonitor {
             }
             let image = ClipImage(file: name, width: rep.pixelsWide, height: rep.pixelsHigh, bytes: png.count)
             await MainActor.run {
+                // If persistence state flipped while encoding off-main, move & encrypt into the active folder.
+                let activeFolder = self.imageFolder
+                if folder != activeFolder {
+                    let activeKey = (self.persist && self.persistenceReady) ? self.key() : nil
+                    ClipboardHistory.moveImages([name], from: folder, to: activeFolder, encryptingWith: activeKey)
+                }
                 if self.history.add(ClipEntry(image: image, date: date, source: source, sourcePath: sourcePath)) { self.save() }
             }
         }
@@ -126,7 +205,7 @@ final class ClipboardMonitor {
         let pb = NSPasteboard.general
         pb.clearContents()
         if let image = entry.image {
-            guard let png = try? Data(contentsOf: imageURL(image)) else { return }
+            guard let png = Self.readImageData(at: imageURL(image), key: key()) else { return }
             let item = NSPasteboardItem()
             item.setData(png, forType: .png)
             let provider = TIFFProvider(png: png)
@@ -148,11 +227,12 @@ final class ClipboardMonitor {
         if let hit = thumbnails[image.file] { return hit }
         // One that is being made, or could not be made, is not started again.
         guard thumbnailsAsked.insert(image.file).inserted else { return nil }
-        let url = imageURL(image), file = image.file, edge = Int(points * 4)
+        let url = imageURL(image), file = image.file, edge = Int(points * 4), encKey = key()
         Task.detached(priority: .userInitiated) {
             let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                            kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            guard let png = Self.readImageData(at: url, key: encKey),
+                  let source = CGImageSourceCreateWithData(png as CFData, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return }
             await MainActor.run {
                 if self.thumbnails.count > 512 { self.thumbnails = [:]; self.thumbnailsAsked = [] }
@@ -165,13 +245,21 @@ final class ClipboardMonitor {
     }
 
     private func save() {
-        let snapshot = history, persist = persist, folder = imageFolder
+        if persist && !persistenceReady {
+            // Retry loading once keychain becomes available; if still unavailable, skip all disk writes
+            // and image pruning so saved history on disk stays intact.
+            guard tryEnablePersistence(maxItems: history.limit) else { return }
+        }
+        let snapshot = history, shouldPersist = persist && persistenceReady
+        let encKey = shouldPersist ? key() : nil
+        guard !shouldPersist || encKey != nil else { return }
+        let folder = imageFolder
         AppDelegate.ioQueue.async {
-            if persist {
-                do { try snapshot.save(to: ClipboardHistory.storeURL) }
+            if shouldPersist, let encKey {
+                do { try snapshot.save(to: ClipboardHistory.storeURL, key: encKey) }
                 catch { NSLog("raymarch: could not save clipboard history: \(error)") }
             }
-            // Images that dropped off the end of the history go too.
+            // Images that dropped off the end of the history go too (only in the active folder).
             let keep = snapshot.imageFiles
             let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
             for f in files where !keep.contains(f) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) }
