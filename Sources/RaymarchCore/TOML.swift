@@ -171,6 +171,8 @@ public struct TOMLParser {
                 guard let e = peek else { throw fail("unterminated string") }
                 advance()
                 switch e {
+                case "b": s.append("\u{8}")
+                case "f": s.append("\u{C}")
                 case "n": s.append("\n")
                 case "t": s.append("\t")
                 case "r": s.append("\r")
