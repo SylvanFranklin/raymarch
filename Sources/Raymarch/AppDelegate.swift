@@ -336,7 +336,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if panel.isVisible { panel.updateResults() }
             },
         ]
-        return (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
+        let scripts = config.scripts.sorted { $0.key < $1.key }.map { scriptCommands.command($0.key, $0.value) }
+        return (list + activeExtensions.flatMap { $0.qualifiedCommands } + scripts).filter { !config.disabledCommands.contains($0.id) }
     }
 
     /// Adds a command to commands.disabled in the config file, then reloads. Returns a message for the footer.
@@ -383,6 +384,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
     private lazy var pdf = PDFExtension(host: extensionHost)
+    private lazy var scriptCommands = ScriptCommands(host: extensionHost, current: { [unowned self] id in
+        config.disabledCommands.contains(ScriptCommand.prefix + id) ? nil : config.scripts[id]
+    }, dismiss: { [unowned self] in
+        if panel.isVisible { panel.dismiss() }
+    }, paste: { [unowned self] in
+        guard !panel.isVisible else { return "Output copied. Close the launcher to paste it" }
+        guard AXIsProcessTrusted() else { return "Output copied. Allow Accessibility access to paste" }
+        pasteIntoFrontApp()
+        return nil
+    })
     private lazy var extensionHost: ExtensionHost = {
         ExtensionHost(
             present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
@@ -481,9 +492,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var c = catalogStore ?? {
             let hits = commands.map(Hit.command) + apps.map(Hit.app)
             let names = hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }
+            let searchNames = zip(hits, names).map { hit, name -> String in
+                guard case .command(let command) = hit, command.id.hasPrefix(ScriptCommand.prefix) else { return name }
+                return name + " " + command.id
+            }
             return Catalog(hits: hits,
                            keys: hits.map { switch $0 { case .app(let a): "app:" + a.path; case .command(let c): "command:" + c.id } },
-                           names: names, index: SearchIndex(names: names))
+                           names: names, index: SearchIndex(names: searchNames))
         }()
         if now.timeIntervalSince(c.rankedAt) > 60 || now < c.rankedAt {
             let ranked = config.search.rankByUsage
@@ -605,7 +620,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return row
         case .command(let c):
-            var row = PanelItem(title: c.title, iconPath: nil, symbol: c.stateSymbol?() ?? config.commandSymbols[c.id] ?? "?",
+            var row = PanelItem(title: c.title, iconPath: nil,
+                             symbol: c.stateSymbol?() ?? config.commandSymbols[c.id] ?? c.defaultSymbol ?? "?",
                              kind: .command,
                              shortcut: (hotkey(for: .command(c.id)) ?? config.launcherHotkeys[c.id])?.symbols,
                              hotkeyTarget: .command(c.id),

@@ -171,6 +171,8 @@ public struct Config {
     public var commandSymbols: [String: String]
     /// Ids of commands that are off: not listed, and their hotkeys do nothing.
     public var disabledCommands: Set<String>
+    /// Commands defined under [scripts.<id>], keyed by id without the "script:" prefix.
+    public var scripts: [String: ScriptCommand]
     /// Global hotkeys set for apps, keyed by app name as written.
     public var appHotkeys: [String: KeyCombo]
     /// Global hotkeys set for commands, keyed by command id.
@@ -239,6 +241,7 @@ public struct Config {
     # Commands (by id) that are always listed last when text is typed, also when nothing matches, e.g.
     # ["raymarch:self_modify", "dictionary:search", "menu_bar:search"]. Enter on one gives it the typed
     # text if it takes text: self_modify starts the agent on it, the others open with it as their search.
+    # A script with an argument runs on the typed text, asking first if confirm = true.
     # A command the text matches stays in its place and is not listed twice. A command of an extension
     # that is off is left out.
     fallbacks = []
@@ -361,6 +364,9 @@ public struct Config {
     # Symbols are drawn in appearance.symbols. Commands without a symbol show "?".
     # Browse names in the SF Symbols app.
     [commands.symbols]
+    # Script symbols go here under "script:<id>" to override the script's symbol.
+    # "script:say" = "speaker.wave.2"
+    # "script:ip" = "globe"
     pick_color = "eyedropper"
     color_history = "paintpalette"
     # Extension commands, and the macos: ones, are named "<name>:<command>", quoted as keys.
@@ -728,6 +734,33 @@ public struct Config {
     copy_key = "c"         # while a record hotkey is held: stop, transcribe and only copy the text, no paste; "" = none
     menu_bar_progress = true  # while a model downloads, show its progress in the menu bar; its menu lists the models
 
+    # Add a shell command under [scripts.<id>]. The id can use letters, digits, "_" and "-".
+    # Use "script:<id>" in hotkeys.commands, hotkeys.launcher, commands.symbols and commands.disabled.
+    # Search by the id or name. The name defaults to the id. The symbol defaults to "terminal".
+    # run is required. Raymarch loads your login shell environment and starts in your home folder.
+    # cwd changes the folder. "~" expands to your home folder, and relative paths start there.
+    # Set argument to show a prompt before the script runs. Use {query} as an unquoted shell word,
+    # or use "$1" or "$RAYMARCH_QUERY". Raymarch passes empty text when there is no argument.
+    # output defaults to "silent". "copy" copies stdout, "paste" copies and pastes it,
+    # "show" lists its lines (Enter copies one), and "notify" sends a macOS notification.
+    # timeout is in seconds and defaults to 30. confirm defaults to false.
+    #
+    # [scripts.say]
+    # name = "Speak text"
+    # run = "say -- {query}"
+    # symbol = "speaker.wave.2"
+    # argument = "text to speak"
+    # output = "silent"
+    # confirm = false
+    #
+    # [scripts.ip]
+    # name = "Show public IP"
+    # run = "curl -fsS https://api.ipify.org"
+    # symbol = "globe"
+    # output = "show"
+    # cwd = "~"
+    # timeout = 10
+
     # Shortcuts that open apps outside Raymarch are shown next to the app as key caps, so you learn them.
     # They are reminders only: Raymarch never registers them.
     [apps]
@@ -895,6 +928,7 @@ public struct Config {
         }
         commandSymbols = try stringTable("commands", "symbols")
         disabledCommands = Set(try strings("commands", "disabled"))
+        scripts = try ScriptCommand.parse(root["scripts"])
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")
         launcherHotkeys = try hotkeys("launcher")
