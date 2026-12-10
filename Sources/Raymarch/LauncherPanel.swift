@@ -1302,22 +1302,20 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func moveSelection(_ delta: Int) { move(delta) }
 
     private func move(_ delta: Int) {
-        guard !results.isEmpty else { return }
-        selected = (selected + delta + results.count) % results.count
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.moving(by: delta, resultCount: results.count, visibleRows: rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
     /// Moves the list and the selection together by a third of the rows on screen, like vim's ctrl-u and
     /// ctrl-d; stops at the first and last entries instead of wrapping.
     private func scrollThird(_ direction: Int) {
-        guard !results.isEmpty else { return }
-        let step = max(1, rows.count / 3) * direction
-        offset = min(max(0, results.count - rows.count), max(0, offset + step))
-        selected = min(results.count - 1, max(0, selected + step))
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.paging(direction: direction, resultCount: results.count, visibleRows: rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
@@ -1345,8 +1343,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             if lines != 0 { detailView.scrollTerminal(lines) }
             return
         }
-        let maxOffset = max(0, results.count - rows.count)
-        guard maxOffset > 0 else { return }
+        guard results.count > rows.count else { return }
         let rowsMoved: Int
         if event.hasPreciseScrollingDeltas {
             scrollRemainder -= event.scrollingDeltaY
@@ -1357,10 +1354,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             rowsMoved = event.scrollingDeltaY > 0 ? -1 : event.scrollingDeltaY < 0 ? 1 : 0
         }
         guard rowsMoved != 0 else { return }
-        let newOffset = min(maxOffset, max(0, offset + rowsMoved))
-        if newOffset == offset { scrollRemainder = 0; return }
-        offset = newOffset
-        selected = min(max(selected, offset), offset + rows.count - 1)
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.scrolling(by: rowsMoved, resultCount: results.count, visibleRows: rows.count) else {
+            scrollRemainder = 0
+            return
+        }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
