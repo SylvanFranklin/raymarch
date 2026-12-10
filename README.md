@@ -42,6 +42,8 @@ The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 
 `macos:procs` shows running processes by CPU use with memory and PID. `macos:ports` shows listening TCP and UDP ports and their owners. Type to filter. Enter asks before sending SIGTERM. Use ⌘F or Actions (⌘K) > Force Kill for SIGKILL. Set the refresh interval under `[macos]`.
 
+`bluetooth:devices` lists paired Bluetooth devices and shows their connection and battery status when available. Press Enter to connect or disconnect a device.
+
 ## Passwords
 
 Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager
