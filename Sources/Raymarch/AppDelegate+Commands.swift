@@ -43,7 +43,8 @@ extension AppDelegate {
             Command(id: "macos:shut_down", title: "macos:shut_down") { Power.shutDown() },
             Command(id: "macos:empty_trash", title: "macos:empty_trash") { Trash.empty() },
             Command(id: "macos:caffeinate", title: "macos:caffeinate", keepsOpen: true,
-                    stateSymbol: { Caffeinate.isOn ? "cup.and.heat.waves.fill" : nil }) { [unowned self] in
+                    stateSymbol: { Caffeinate.isOn ? "cup.and.heat.waves.fill" : nil },
+                    stateTitle: { Caffeinate.isOn ? "macos:decaffeinate" : nil }) { [unowned self] in
                 Caffeinate.toggle()
                 if panel.isVisible { panel.updateResults() }
             },
