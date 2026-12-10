@@ -46,6 +46,33 @@ The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 
 `bluetooth:devices` lists paired Bluetooth devices and shows their connection and battery status when available. Press Enter to connect or disconnect a device.
 
+## Script commands
+
+Add a `[scripts.<id>]` table to run a shell command from the launcher. This command speaks the text you type.
+
+```toml
+[scripts.say]
+name = "Speak text"
+run = "say -- {query}"
+argument = "text to speak"
+symbol = "speaker.wave.2"
+
+[hotkeys.commands]
+"script:say" = "alt+shift+s"
+```
+
+Search for **Speak text** or `script:say`. Enter opens the argument prompt. You can also add
+`"script:say"` to `search.fallbacks` and choose its fallback row to pass the text you already typed.
+Use `{query}` as an unquoted shell word, or use `"$1"` or `"$RAYMARCH_QUERY"`. Raymarch loads the login
+shell environment, starts in your home folder by default, and stops the script after 30 seconds.
+Set `cwd` and `timeout` to change these defaults. Set `confirm = true` to confirm in the launcher.
+
+The default `output = "silent"` runs without showing successful output. Use `copy` to copy stdout,
+`paste` to copy and paste it with Accessibility access, `show` to list its lines, or `notify` to send
+a macOS notification. In the list, Enter copies the selected line. If a script fails, the launcher
+shows the error and the last part of stderr. Use `commands.symbols` to override its symbol or
+`commands.disabled` to turn it off. With `live_reload` on, scripts update when you save the config.
+
 ## Passwords
 
 Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager

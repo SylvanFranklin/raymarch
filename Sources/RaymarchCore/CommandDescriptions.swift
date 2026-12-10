@@ -4,6 +4,10 @@ import Foundation
 /// tells a model little, so "keep awake" or "prevent sleep" would not find it. Each text says what the
 /// command does and the other words people use for it.
 public enum CommandDescriptions {
+    public static func script(name: String) -> String {
+        "Run \(name), a user-defined shell command"
+    }
+
     public static let all: [String: String] = [
         "pick_color": "Pick a color from anywhere on the screen with an eyedropper and copy its hex code",
         "color_history": "Show the colors picked before; color palette history",
