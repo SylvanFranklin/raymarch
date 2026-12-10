@@ -142,6 +142,6 @@ pull its changes in its directory, then commit the new submodule revision in Ray
 
 Extensions are optional installs, not build flags. The app and transcription tool have separate
 release versions and packages in the same `sylvanfranklin/raymarch` Homebrew tap. The
-`extensions/password-manager` directory is reserved for a future extension.
+[Vault submodule](Vault/) provides the password manager.
 
 
