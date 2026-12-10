@@ -84,8 +84,7 @@ final class AskExtension: LauncherExtension {
         if !answered {
             let hint = typed.isEmpty ? "Type a question, then press Return to ask \(brand)." : "Return asks \(brand):\n\n\(typed)"
             return PanelItem(title: typed.isEmpty ? "Ask" : typed, iconPath: nil, symbol: "questionmark.bubble", image: logo, keepsOpen: true,
-                             detail: { PanelDetail(id: "ask\u{1}hint\u{1}" + typed, preview: .text(hint), wrapsWords: true,
-                                                   information: [("Model", self.model, nil)]) },
+                             detail: { PanelDetail(id: "ask\u{1}hint\u{1}" + typed, preview: .text(hint), wrapsWords: true) },
                              launchTitle: "Ask " + brand) { [unowned self] in
                 guard !typed.isEmpty else { return }
                 ask(typed)
@@ -99,9 +98,8 @@ final class AskExtension: LauncherExtension {
         let state = failure != nil ? "Failed" : busy ? "Answering" : "Done"
         let copy = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(shown, forType: .string) }
         return PanelItem(title: question, iconPath: nil, symbol: "questionmark.bubble", image: logo, busy: busy,
-                         detail: { [question, model] in
-                             PanelDetail(id: "ask\u{1}\(question)\u{1}\(text.count)\u{1}\(state)", preview: .text(text), wrapsWords: true,
-                                         information: [("Question", question, nil), ("Model", model, nil), ("State", state, nil)])
+                         detail: { [question] in
+                             PanelDetail(id: "ask\u{1}\(question)\u{1}\(text.count)\u{1}\(state)", preview: .text(text), wrapsWords: true)
                          },
                          copy: ("Copy Answer", copy), launchTitle: "Copy Answer", action: copy)
     }
