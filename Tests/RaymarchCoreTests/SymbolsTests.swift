@@ -20,8 +20,10 @@ import Testing
 
     @Test func includesSequencesAndComponents() {
         let catalog = Self.catalog
-        #expect(SymbolData.emoji.split(separator: "\n").count == 3953)
+        #expect(SymbolData.emoji.split(separator: "\n").count == 3972)
         #expect(catalog.search("🫪").first?.name == "distorted face")
+        #expect(catalog.search("lighthouse").first?.codePoints == "U+1F6D9")
+        #expect(catalog.search("Omani rial").first?.codePoints == "U+20C4")
         #expect(catalog.search("🇺🇸").first?.codePoints == "U+1F1FA U+1F1F8")
         #expect(catalog.search("1️⃣").first?.codePoints == "U+0031 U+FE0F U+20E3")
         #expect(catalog.search("👨‍👩‍👧‍👦").first?.codePoints == "U+1F468 U+200D U+1F469 U+200D U+1F467 U+200D U+1F466")
