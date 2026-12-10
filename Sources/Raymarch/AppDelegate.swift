@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RexExtension(host: extensionHost), TaildropExtension(host: extensionHost),
         AirDropExtension(host: extensionHost), HerdrExtension(host: extensionHost), TranscribeExtension(host: extensionHost),
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
+        BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), DownloadsExtension(host: extensionHost), uninstaller,
     ]
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.

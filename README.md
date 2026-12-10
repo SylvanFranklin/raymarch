@@ -40,6 +40,8 @@ make watch   # reinstall automatically whenever the sources change
 
 The config is `$XDG_CONFIG_HOME/raymarch/config.toml` 
 
+`bluetooth:devices` lists paired Bluetooth devices and shows their connection and battery status when available. Press Enter to connect or disconnect a device.
+
 ## Passwords
 
 Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager
