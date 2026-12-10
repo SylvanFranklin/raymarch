@@ -39,7 +39,16 @@ public struct PanelGrid {
         return scroll(from: first * columns, by: 0, count: count)
     }
 
-    public func scroll(from offset: Int, by distance: Int, count: Int) -> Int {
+    /// Moves by whole rows. The selection can move with the page or stay in place while visible.
+    public func scrolling(_ selection: PanelSelection, by distance: Int, moveSelection: Bool, count: Int) -> PanelSelection {
+        guard count > 0 else { return PanelSelection(selected: 0, offset: 0) }
+        let offset = scroll(from: selection.offset, by: distance, count: count)
+        let shift = moveSelection ? distance * columns : 0
+        let index = min(count - 1, offset + capacity - 1, max(offset, selection.selected + shift))
+        return PanelSelection(selected: index, offset: offset)
+    }
+
+    private func scroll(from offset: Int, by distance: Int, count: Int) -> Int {
         min(max(0, rowCount(for: count) - rows), max(0, offset / columns + distance)) * columns
     }
 }

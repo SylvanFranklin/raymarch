@@ -1362,40 +1362,34 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func moveSelection(_ delta: Int) { move(delta) }
 
     private func move(_ delta: Int) {
-        guard !results.isEmpty else { return }
-        selected = (selected + delta + results.count) % results.count
-        if mode.gridCellSize == nil {
-            if selected < offset { offset = selected }
-            if selected >= offset + rows.count { offset = selected - rows.count + 1 }
-        }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.moving(by: delta, resultCount: results.count, visibleRows: gridLayout?.capacity ?? rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
     /// Moves the list and the selection together by a third of the rows on screen, like vim's ctrl-u and
     /// ctrl-d; stops at the first and last entries instead of wrapping.
     private func scrollThird(_ direction: Int) {
-        guard !results.isEmpty else { return }
         if let grid = gridLayout {
             scrollGrid(grid, by: max(1, grid.rows / 3) * direction, moveSelection: true)
             return
         }
-        let step = max(1, rows.count / 3) * direction
-        offset = min(max(0, results.count - rows.count), max(0, offset + step))
-        selected = min(results.count - 1, max(0, selected + step))
-        if selected < offset { offset = selected }
-        if selected >= offset + rows.count { offset = selected - rows.count + 1 }
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.paging(direction: direction, resultCount: results.count, visibleRows: rows.count) else { return }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 
     private func scrollGrid(_ grid: PanelGrid, by distance: Int, moveSelection: Bool) {
-        guard !results.isEmpty else { return }
-        let nextOffset = grid.scroll(from: offset, by: distance, count: results.count)
-        let shift = moveSelection ? distance * grid.columns : 0
-        let nextSelection = min(results.count - 1, nextOffset + grid.capacity - 1, max(nextOffset, selected + shift))
-        if offset == nextOffset { scrollRemainder = 0 }
-        guard offset != nextOffset || selected != nextSelection else { return }
-        offset = nextOffset
-        selected = nextSelection
+        let selection = PanelSelection(selected: selected, offset: offset)
+        let next = grid.scrolling(selection, by: distance, moveSelection: moveSelection, count: results.count)
+        if offset == next.offset { scrollRemainder = 0 }
+        guard next != selection else { return }
+        offset = next.offset
+        selected = next.selected
         refresh()
     }
 
@@ -1424,8 +1418,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             return
         }
         let grid = gridLayout
-        let maxOffset = max(0, results.count - rows.count)
-        guard grid.map({ results.count > $0.capacity }) ?? (maxOffset > 0) else { return }
+        guard results.count > (grid?.capacity ?? rows.count) else { return }
         let rowsMoved: Int
         if event.hasPreciseScrollingDeltas {
             scrollRemainder -= event.scrollingDeltaY
@@ -1440,10 +1433,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             scrollGrid(grid, by: rowsMoved, moveSelection: false)
             return
         }
-        let newOffset = min(maxOffset, max(0, offset + rowsMoved))
-        if newOffset == offset { scrollRemainder = 0; return }
-        offset = newOffset
-        selected = min(max(selected, offset), offset + rows.count - 1)
+        let selection = PanelSelection(selected: selected, offset: offset)
+        guard let next = selection.scrolling(by: rowsMoved, resultCount: results.count, visibleRows: rows.count) else {
+            scrollRemainder = 0
+            return
+        }
+        selected = next.selected
+        offset = next.offset
         refresh()
     }
 

@@ -42,6 +42,8 @@ The config is `$XDG_CONFIG_HOME/raymarch/config.toml`
 
 `symbols:search` opens a grid of emoji and Unicode symbols. Type a name or keyword, move with the arrow keys, and press Enter to paste or ⌘C to copy. Enter copies if Accessibility permission is off.
 
+`bluetooth:devices` lists paired Bluetooth devices and shows their connection and battery status when available. Press Enter to connect or disconnect a device.
+
 ## Passwords
 
 Submodule: [raymarch-vault](https://github.com/SylvanFranklin/raymarch-vault) (`Vault/`), a password manager
@@ -144,6 +146,6 @@ pull its changes in its directory, then commit the new submodule revision in Ray
 
 Extensions are optional installs, not build flags. The app and transcription tool have separate
 release versions and packages in the same `sylvanfranklin/raymarch` Homebrew tap. The
-`extensions/password-manager` directory is reserved for a future extension.
+[Vault submodule](Vault/) provides the password manager.
 
 

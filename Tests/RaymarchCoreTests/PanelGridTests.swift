@@ -30,9 +30,12 @@ import Testing
         #expect(grid.reveal(14, offset: 0, count: 23) == 5)
         #expect(grid.reveal(2, offset: 10, count: 23) == 0)
         #expect(grid.reveal(22, offset: 15, count: 23) == 15)
-        #expect(grid.scroll(from: 0, by: grid.rows, count: 23) == 10)
-        #expect(grid.scroll(from: 10, by: grid.rows, count: 23) == 15)
-        #expect(grid.scroll(from: 5, by: -grid.rows, count: 23) == 0)
+        let first = PanelSelection(selected: 2, offset: 0)
+        let next = grid.scrolling(first, by: grid.rows, moveSelection: true, count: 23)
+        #expect(next == PanelSelection(selected: 12, offset: 10))
+        #expect(grid.scrolling(next, by: grid.rows, moveSelection: true, count: 23) == PanelSelection(selected: 22, offset: 15))
+        #expect(grid.scrolling(next, by: -grid.rows, moveSelection: true, count: 23) == first)
+        #expect(grid.scrolling(next, by: 1, moveSelection: false, count: 23) == PanelSelection(selected: 15, offset: 15))
         #expect(grid.reveal(0, offset: 10, count: 0) == 0)
     }
 }
