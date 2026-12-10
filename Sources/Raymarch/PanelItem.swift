@@ -36,8 +36,6 @@ struct PanelItem {
     var gridText: String? = nil
     /// A second line below the selected cell's title.
     var gridDetail: String? = nil
-    /// Name of the primary action in the actions menu.
-    var launchTitle = "Open"
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
@@ -81,6 +79,10 @@ struct PanelItem {
     var setAlias: (() -> Void)? = nil
     /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste.
     var copy: (title: String, run: () -> Void)? = nil
+    /// The name of the main action in the Actions menu.
+    var launchTitle = "Open"
+    /// What the force_quit keybind and the Force Kill menu action do for a process.
+    var forceKill: (() -> Void)? = nil
     let action: () -> Void
 }
 
@@ -108,11 +110,14 @@ struct PanelDetail {
 /// hundreds of items builds the dozen on screen.
 final class PanelResults {
     let count: Int
+    /// Stable IDs for lists that can change order while the panel is open.
+    let selectionIDs: [String]?
     private let make: (Int) -> PanelItem
     private var made: [Int: PanelItem] = [:]
 
-    init(count: Int, make: @escaping (Int) -> PanelItem) {
+    init(count: Int, selectionIDs: [String]? = nil, make: @escaping (Int) -> PanelItem) {
         self.count = count
+        self.selectionIDs = selectionIDs
         self.make = make
     }
 
@@ -153,4 +158,8 @@ struct PanelMode {
     var staysOpen = false
     /// Target cell size in points. Set it to show a grid instead of a list or detail pane.
     var gridCellSize: (() -> Double)? = nil
+    /// Stops work when the panel is hidden or switches to another mode.
+    var onLeave: (() -> Void)? = nil
+    /// Requires a fresh key press for a confirmation.
+    var allowsLaunchRepeat = true
 }

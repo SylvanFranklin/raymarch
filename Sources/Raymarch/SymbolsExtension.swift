@@ -33,7 +33,7 @@ final class SymbolsExtension: LauncherExtension {
             return PanelResults(count: found.count) { [unowned self] index in
                 let entry = found[index]
                 return PanelItem(title: entry.name, iconPath: nil, gridText: entry.glyph, gridDetail: entry.codePoints,
-                                 launchTitle: "Paste Symbol", copy: ("Copy Symbol", { [unowned self] in copy(entry.glyph) })) { [unowned self] in
+                                 copy: ("Copy Symbol", { [unowned self] in copy(entry.glyph) }), launchTitle: "Paste Symbol") { [unowned self] in
                     copy(entry.glyph)
                     if AXIsProcessTrusted() { host.paste() }
                 }

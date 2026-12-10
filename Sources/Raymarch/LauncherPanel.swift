@@ -660,6 +660,13 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             overlay = .none
             launchSelected()
         }]
+        if let forceKill = item.forceKill {
+            entries.append(MenuEntry(title: "Force Kill", keys: config.keybinds.forceQuit.first?.symbols ?? [], inFooter: false) {
+                [unowned self] in
+                overlay = .none
+                forceKill()
+            })
+        }
         if let target = item.hotkeyTarget {
             // An app's footer shows only Actions; its actions are all in the menu.
             entries.append(MenuEntry(title: "Set Hotkey", keys: config.keybinds.setHotkey.first?.symbols ?? [],
@@ -1117,6 +1124,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Shows the panel in `mode`, starting with `query` typed (and selected, so typing replaces it).
     /// `selectQuery` false leaves the caret after a prefilled query instead, e.g. "brew install ".
     func present(_ mode: PanelMode, query: String = "", selectQuery: Bool = true) {
+        if isVisible { self.mode.onLeave?() }
         self.mode = mode
         chooseInput()
         setPlaceholder()
@@ -1197,7 +1205,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func dismiss(restoreFocus: Bool = true) {
         let wasVisible = isVisible
         if wasVisible && mode.name == "apps" { keptQuery = query }
-        if isVisible { onVisibilityChange(false); watchApps(false) }
+        if wasVisible { mode.onLeave?(); onVisibilityChange(false); watchApps(false) }
         if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -1264,7 +1272,9 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             if k.actions.contains(combo) { overlay = .none; refresh() }
             else if k.next.contains(combo) { menuSelected = (menuSelected + 1) % max(1, entries.count); refresh() }
             else if k.previous.contains(combo) { menuSelected = (menuSelected - 1 + entries.count) % max(1, entries.count); refresh() }
-            else if k.launch.contains(combo), menuSelected < entries.count { entries[menuSelected].run() }
+            else if k.launch.contains(combo), menuSelected < entries.count {
+                if mode.allowsLaunchRepeat || !event.isARepeat { entries[menuSelected].run() }
+            }
             else if k.setHotkey.contains(combo) { recordSelected() }
             else if k.disableCommand.contains(combo), selected < results.count, results[selected].disable != nil { disableSelected() }
             else if k.saveLink.contains(combo) { saveLinkSelected() }
@@ -1272,6 +1282,10 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             else if k.copy.contains(combo), selected < results.count, results[selected].copy != nil,
                     (menuField.currentEditor()?.selectedRange.length ?? 0) == 0 { copySelected() }
             else if k.uninstall.contains(combo), selected < results.count, let uninstall = results[selected].uninstall { overlay = .none; uninstall() }
+            else if k.forceQuit.contains(combo), selected < results.count, let forceKill = results[selected].forceKill {
+                overlay = .none
+                forceKill()
+            }
             else if let how = appControl(for: combo) { control(how) }
             else if k.clear.contains(combo), !menuQuery.isEmpty { menuField.stringValue = ""; menuQuery = ""; menuSelected = 0; refresh() }
             else if k.close.contains(combo) { overlay = .none; refresh() }
@@ -1297,6 +1311,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             refresh()
         }
         else if k.setHotkey.contains(combo) { recordSelected() }
+        else if k.forceQuit.contains(combo), selected < results.count, let forceKill = results[selected].forceKill { forceKill() }
         else if let how = appControl(for: combo), selected < results.count, results[selected].quit != nil {
             control(how)
         }
@@ -1321,9 +1336,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             dismiss(restoreFocus: false)
             open.run()
         }
-        else if k.launch.contains(combo) { launchSelected() }
+        else if k.launch.contains(combo) { if mode.allowsLaunchRepeat || !event.isARepeat { launchSelected() } }
         else if k.close.contains(combo) { if let back = mode.onClose { back() } else { dismiss() } }
-        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command { launchRow(n - 1) }
+        else if let n = Self.digits[combo.keyCode], combo.modifiers == .command {
+            if mode.allowsLaunchRepeat || !event.isARepeat { launchRow(n - 1) }
+        }
         else { return event }
         return nil
     }
@@ -1498,24 +1515,32 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     /// Re-runs the search for the current text in place, keeping the selection, e.g. when a status changes.
     func updateResults() {
         guard isVisible, overlay == .none else { return }
-        let keep = selected
-        query = input.stringValue
-        results = mode.search(query)
-        selected = min(keep, max(0, results.count - 1))
+        searchKeepingSelection()
         refresh()
     }
 
     /// Re-runs the search for the current text keeping the selection where possible, e.g. after a config reload.
     func reloadResults() {
-        let keep = selected
-        query = input.stringValue
-        results = mode.search(query)
-        selected = min(keep, max(0, results.count - 1))
-        offset = min(offset, selected)
+        searchKeepingSelection()
         refresh()
         if overlay == .actions, menuField.currentEditor() != nil { return }
         makeFirstResponder(input)
         (input.currentEditor() as? NSTextView)?.insertionPointColor = NSColor(config.appearance.foreground)
+    }
+
+    private func searchKeepingSelection() {
+        let ids = results.selectionIDs
+        let id = ids.flatMap { $0.indices.contains(selected) ? $0[selected] : nil }
+        query = input.stringValue
+        results = mode.search(query)
+        if let id, let index = results.selectionIDs?.firstIndex(of: id) { selected = index }
+        else { selected = min(selected, max(0, results.count - 1)) }
+        if ids != nil || results.selectionIDs != nil {
+            offset = max(0, min(offset, results.count - rows.count, selected))
+            if selected >= offset + rows.count { offset = max(0, selected - rows.count + 1) }
+        } else {
+            offset = min(offset, selected)
+        }
     }
 
     func controlTextDidChange(_ obj: Notification) {

@@ -336,6 +336,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Caffeinate.toggle()
                 if panel.isVisible { panel.updateResults() }
             },
+            Command(id: "macos:procs", title: "macos:procs", keepsOpen: true) { [unowned self] in
+                processMonitor.open(.procs)
+            },
+            Command(id: "macos:ports", title: "macos:ports", keepsOpen: true) { [unowned self] in
+                processMonitor.open(.ports)
+            },
         ]
         return (list + activeExtensions.flatMap { $0.qualifiedCommands }).filter { !config.disabledCommands.contains($0.id) }
     }
@@ -386,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var dictionary = DictionaryExtension(host: extensionHost) { [unowned self] in panel.isVisible }
     /// Kept by name: the files extension opens PDFs through it.
     private lazy var pdf = PDFExtension(host: extensionHost)
+    private lazy var processMonitor = ProcessMonitor(host: extensionHost) { [unowned self] in config.macosRefresh }
     private lazy var extensionHost: ExtensionHost = {
         ExtensionHost(
             present: { [unowned self] mode, query in toggle(mode, named: mode.name, query: query) },
