@@ -80,9 +80,8 @@ final class AskExtension: LauncherExtension {
         let shown = Chat.visible(answer)
         let answered = !question.isEmpty && (typed.isEmpty || typed == question)
         if !answered {
-            let hint = typed.isEmpty ? "Type a question, then press Return to ask \(brand)." : "Return asks \(brand):\n\n\(typed)"
             return PanelItem(title: typed.isEmpty ? "Ask" : typed, iconPath: nil, symbol: "questionmark.bubble", image: logo, keepsOpen: true,
-                             detail: { PanelDetail(id: "ask\u{1}hint\u{1}" + typed, preview: .text(hint), wrapsWords: true) },
+                             detail: { PanelDetail(id: "ask\u{1}hint", preview: .text("")) },
                              launchTitle: "Ask " + brand) { [unowned self] in
                 guard !typed.isEmpty else { return }
                 ask(typed)
