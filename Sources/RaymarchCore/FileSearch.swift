@@ -1,15 +1,17 @@
 import Foundation
 
-/// Spotlight queries for file names, and the ranking of what comes back.
+/// Spotlight queries for file names, and the filtering and ranking of what comes back.
 public enum FileSearch {
-    /// A Spotlight query matching names with a word starting with each typed word, e.g. "inv 2024" finds
-    /// "Invoice-2024.pdf". Word-start matching uses Spotlight's index, unlike a substring match, so it
-    /// answers in milliseconds. Apps are left out: the launcher lists those already. nil when nothing is typed.
+    /// A Spotlight query matching names with a word starting with any typed word. Spotlight cannot search
+    /// the folders of a path, so the other words are checked afterwards with `matches`: "proj home" asks
+    /// for names with "proj" or "home" and keeps ~/projects/homelab. Word-start matching uses Spotlight's
+    /// index, unlike a substring match, so it answers in milliseconds. Apps are left out: the launcher
+    /// lists those already. nil when nothing is typed.
     public static func query(for text: String) -> String? {
         let words = text.split(whereSeparator: \.isWhitespace).map { escape(String($0)) }.filter { !$0.isEmpty }
         guard !words.isEmpty else { return nil }
-        let names = words.map { "kMDItemFSName == \"\($0)*\"cdw" }
-        return (names + ["kMDItemContentType != \"com.apple.application-bundle\""]).joined(separator: " && ")
+        let names = words.map { "kMDItemFSName == \"\($0)*\"cdw" }.joined(separator: " || ")
+        return "(\(names)) && kMDItemContentType != \"com.apple.application-bundle\""
     }
 
     /// Backslashes the characters Spotlight treats specially inside a quoted value.
@@ -41,36 +43,50 @@ public enum FileSearch {
         public var name: String { (path as NSString).lastPathComponent }
     }
 
-    /// Best first: names that start with what was typed, then ones opened most recently, then ones
-    /// changed most recently, then shorter names.
-    public static func rank(_ hits: [Hit], for text: String) -> [Hit] {
+    /// Best first: names that start with what was typed, then names matching more of the typed words,
+    /// then files opened from the launcher often and lately (`usage`, a UsageStats value by path), then
+    /// files under an earlier folder of `prefer`, so one copy of a file kept in several places leads.
+    /// Then ones opened most recently, ones changed most recently, and shorter names.
+    public static func rank(_ hits: [Hit], for text: String, prefer: [String] = [],
+                            usage: (String) -> Double = { _ in 0 }) -> [Hit] {
         let typed = text.trimmingCharacters(in: .whitespaces).lowercased()
-        func key(_ h: Hit) -> (Bool, Date, Date, Int) {
-            (h.name.lowercased().hasPrefix(typed), h.lastUsed ?? .distantPast, h.modified ?? .distantPast, -h.name.count)
+        let words = typed.split(whereSeparator: \.isWhitespace)
+        let keyed = hits.map { h in
+            (hit: h, prefix: h.name.lowercased().hasPrefix(typed), words: words.count { hasWord(h.name, $0) },
+             usage: usage(h.path),
+             place: prefer.firstIndex { h.path == $0 || h.path.hasPrefix($0 + "/") } ?? prefer.count)
         }
-        return hits.sorted { a, b in
-            let x = key(a), y = key(b)
-            if x.0 != y.0 { return x.0 }
-            if x.1 != y.1 { return x.1 > y.1 }
-            if x.2 != y.2 { return x.2 > y.2 }
-            return x.3 > y.3
-        }
+        return keyed.sorted { x, y in
+            if x.prefix != y.prefix { return x.prefix }
+            if x.words != y.words { return x.words > y.words }
+            if x.usage != y.usage { return x.usage > y.usage }
+            if x.place != y.place { return x.place < y.place }
+            let a = x.hit, b = y.hit
+            if a.lastUsed != b.lastUsed { return a.lastUsed ?? .distantPast > b.lastUsed ?? .distantPast }
+            if a.modified != b.modified { return a.modified ?? .distantPast > b.modified ?? .distantPast }
+            return a.name.count < b.name.count
+        }.map(\.hit)
     }
 
-    /// Whether a name still matches typed text by the same rule as the query: each word starts a word
-    /// of the name. Earlier results are filtered with this while a new query runs, so the list never blinks.
-    public static func matches(_ name: String, _ text: String) -> Bool {
-        // Words start after punctuation, between letters and digits, and at a capital after a lowercase letter.
-        let chars = Array(name), lower = Array(name.lowercased())
-        guard chars.count == lower.count else { return name.lowercased().contains(text.lowercased()) }
-        let starts = chars.indices.filter { i in
+    /// Whether a path matches typed text: each word starts a word of the path below `home` (a folder or
+    /// the name), and at least one starts a word of the name, as the query asked. What Spotlight returns
+    /// is filtered with this, and so are earlier results while a new query runs, so the list never blinks.
+    public static func matches(_ path: String, _ text: String, home: String) -> Bool {
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace)
+        let below = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count)) : path
+        return words.contains { hasWord((path as NSString).lastPathComponent, $0) } && words.allSatisfy { hasWord(below, $0) }
+    }
+
+    /// Whether a word of `s` starts with `word` (lowercase). Words start after punctuation, between
+    /// letters and digits, and at a capital after a lowercase letter.
+    static func hasWord(_ s: String, _ word: Substring) -> Bool {
+        let chars = Array(s), lower = Array(s.lowercased()), w = Array(word)
+        guard chars.count == lower.count else { return s.lowercased().contains(word) }
+        return chars.indices.contains { i in
+            guard i + w.count <= lower.count, Array(lower[i..<i + w.count]) == w else { return false }
             guard i > 0 else { return true }
             let a = chars[i - 1], b = chars[i]
             return !(a.isLetter || a.isNumber) || a.isNumber != b.isNumber || (a.isLowercase && b.isUppercase)
-        }
-        return text.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy { word in
-            let w = Array(word)
-            return starts.contains { s in s + w.count <= lower.count && Array(lower[s..<s + w.count]) == w }
         }
     }
 

@@ -529,11 +529,14 @@ public struct Config {
     reverse_limit = 30           # the most words shown
 
     # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
-    # matches the start of a word in the name, so "inv 24" finds "Invoice-2024.pdf".
+    # matches the start of a word in the name or in a folder above it, and at least one must be in the
+    # name: "inv 24" finds "Invoice-2024.pdf", and "proj home" finds ~/projects/homelab. Files opened
+    # from here often and lately come first.
     [extensions.files]
     enabled = true
     paths = ["~"]                        # folders searched, with everything under them
     exclude = ["Library", "node_modules"] # folders skipped wherever they are; hidden ones always are
+    prefer = []                          # folders whose files come first, the earliest first, e.g. ["~/Notes"]: for a file kept in several places
     max_results = 8
     min_length = 2                       # characters typed before files are searched
 

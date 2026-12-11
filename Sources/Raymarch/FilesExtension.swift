@@ -13,6 +13,10 @@ final class FilesExtension: LauncherExtension {
     private let host: ExtensionHost
     private var scopes: [String] = []
     private var excluded: Set<String> = []
+    private var prefer: [String] = []
+    /// Files opened from the launcher, by path: they rank first. Kept in files.json beside usage.json.
+    private var usage = (try? UsageStats.load(from: FilesExtension.usageURL)) ?? UsageStats()
+    private static let usageURL = UsageStats.storeURL.deletingLastPathComponent().appendingPathComponent("files.json")
     private var maxResults = 8
     private var minLength = 2
 
@@ -36,6 +40,8 @@ final class FilesExtension: LauncherExtension {
     func apply(_ s: ExtensionSettings) throws {
         scopes = try s.strings("paths").map { ($0 as NSString).expandingTildeInPath }
         excluded = Set(try s.strings("exclude"))
+        prefer = try s.strings("prefer").map { ($0 as NSString).expandingTildeInPath }
+        usage.prune()
         maxResults = max(1, try s.int("max_results"))
         minLength = max(1, try s.int("min_length"))
         answered = ""
@@ -54,17 +60,17 @@ final class FilesExtension: LauncherExtension {
         let text = query.trimmingCharacters(in: .whitespaces)
         guard text.count >= minLength, let spotlight = FileSearch.query(for: text) else { return [] }
         if text != asked { search(text, spotlight) }
-        let shown = text == answered ? hits : hits.filter { FileSearch.matches($0.name, text) }
+        let shown = text == answered ? hits : hits.filter { FileSearch.matches($0.path, text, home: home) }
         return shown.prefix(maxResults).map(item)
     }
 
     private func search(_ text: String, _ spotlight: String) {
         asked = text
-        let scopes = scopes, excluded = excluded, limit = maxResults
-        runner.run(spotlight, scopes: scopes) { [weak self] found in
-            // Off the main thread: drop the noise and rank, then hand over what will be shown.
-            let kept = FileSearch.rank(found.filter { !FileSearch.isNoise($0.path, excluded: excluded) }, for: text)
-            let top = Array(kept.prefix(limit * 2))
+        let scopes = scopes, excluded = excluded, limit = maxResults, home = home, prefer = prefer, usage = usage
+        // Off the main thread: drop the noise and what the folder words rule out, rank, then hand over what will be shown.
+        let keep: @Sendable (String) -> Bool = { !FileSearch.isNoise($0, excluded: excluded) && FileSearch.matches($0, text, home: home) }
+        runner.run(spotlight, scopes: scopes, keep: keep) { [weak self] found in
+            let top = Array(FileSearch.rank(found, for: text, prefer: prefer) { usage.value($0) }.prefix(limit * 2))
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.asked == text else { return }
@@ -81,7 +87,11 @@ final class FilesExtension: LauncherExtension {
     private func item(_ hit: FileSearch.Hit) -> PanelItem {
         PanelItem(title: hit.name, iconPath: nil, image: icon(hit.path),
                   kind: ItemKind(label: FileSearch.folder(of: hit.path, home: home), standalone: true),
-                  restoresFocus: false) { [opener] in
+                  restoresFocus: false) { [unowned self] in
+            usage.record(hit.path)
+            do { try usage.save(to: Self.usageURL) } catch { NSLog("raymarch: could not save file usage: \(error)") }
+            answered = ""
+            asked = ""
             if !opener(hit.path) { NSWorkspace.shared.open(URL(fileURLWithPath: hit.path)) }
         }
     }
@@ -103,8 +113,8 @@ final class FilesExtension: LauncherExtension {
 private final class Runner: @unchecked Sendable {
     private let queue = DispatchQueue(label: "raymarch.files", qos: .userInitiated)
     private let state = OSAllocatedUnfairLock<(generation: Int, running: MDQuery?)>(uncheckedState: (0, nil))
-    /// How many results Spotlight is asked for, before noise is dropped and the rest ranked.
-    private let fetch = 300
+    /// How many results Spotlight is asked for, before `keep` drops some and the rest are ranked.
+    private let fetch = 3000
 
     func cancel() {
         state.withLockUnchecked { s in
@@ -113,7 +123,8 @@ private final class Runner: @unchecked Sendable {
         }
     }
 
-    func run(_ spotlight: String, scopes: [String], done: @escaping @Sendable ([FileSearch.Hit]) -> Void) {
+    func run(_ spotlight: String, scopes: [String], keep: @escaping @Sendable (String) -> Bool,
+             done: @escaping @Sendable ([FileSearch.Hit]) -> Void) {
         let generation = state.withLockUnchecked { s -> Int in
             s.generation += 1
             if let q = s.running { MDQueryStop(q) }
@@ -134,11 +145,10 @@ private final class Runner: @unchecked Sendable {
             guard current else { return }
             var hits: [FileSearch.Hit] = []
             let n = MDQueryGetResultCount(q)
-            hits.reserveCapacity(n)
             for i in 0..<n {
                 guard let raw = MDQueryGetResultAtIndex(q, i) else { continue }
                 let item = unsafeBitCast(raw, to: MDItem.self)
-                guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String else { continue }
+                guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String, keep(path) else { continue }
                 hits.append(FileSearch.Hit(path: path, lastUsed: MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date,
                                            modified: MDItemCopyAttribute(item, kMDItemContentModificationDate) as? Date))
             }
