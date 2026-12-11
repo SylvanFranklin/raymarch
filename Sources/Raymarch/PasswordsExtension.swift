@@ -24,6 +24,10 @@ final class PasswordsExtension: LauncherExtension {
     private var interval = 300.0
     private var keepassxcDatabase = "", keepassxcKeyFile = ""
     private var browser = true
+    /// audit_plaintext: passwords:audit shows the passwords, and asks for the master password each time it opens.
+    private var auditPlaintext = true
+    /// The master password was typed for passwords:audit since the launcher opened.
+    private var auditUnlocked = false
 
     private var vault: Vault?
     /// The vault's entries that are not deleted, by title.
@@ -49,6 +53,7 @@ final class PasswordsExtension: LauncherExtension {
         keepassxcDatabase = try s.path("keepassxc_database")
         keepassxcKeyFile = try s.path("keepassxc_key_file")
         browser = try s.bool("browser")
+        auditPlaintext = try s.bool("audit_plaintext")
         var keys: [String: [String]] = [:]
         for action in BrowserBridge.defaultKeys.keys {
             keys[action] = try s.strings("browser_" + action).map { text in
@@ -67,6 +72,8 @@ final class PasswordsExtension: LauncherExtension {
         _ = unlockSaved()
     }
 
+    func panelDidClose() { auditUnlocked = false }
+
     func disable() {
         close()
         stopBridge()
@@ -80,7 +87,7 @@ final class PasswordsExtension: LauncherExtension {
          Command(id: "import", title: "import", keepsOpen: true) { [unowned self] in chooseImport() },
          Command(id: "browser_setup", title: "browser_setup", keepsOpen: true) { [unowned self] in browserSetup() },
          Command(id: "sites", title: "sites", keepsOpen: true) { [unowned self] in showSites() },
-         Command(id: "audit", title: "audit", keepsOpen: true) { [unowned self] in showAudit() },
+         Command(id: "audit", title: "audit", keepsOpen: true) { [unowned self] in openAudit() },
          Command(id: "lock", title: "lock", keepsOpen: true) { [unowned self] in lock() }]
     }
 
@@ -448,6 +455,33 @@ final class PasswordsExtension: LauncherExtension {
         }
     }
 
+    /// passwords:audit. With audit_plaintext it shows the passwords, so the master password is asked
+    /// for first, each time the launcher opens it, even with the vault's key in the keychain.
+    private func openAudit() {
+        guard auditPlaintext else { showAudit(); return }
+        // A locked vault asks for the master password to open, which is enough.
+        guard unlockSaved() else { ready { [unowned self] in auditUnlocked = true; showAudit() }; return }
+        askAuditPassword("passwords:audit shows the passwords in plain text.")
+    }
+
+    private func askAuditPassword(_ info: String) {
+        prompt.ask("Unlock the audit", info, [.secret("Master password")], button: "Unlock", symbol: "checklist",
+                   cancel: { [unowned self] in host.root("") }) { [unowned self] typed in
+            do {
+                _ = try Vault.unlock(at: directory, password: typed[0])
+                auditUnlocked = true
+                showAudit()
+            } catch VaultError.wrongPassword {
+                askAuditPassword("Wrong master password. Try again.")
+            } catch {
+                failed("The vault did not open: \(error)") { [unowned self] in askAuditPassword("Type the master password again.") }
+            }
+        }
+    }
+
+    /// Whether the audit shows passwords in plain text now.
+    private var showsPlaintext: Bool { auditPlaintext && auditUnlocked }
+
     /// Lists what to clean up: copies, old passwords of a login, reused, empty, weak and unused entries.
     /// Enter on one shows its entries.
     private func showAudit(_ query: String = "") {
@@ -491,7 +525,9 @@ final class PasswordsExtension: LauncherExtension {
                 let name = PasswordList.entryTitle(e.title, url: e.url, username: e.username)
                 var label = use.last.map { "filled " + when($0) } ?? "changed " + when(e.modified)
                 if list.count > 1, f.kind != .reused { label = (i == 0 ? "likely current · " : "likely old · ") + label }
-                var item = PanelItem(title: e.username.isEmpty || e.username == name ? name : "\(name) · \(e.username)", iconPath: nil,
+                var title = e.username.isEmpty || e.username == name ? name : "\(name) · \(e.username)"
+                if showsPlaintext { title += "  ⟶  " + (e.password.isEmpty ? "(no password)" : e.password) }
+                var item = PanelItem(title: title, iconPath: nil,
                                      symbol: i == 0 && list.count > 1 && f.kind != .reused ? "checkmark.seal" : "key",
                                      kind: ItemKind(label: label, standalone: true), keepsOpen: true,
                                      detail: { [unowned self] in auditDetail(e, use: use, letter: letters[e.password] ?? "", when: when) }) { [unowned self] in
@@ -523,6 +559,7 @@ final class PasswordsExtension: LauncherExtension {
         if !e.url.isEmpty { info.append(("Address", e.url, nil)) }
         let strength = e.password.isEmpty ? "none" : Audit.weak(e.password) ? "weak" : "ok"
         info.append(("Password", e.password.isEmpty ? "none" : "\(letter) · \(e.password.count) characters · \(strength)", nil))
+        if showsPlaintext, !e.password.isEmpty { info.append(("Plain text", e.password, nil)) }
         if !e.totp.isEmpty { info.append(("One-time codes", "yes", nil)) }
         info.append(("Changed", date(e.modified), nil))
         info.append(("Made", date(e.created), nil))
@@ -531,8 +568,9 @@ final class PasswordsExtension: LauncherExtension {
         if let vault {
             for v in vault.history(e.id).prefix(3) { info.append(("Page", v.url, nil)) }
         }
-        let text = e.notes.isEmpty ? "Same letter, same password. ⌘C copies the password; ⌘↩ opens the site to try it." : e.notes
-        return PanelDetail(id: "audit-" + e.id.uuidString, preview: .text(text), wrapsWords: true, information: info)
+        var text = e.notes.isEmpty ? "Same letter, same password. ⌘C copies the password; ⌘↩ opens the site to try it." : e.notes
+        if showsPlaintext { text = (e.password.isEmpty ? "(no password)" : e.password) + "\n\n" + text }
+        return PanelDetail(id: "audit-" + e.id.uuidString + (showsPlaintext ? "-plain" : ""), preview: .text(text), wrapsWords: true, information: info)
     }
 
     /// What can be done with one entry of a finding. Deleting asks again, since it reaches every device.
