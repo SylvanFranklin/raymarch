@@ -42,6 +42,9 @@ public struct Config {
     public var commandSymbols: [String: String]
     /// Ids of commands that are off: not listed, and their hotkeys do nothing.
     public var disabledCommands: Set<String>
+    /// [buried]: apps (by name) and commands (by id) left out of the root search; raymarch:dredge lists them.
+    public var buriedApps: [String]
+    public var buriedCommands: [String]
     /// Commands defined under [scripts.<id>], keyed by id without the "script:" prefix.
     public var scripts: [String: ScriptCommand]
     /// Global hotkeys set for apps, keyed by app name as written.
@@ -185,7 +188,8 @@ public struct Config {
             setAlias: try combos("set_alias"),
             copy: try combos("copy"),
             uninstall: try combos("uninstall"),
-            disableCommand: try combos("disable_command")
+            disableCommand: try combos("disable_command"),
+            bury: try combos("bury")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
             try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
@@ -215,6 +219,8 @@ public struct Config {
         }
         commandSymbols = try stringTable("commands", "symbols")
         disabledCommands = Set(try strings("commands", "disabled"))
+        buriedApps = try strings("buried", "apps")
+        buriedCommands = try strings("buried", "commands")
         scripts = try ScriptCommand.parse(root["scripts"])
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")

@@ -33,6 +33,15 @@ import Testing
         #expect(Chat.visible(" Four ") == "Four")
     }
 
+    @Test func buriedAndItsKeys() throws {
+        let d = Config.standard
+        #expect(d.buriedApps.isEmpty && d.buriedCommands.isEmpty)
+        #expect(d.keybinds.bury.map(\.configString) == ["cmd+b"])
+        #expect(d.keybinds.setHotkey.map(\.configString) == ["cmd+h"])
+        let c = try Config.parse("[buried]\napps = [\"Safari\"]\ncommands = [\"macos:sleep\"]")
+        #expect(c.buriedApps == ["Safari"] && c.buriedCommands == ["macos:sleep"])
+    }
+
     @Test func settingsHaveDefaults() throws {
         let s = try #require(Config.standard.extensions["ai"])
         #expect(s.enabled == false)

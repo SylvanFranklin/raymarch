@@ -60,7 +60,7 @@ public enum CommandDescriptions {
         "downloads:show_last_media": "Show the most recently downloaded image or video",
 
         "ai:self_modify": "Ask an AI agent to change Raymarch itself; edit the launcher's code",
-        "ai:home_agent": "Ask an AI agent to do a task in the home folder",
+        "raymarch:dredge": "Find apps and commands hidden from the search (buried) and put them back; unhide, restore",
         "ai:close_self_modify": "Stop and close the agent that changes Raymarch",
         "raymarch:restart": "Restart Raymarch; relaunch and reload the launcher",
         "raymarch:self_update": "Update Raymarch to the newest version",

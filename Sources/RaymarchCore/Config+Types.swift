@@ -44,7 +44,7 @@ extension Config {
         public var working: RGBA
         /// Title and spinner of an agent ai:self_modify started.
         public var selfModify: RGBA
-        /// Title of a finished agent (self_modify, home_agent) leading the root search until opened.
+        /// Title of a finished agent (self_modify) leading the root search until opened.
         public var finishedAgent: RGBA
         /// Title of an agent that is blocked: it waits for you.
         public var blockedAgent: RGBA
@@ -114,6 +114,8 @@ extension Config {
         public var uninstall: [KeyCombo]
         /// On a command: add it to commands.disabled, so it is not listed and its hotkeys do nothing.
         public var disableCommand: [KeyCombo]
+        /// On an app or a command: add it to [buried], so the root search leaves it out.
+        public var bury: [KeyCombo]
     }
 
     public struct ColorPicker {

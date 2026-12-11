@@ -36,7 +36,10 @@ extension AppDelegate {
 
     func catalog(at now: Date) -> Catalog {
         var c = catalogStore ?? {
-            let hits = commands.map(Hit.command) + apps.map(Hit.app)
+            // Buried apps and commands ([buried]) are left out; raymarch:dredge lists them.
+            let buriedApps = Set(config.buriedApps.map { $0.lowercased() }), buriedCommands = Set(config.buriedCommands)
+            let hits = commands.filter { !buriedCommands.contains($0.id) }.map(Hit.command)
+                + apps.filter { !buriedApps.contains($0.name.lowercased()) }.map(Hit.app)
             let names = hits.map { switch $0 { case .app(let a): a.name; case .command(let c): c.title } }
             let appAliases = Swift.Dictionary(config.appAliases.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: +)
             let aliases = hits.map { hit -> [String] in
@@ -174,6 +177,7 @@ extension AppDelegate {
                 recordLaunch(key)
             }
             row.setAlias = { [unowned self] in presentAliasMode(.app(entry.name)) }
+            row.bury = { [unowned self] in bury(.app(entry.name)) }
             row.aliases = aliases(for: .app(entry.name))
             if uninstallOn, UninstallExtension.offers(entry.path) {
                 row.uninstall = { [unowned self] in uninstaller.review(path: entry.path, name: entry.name) }
@@ -191,6 +195,7 @@ extension AppDelegate {
                 if let typed, let withText = c.withText { withText(typed) } else { c.run() }
             }
             row.disable = { [unowned self] in disableCommand(c.id) }
+            row.bury = { [unowned self] in bury(.command(c.id)) }
             row.setAlias = { [unowned self] in presentAliasMode(.command(c.id)) }
             row.aliases = aliases(for: .command(c.id))
             return row

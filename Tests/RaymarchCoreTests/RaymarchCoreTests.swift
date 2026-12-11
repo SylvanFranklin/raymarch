@@ -365,7 +365,7 @@ import Testing
 
     @Test func actionKeybindDefaults() {
         let k = Config.standard.keybinds
-        #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+b")
+        #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+h")
         #expect(k.forceQuit.first?.configString == "cmd+f" && k.quit.first?.configString == "cmd+q")
         #expect(k.restart.first?.configString == "cmd+r")
         #expect(k.zoomIn.map(\.configString) == ["cmd+=", "shift+cmd+="])

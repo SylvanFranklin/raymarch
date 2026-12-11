@@ -14,7 +14,7 @@ public struct SelfModifyRuns: Codable, Equatable, Sendable {
         public var finished = false
         /// When it was started; nil for runs saved before this was kept.
         public var since: Date? = nil
-        /// "home" for an agent ai:home_agent started; nil for a self_modify one.
+        /// "home" for an agent the old home_agent command started; nil for a self_modify one.
         public var kind: String? = nil
 
         // Saved under their old names, so lists from before keep loading.
