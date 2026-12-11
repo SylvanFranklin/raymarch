@@ -14,7 +14,8 @@ final class FilesExtension: LauncherExtension {
     private var scopes: [String] = []
     private var excluded: Set<String> = []
     private var prefer: [String] = []
-    /// Files opened from the launcher, by path: they rank first. Kept in files.json beside usage.json.
+    /// How often and how lately each file was opened from the launcher, by path, and each folder above
+    /// one: a file scores its own opens and half its folder's. Kept in files.json beside usage.json.
     private var usage = (try? UsageStats.load(from: FilesExtension.usageURL)) ?? UsageStats()
     private static let usageURL = UsageStats.storeURL.deletingLastPathComponent().appendingPathComponent("files.json")
     private var maxResults = 8
@@ -70,7 +71,7 @@ final class FilesExtension: LauncherExtension {
         // Off the main thread: drop the noise and what the folder words rule out, rank, then hand over what will be shown.
         let keep: @Sendable (String) -> Bool = { !FileSearch.isNoise($0, excluded: excluded) && FileSearch.matches($0, text, home: home) }
         runner.run(spotlight, scopes: scopes, keep: keep) { [weak self] found in
-            let top = Array(FileSearch.rank(found, for: text, prefer: prefer) { usage.value($0) }.prefix(limit * 2))
+            let top = Array(FileSearch.rank(found, for: text, prefer: prefer) { usage.value($0) + usage.value(($0 as NSString).deletingLastPathComponent) / 2 }.prefix(limit * 2))
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.asked == text else { return }
@@ -88,7 +89,7 @@ final class FilesExtension: LauncherExtension {
         PanelItem(title: hit.name, iconPath: nil, image: icon(hit.path),
                   kind: ItemKind(label: FileSearch.folder(of: hit.path, home: home), standalone: true),
                   restoresFocus: false) { [unowned self] in
-            usage.record(hit.path)
+            for path in [hit.path] + FileSearch.folders(above: hit.path, home: home) { usage.record(path) }
             do { try usage.save(to: Self.usageURL) } catch { NSLog("raymarch: could not save file usage: \(error)") }
             answered = ""
             asked = ""

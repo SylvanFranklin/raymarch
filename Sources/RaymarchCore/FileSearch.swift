@@ -44,7 +44,7 @@ public enum FileSearch {
     }
 
     /// Best first: names that start with what was typed, then names matching more of the typed words,
-    /// then files opened from the launcher often and lately (`usage`, a UsageStats value by path), then
+    /// then files opened from the launcher often and lately (`usage`, a score by path), then
     /// files under an earlier folder of `prefer`, so one copy of a file kept in several places leads.
     /// Then ones opened most recently, ones changed most recently, and shorter names.
     public static func rank(_ hits: [Hit], for text: String, prefer: [String] = [],
@@ -66,6 +66,18 @@ public enum FileSearch {
             if a.modified != b.modified { return a.modified ?? .distantPast > b.modified ?? .distantPast }
             return a.name.count < b.name.count
         }.map(\.hit)
+    }
+
+    /// The folders above a path up to `home`, nearest first; none for a path outside it. Opening a file
+    /// counts for these too, as zoxide counts a visit, so the folders worked in rise.
+    public static func folders(above path: String, home: String) -> [String] {
+        guard path.hasPrefix(home + "/") else { return [] }
+        var out: [String] = [], dir = (path as NSString).deletingLastPathComponent
+        while dir.count > home.count {
+            out.append(dir)
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        return out
     }
 
     /// Whether a path matches typed text: each word starts a word of the path below `home` (a folder or

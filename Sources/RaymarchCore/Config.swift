@@ -531,7 +531,7 @@ public struct Config {
     # Files: names from the Spotlight index, listed after apps and commands as you type. Each word typed
     # matches the start of a word in the name or in a folder above it, and at least one must be in the
     # name: "inv 24" finds "Invoice-2024.pdf", and "proj home" finds ~/projects/homelab. Files opened
-    # from here often and lately come first.
+    # from here often and lately come first, and so do files in the folders of those, as with zoxide.
     [extensions.files]
     enabled = true
     paths = ["~"]                        # folders searched, with everything under them

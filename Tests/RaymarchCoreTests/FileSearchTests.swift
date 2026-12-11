@@ -57,6 +57,8 @@ import Testing
         #expect(!matches("Lab/projects/homelab/README.md", "proj home"))
         #expect(!matches("Lab/projects/homelab", "proj home xyz"))
         #expect(!matches("Lab/reprojects/homelab", "proj home"))
+        #expect(FileSearch.folders(above: "/Users/me/Lab/projects/a.md", home: home) == ["/Users/me/Lab/projects", "/Users/me/Lab"])
+        #expect(FileSearch.folders(above: "/tmp/a.md", home: home) == [])
         // The home folder's own path is not searched.
         #expect(!matches("notes.txt", "users notes"))
         #expect(FileSearch.folder(of: "/Users/me/Documents/a.txt", home: "/Users/me") == "~/Documents")
