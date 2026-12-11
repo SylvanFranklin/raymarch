@@ -245,6 +245,7 @@ extension Config {
     "passwords:lock" = "lock"
     "pdf:open" = "doc.richtext"
     "spotify:play_pause" = "playpause"
+    "steam:games" = "gamecontroller"
     "transcribe:record" = "mic"
     "transcribe:record_send" = "return"
     "transcribe:history" = "text.quote"
@@ -494,6 +495,15 @@ extension Config {
     # Spotify: spotify:play_pause toggles playback. The first use asks for Automation permission.
     [extensions.spotify]
     enabled = false
+
+    # Steam: steam:games lists the games installed in Steam's libraries (path, and each library in its
+    # steamapps/libraryfolders.vdf); type to search them, Enter starts one through Steam.
+    [extensions.steam]
+    enabled = false
+    path = "~/Library/Application Support/Steam"
+    root_search = true     # also list games matching the root search, after the apps
+    min_length = 2         # characters typed before the root search lists games
+    placeholder = "search Steam games"
 
     # Taildrop through the tailscale CLI: taildrop:send sends the files selected in Finder (or copied
     # files, or ones picked in an open panel) to a device you choose; taildrop:receive moves waiting
