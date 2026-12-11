@@ -4,7 +4,8 @@ import VaultKit
 
 /// Raymarch's own password manager (the Vault submodule): entries sealed on disk with a key that the
 /// master password opens, and synced between your devices inside the tailnet. passwords:search lists the
-/// entries; Enter pastes the password, as keepassxc:search does. passwords:username pastes the user name.
+/// entries; Enter pastes the password, as keepassxc:search does, and ⌘↩ (open_in_app) pastes the user name
+/// (paste_other). passwords:username pastes the user name, and ⌘↩ the password.
 /// The vault's key lives in the keychain, so the master password is asked for once on each device.
 /// The browser extension (passwords:browser_setup) asks this app for the logins of a page through a socket
 /// that only this user can open; passwords:sites lists the pages where it filled one.
@@ -17,6 +18,8 @@ final class PasswordsExtension: LauncherExtension {
     private let host: ExtensionHost
     private var directory = Vault.defaultDirectory
     private var paste = true
+    /// paste_other: ⌘↩ (keybinds.open_in_app) on an entry pastes the other field.
+    private var pasteOther = true
     private var clearAfter = 30.0
     private var placeholder = ""
     private var syncs = true
@@ -48,6 +51,7 @@ final class PasswordsExtension: LauncherExtension {
         syncs = on
         interval = every
         paste = try s.bool("paste")
+        pasteOther = try s.bool("paste_other")
         clearAfter = try s.double("clear_after")
         placeholder = try s.string("placeholder")
         keepassxcDatabase = try s.path("keepassxc_database")
@@ -140,6 +144,12 @@ final class PasswordsExtension: LauncherExtension {
                 // The copy keybind (⌘C) copies the same text and does not paste it.
                 if !text.isEmpty {
                     item.copy = (wanted == .password ? "Copy Password" : "Copy User Name", { [unowned self] in fill(text, paste: false) })
+                }
+                // ⌘↩ (open_in_app) pastes the other field: the user name from passwords:search.
+                let other = wanted == .password ? e.username : e.password
+                if pasteOther, !other.isEmpty {
+                    let verb = paste ? "Paste" : "Copy"
+                    item.openInApp = (wanted == .password ? "\(verb) User Name" : "\(verb) Password", { [unowned self] in fill(other, paste: paste) })
                 }
                 return item
             }
