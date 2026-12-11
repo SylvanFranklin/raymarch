@@ -219,6 +219,7 @@ extension Config {
     "dictionary:reverse" = "text.magnifyingglass"
     "raymarch:settings" = "gearshape"
     "raymarch:keybinds" = "keyboard"
+    "raymarch:extensions" = "puzzlepiece.extension"
     "raymarch:usage" = "chart.bar"
     "raymarch:pick_icon" = "photo.on.rectangle"
     "ai:self_modify" = "raymarch"
@@ -289,6 +290,7 @@ extension Config {
     enabled = true
     settings = true                      # list raymarch:settings
     keybinds = true                      # list raymarch:keybinds
+    extensions = true                    # list raymarch:extensions: every extension; Enter turns one on or off
     # ai:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
     # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
     # to show in the launcher. ai:close_self_modify ends the Rex sessions of all those agents.

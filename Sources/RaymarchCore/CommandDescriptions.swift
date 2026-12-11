@@ -68,6 +68,7 @@ public enum CommandDescriptions {
         "raymarch:usage": "Show how often each command was run; statistics",
         "raymarch:settings": "Show and change the Raymarch settings; configuration, preferences",
         "raymarch:keybinds": "Show the keyboard shortcuts and hotkeys; key bindings",
+        "raymarch:extensions": "Turn extensions on or off; enable or disable plugins",
 
         "brew:install": "Install a package or app with Homebrew",
         "brew:uninstall": "Remove a package or app installed with Homebrew",

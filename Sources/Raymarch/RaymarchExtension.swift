@@ -5,7 +5,8 @@ import RaymarchCore
 /// raymarch:self_update upgrades Raymarch and raymarch-transcribe with Homebrew in the background
 /// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
-/// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list. Enter flips a
+/// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list; raymarch:extensions
+/// lists the extensions, and Enter turns one on or off (its enabled setting). Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
@@ -31,7 +32,7 @@ final class RaymarchExtension: LauncherExtension {
     /// Why the last agent didn't start, shown in the prompt until something is typed.
     private var selfModifyError: String?
     /// Whether raymarch:settings and raymarch:keybinds are listed.
-    private var showSettings = true, showKeybinds = true
+    private var showSettings = true, showKeybinds = true, showExtensions = true
     private let update = SelfUpdate()
 
     /// The self_modify_* settings.
@@ -46,9 +47,10 @@ final class RaymarchExtension: LauncherExtension {
         .deletingLastPathComponent().deletingLastPathComponent().path)
 
     private enum List: String {
-        case settings, keybinds
+        case settings, keybinds, extensions
 
         func contains(_ s: Setting) -> Bool {
+            if self == .extensions { return s.table.count == 2 && s.table[0] == "extensions" && s.key == "enabled" }
             let shortcut = s.path == "hotkey" || s.table.first == "keybinds" || s.table.first == "hotkeys"
             return self == .keybinds ? shortcut : !shortcut
         }
@@ -71,6 +73,7 @@ final class RaymarchExtension: LauncherExtension {
         SelfModifyWatch.shared.opensAgent = try s.bool("self_modify_notify_opens_agent")
         showSettings = try s.bool("settings")
         showKeybinds = try s.bool("keybinds")
+        showExtensions = try s.bool("extensions")
     }
 
     var commands: [Command] {
@@ -88,8 +91,10 @@ final class RaymarchExtension: LauncherExtension {
          Command(id: "pick_icon", title: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
          Command(id: "usage", title: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
          Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
-         Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
-        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
+         Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
+         Command(id: "extensions", title: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
+        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
+            || ($0.id == "extensions" && !showExtensions) }
         return all
     }
 
@@ -360,16 +365,17 @@ final class RaymarchExtension: LauncherExtension {
             list = which
             listQuery = q
             let all = settings().filter(which.contains)
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.path)
-            return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
+            let name: (Setting) -> String = { which == .extensions ? $0.table[1] : $0.path }
+            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: name)
+            return PanelResults(count: shown.count) { [unowned self] i in row(shown[i], title: name(shown[i])) }
         }, onClose: { [unowned self] in
             host.root("")
         }, showsDetail: true)
     }
 
     /// A setting in the list: Enter flips a true/false one and opens the editor for any other.
-    private func row(_ s: Setting) -> PanelItem {
-        PanelItem(title: s.path, iconPath: nil, symbol: symbol(s), image: swatch(s),
+    private func row(_ s: Setting, title: String? = nil) -> PanelItem {
+        PanelItem(title: title ?? s.path, iconPath: nil, symbol: symbol(s), image: swatch(s),
                   kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true,
                   detail: { [unowned self] in detail(s) }) { [unowned self] in
             if let on = s.value.bool {
