@@ -442,13 +442,14 @@ extension Config {
     database = ""        # e.g. "~/Passwords.kdbx"
     key_file = ""        # empty = none
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
+    paste_other = true   # cmd+return (keybinds.open_in_app) on an entry pastes its user name
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     placeholder = "search passwords"
 
     # Passwords: Raymarch's own password manager. Entries are sealed on disk (ChaCha20-Poly1305) with a key
     # that the master password opens; the key is kept in the macOS keychain, so the master password is
     # asked for once on each device. passwords:search lists the entries; Enter pastes the password.
-    # passwords:username pastes the user name instead. passwords:add makes an entry with a random password.
+    # cmd+return pastes the user name. passwords:username pastes the user name instead, and cmd+return the password. passwords:add makes an entry with a random password.
     # passwords:import lists three sources: a KeePassXC database (needs keepassxc-cli), a Proton Pass
     # export (Settings › Export, no passphrase) and the CSV of Apple Passwords (File › Export All Passwords
     # to File). An import done twice, or on two devices, adds nothing twice. passwords:lock forgets the key
@@ -466,6 +467,7 @@ extension Config {
     enabled = false
     dir = ""             # where the vault is kept; empty = ~/Library/Application Support/raymarch-vault
     paste = true         # paste into the frontmost app; false only copies (pasting needs Accessibility)
+    paste_other = true   # cmd+return (keybinds.open_in_app) on an entry pastes the other field: the user name in passwords:search
     clear_after = 30     # seconds until the copied password is cleared from the clipboard; 0 = never
     sync = true          # sync with your other devices through Tailscale
     port = 47821         # TCP port of the sync, the same on every device
