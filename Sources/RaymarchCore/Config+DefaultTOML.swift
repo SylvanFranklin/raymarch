@@ -121,6 +121,7 @@ extension Config {
     scroll_down = ["ctrl+d"]            # down a third of the rows on screen; in an agent's terminal, forward half of it
     toggle_agents = ["ctrl+a"]          # show or hide coding agents (rex, herdr) in the root search
     open_in_app = ["cmd+return"]        # show the selected agent in rex or herdr
+    toggle = ["space"]                  # in raymarch:extensions, turn the selected extension on or off (as Enter does)
     close_agent = ["cmd+w"]             # on an agent or in its terminal preview, close its pane in rex
     # On a typed web address: save it (Actions > Save Link). Saved links show in the root search when the
     # typed text matches them; on a saved link the key removes it. They are kept in
@@ -290,7 +291,7 @@ extension Config {
     enabled = true
     settings = true                      # list raymarch:settings
     keybinds = true                      # list raymarch:keybinds
-    extensions = true                    # list raymarch:extensions: every extension; Enter turns one on or off
+    extensions = true                    # list raymarch:extensions: every extension with its commands; Enter or space (keybinds.toggle) turns one on or off
     # ai:self_modify: type a change and a Claude Code agent makes it in Raymarch's source, in a
     # new Rex session; Rex starts a headless server if none is running. Agents need the rex extension
     # to show in the launcher. ai:close_self_modify ends the Rex sessions of all those agents.

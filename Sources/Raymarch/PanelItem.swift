@@ -166,4 +166,6 @@ struct PanelMode {
     var onLeave: (() -> Void)? = nil
     /// Requires a fresh key press for a confirmation.
     var allowsLaunchRepeat = true
+    /// Its rows are on/off switches: keybinds.toggle flips the selected one instead of typing.
+    var toggles = false
 }

@@ -6,7 +6,7 @@ import RaymarchCore
 /// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
 /// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list; raymarch:extensions
-/// lists the extensions, and Enter turns one on or off (its enabled setting). Enter flips a
+/// lists the extensions, each one's commands beside the list; Enter (or keybinds.toggle, space) turns one on or off. Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
@@ -34,6 +34,8 @@ final class RaymarchExtension: LauncherExtension {
     /// Whether raymarch:settings and raymarch:keybinds are listed.
     private var showSettings = true, showKeybinds = true, showExtensions = true
     private let update = SelfUpdate()
+    /// An extension's commands by id, with their scope, e.g. "raymarch:settings"; set by the app delegate.
+    var extensionCommands: (String) -> [String] = { _ in [] }
 
     /// The self_modify_* settings.
     private struct SelfModify {
@@ -367,17 +369,19 @@ final class RaymarchExtension: LauncherExtension {
             let all = settings().filter(which.contains)
             let name: (Setting) -> String = { which == .extensions ? $0.table[1] : $0.path }
             let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: name)
-            return PanelResults(count: shown.count) { [unowned self] i in row(shown[i], title: name(shown[i])) }
+            return PanelResults(count: shown.count) { [unowned self] i in
+                which == .extensions ? row(shown[i], title: name(shown[i]), detail: extensionDetail) : row(shown[i])
+            }
         }, onClose: { [unowned self] in
             host.root("")
-        }, showsDetail: true)
+        }, showsDetail: true, toggles: which == .extensions)
     }
 
     /// A setting in the list: Enter flips a true/false one and opens the editor for any other.
-    private func row(_ s: Setting, title: String? = nil) -> PanelItem {
+    private func row(_ s: Setting, title: String? = nil, detail: ((Setting) -> PanelDetail)? = nil) -> PanelItem {
         PanelItem(title: title ?? s.path, iconPath: nil, symbol: symbol(s), image: swatch(s),
                   kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true,
-                  detail: { [unowned self] in detail(s) }) { [unowned self] in
+                  detail: { [unowned self] in (detail ?? self.detail)(s) }) { [unowned self] in
             if let on = s.value.bool {
                 if let error = write(s, literal: on ? "false" : "true") { NSLog("raymarch: \(error)") }
             } else {
@@ -405,6 +409,12 @@ final class RaymarchExtension: LauncherExtension {
             path.stroke()
             return true
         }
+    }
+
+    /// An extension in raymarch:extensions: the commands it adds, one a line.
+    private func extensionDetail(_ s: Setting) -> PanelDetail {
+        let id = s.table[1], commands = extensionCommands(id)
+        return PanelDetail(id: "extension \(id)", preview: .text(commands.isEmpty ? "No commands." : commands.joined(separator: "\n")))
     }
 
     /// What the setting is for, beside the list: its documentation, then its value, default and type.
