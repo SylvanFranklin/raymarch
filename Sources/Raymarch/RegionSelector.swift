@@ -3,29 +3,56 @@ import AppKit
 /// A drag over any display picks a rectangle. Each command gives the rectangle a border of its own, so the
 /// border shows which command is active. Escape, a right click or a click with no drag cancels.
 @MainActor
-final class RegionSelector {
+final class RegionSelector: NSObject {
     enum Border { case solid, dashed }
 
     private var windows: [NSWindow] = []
+    private var previousApp: NSRunningApplication?
     private var done: ((CGRect?) -> Void)?
 
     /// `done` gets the rectangle in the coordinates of screencapture -R (points, origin at the top left
-    /// of the main display), or nil after a cancel. The windows are off the screen before `done` runs.
-    func begin(border: Border, color: NSColor, done: @escaping (CGRect?) -> Void) {
-        guard windows.isEmpty else { return }
+    /// of the main display) once the windows are gone, or nil if cancelled or replaced.
+    func begin(border: Border, color: NSColor, returningTo app: NSRunningApplication? = nil,
+               done: @escaping (CGRect?) -> Void) {
+        let pending = self.done
         self.done = done
-        let top = NSScreen.screens.first?.frame.maxY ?? 0
-        for screen in NSScreen.screens {
+        previousApp = app ?? previousApp ?? (NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication)
+        // macOS can refuse activation from a hotkey. Use the same fallback as the launcher.
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            if AXIsProcessTrusted() {
+                let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+                AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            }
+        }
+        // Tearing down a panel can reset the system cursor to an arrow after its replacement
+        // sets the crosshair. Keep the panels even if the first shortcut is still activating us.
+        if windows.isEmpty { makeWindows() }
+        guard !windows.isEmpty else { cancel(); return }
+        for window in windows {
+            guard let view = window.contentView as? RegionView else { continue }
+            view.reset(border: border, color: color)
+            window.orderFront(nil)
+            window.makeFirstResponder(view)
+        }
+        let pointer = NSEvent.mouseLocation
+        (windows.first { NSMouseInRect(pointer, $0.frame, false) } ?? windows.first)?.makeKey()
+        NSCursor.crosshair.set()
+        pending?(nil)
+    }
+
+    private func makeWindows() {
+        let screens = NSScreen.screens
+        guard let top = screens.first?.frame.maxY else { return }
+        for screen in screens {
             let frame = screen.frame
             let view = RegionView(frame: NSRect(origin: .zero, size: frame.size))
-            view.border = border
-            view.color = color
             view.finish = { [weak self] rect in
                 self?.end(rect.map {
                     CGRect(x: frame.minX + $0.minX, y: top - (frame.minY + $0.maxY), width: $0.width, height: $0.height)
                 })
             }
-            let window = RegionWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let window = RegionWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.isOpaque = false
             // Almost clear: a fully clear window lets the clicks through to the windows below.
             window.backgroundColor = NSColor(white: 0, alpha: 0.01)
@@ -35,38 +62,78 @@ final class RegionSelector {
             window.isReleasedWhenClosed = false
             window.contentView = view
             window.setFrame(frame, display: true)
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(view)
+            window.acceptsMouseMovedEvents = true
             windows.append(window)
+        }
+
+        // AppKit can hide the panels without sending a mouse-up or Escape. End that selection
+        // before it can resurface on the next activation or keep stale display coordinates.
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didChangeScreenParametersNotification,
+                     NSWindow.didBecomeKeyNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: name, object: nil)
         }
     }
 
-    private func end(_ rect: CGRect?) {
+    @objc private func interrupted(_ notification: Notification) {
+        if notification.object is RegionWindow { return }
+        end(nil, restoreFocus: notification.name == NSApplication.didChangeScreenParametersNotification)
+    }
+
+    func cancel() { end(nil) }
+
+    private func end(_ rect: CGRect?, restoreFocus: Bool = true) {
         guard let done else { return }
         self.done = nil
-        windows.forEach { $0.orderOut(nil) }
+        NotificationCenter.default.removeObserver(self)
+        for window in windows {
+            (window.contentView as? RegionView)?.finish = nil
+            window.orderOut(nil)
+        }
         windows = []
         NSCursor.arrow.set()
+        if restoreFocus && NSApp.isActive { previousApp?.activate(options: []) }
+        previousApp = nil
         done(rect)
     }
 }
 
 private final class RegionWindow: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    override func becomeKey() {
+        super.becomeKey()
+        NSCursor.crosshair.set()
+        // Activation can restore the previous app's cursor after this method returns.
+        // Reassert once, only if the selection still owns keyboard focus.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, self.isKeyWindow, self.isVisible, NSApp.isActive else { return }
+            NSCursor.crosshair.set()
+        }
+    }
 }
 
 private final class RegionView: NSView {
-    var border = RegionSelector.Border.solid
-    var color = NSColor.white
+    private var border = RegionSelector.Border.solid
+    private var color = NSColor.white
     var finish: ((NSRect?) -> Void)?
     private var origin: NSPoint?
     private var selection = NSRect.zero
 
+    func reset(border: RegionSelector.Border, color: NSColor) {
+        self.border = border
+        self.color = color
+        origin = nil
+        selection = .zero
+        needsDisplay = true
+    }
+
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
 
     override func updateTrackingAreas() {
+        super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.activeAlways, .cursorUpdate, .mouseMoved, .inVisibleRect], owner: self))
     }
@@ -88,6 +155,7 @@ private final class RegionView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard origin != nil else { return } // release from a drag before a shortcut switch
         let rect = selection.integral
         finish?(rect.width >= 3 && rect.height >= 3 ? rect : nil)
     }

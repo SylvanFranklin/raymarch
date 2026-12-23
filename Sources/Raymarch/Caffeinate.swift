@@ -1,4 +1,5 @@
 import AppKit
+import RaymarchCore
 import IOKit.pwr_mgt
 
 /// Keeps the Mac and its display awake, as `caffeinate -di` does, until turned off or Raymarch quits.
@@ -11,10 +12,13 @@ enum Caffeinate {
 
     static var isOn: Bool { assertion != 0 }
 
-    static func toggle() { isOn ? off() : on() }
+    struct Active: Decodable {
+        let title, symbol, menuSymbol, tooltip: String
+    }
+    static let active = try? LuaPlugin.call("macos:caffeinate", "active", true, as: Active.self)
 
     static func on() {
-        guard !isOn else { return }
+        guard !isOn, let active else { return }
         var id: IOPMAssertionID = 0
         let result = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -25,8 +29,8 @@ enum Caffeinate {
         }
         assertion = id
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "Caffeinate on")
-        item.button?.toolTip = "Mac stays awake. Click to stop."
+        item.button?.image = NSImage(systemSymbolName: active.menuSymbol, accessibilityDescription: "Caffeinate on")
+        item.button?.toolTip = active.tooltip
         item.button?.target = target
         item.button?.action = #selector(Target.clicked)
         statusItem = item

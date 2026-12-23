@@ -27,13 +27,19 @@ enum HotkeyTarget: Hashable {
 struct PanelItem {
     let title: String
     /// A file whose Finder icon is shown.
-    let iconPath: String?
+    var iconPath: String? = nil
     /// Shown when there is no icon path: an SF Symbol name or short text.
     var symbol: String? = nil
     /// A ready-made icon, e.g. a color swatch; used when there is no icon path.
     var image: NSImage? = nil
+    /// Large text in a grid cell. Defaults to the title when omitted.
+    var gridText: String? = nil
+    /// A second line below the selected cell's title.
+    var gridDetail: String? = nil
     /// Shown on the right; nil shows nothing.
     var kind: ItemKind? = nil
+    /// Aliases of an app or a command, shown in small boxes after the title.
+    var aliases: [String] = []
     /// Key caps shown just left of the kind, e.g. an AeroSpace binding for an app. Display only.
     var shortcut: [String]? = nil
     /// A file whose icon goes left of the key caps: the app that defines a suggested shortcut, e.g. AeroSpace.
@@ -52,7 +58,7 @@ struct PanelItem {
     var busy = false
     /// A coding agent at work: the title in the working color after a turning ring, as Herdr shows it.
     var working = false
-    /// An agent raymarch:self_modify started: its title and ring in the self_modify color instead.
+    /// An agent ai:self_modify started: its title and ring in the self_modify color instead.
     var selfModify = false
     /// A finished agent leading the root search: its title in the finished_agent color.
     var finishedAgent = false
@@ -69,13 +75,35 @@ struct PanelItem {
     var saveLink: (title: String, run: () -> String)? = nil
     /// What the uninstall keybind does on an app: opens the view of what uninstalling it removes.
     var uninstall: (() -> Void)? = nil
+    /// What the bury keybind does on an app or a command: hides it from the root search; returns a message for the footer.
+    var bury: (() -> String)? = nil
     /// What the disable_command keybind does on a command: turns it off; returns a message for the footer.
     var disable: (() -> String)? = nil
     /// What the set_alias keybind does on a saved link: opens the view that takes its alias.
     var setAlias: (() -> Void)? = nil
-    /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste.
+    /// What the copy keybind (⌘C) does, and its name in the footer: copies what Enter pastes, with no paste, or a directory's path.
     var copy: (title: String, run: () -> Void)? = nil
+    /// The name of the main action in the Actions menu.
+    var launchTitle = "Open"
+    /// What the force_quit keybind and the Force Kill menu action do for a process.
+    var forceKill: (() -> Void)? = nil
+    /// Context actions offered in ⌘K and through their own shortcuts.
+    var extraActions: [PanelAction] = []
     let action: () -> Void
+
+    /// The copy action of a directory: puts its full path on the clipboard.
+    static func copyPath(_ path: String) -> (title: String, run: () -> Void) {
+        ("Copy Path", {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(path, forType: .string)
+        })
+    }
+}
+
+struct PanelAction {
+    let title: String
+    let shortcut: KeyCombo?
+    let run: () -> Void
 }
 
 /// What the pane beside the list shows for the selected item, in modes that have one.
@@ -84,7 +112,7 @@ struct PanelDetail {
         case text(String)
         /// A terminal's text in a fixed-width font, its last lines showing, each cut at the pane's edge.
         case terminal(String)
-        case image(URL)
+        case image(URL, decrypt: (@Sendable (Data) -> Data?)? = nil)
     }
     /// Says when the pane shows something else, so moving to another row with the same detail does nothing.
     let id: String
@@ -102,15 +130,25 @@ struct PanelDetail {
 /// hundreds of items builds the dozen on screen.
 final class PanelResults {
     let count: Int
-    private let make: (Int) -> PanelItem
+    /// Stable IDs for lists that can change order while the panel is open.
+    let selectionIDs: [String]?
+    private let make: ((Int) -> PanelItem)?
+    private let items: [PanelItem]
     private var made: [Int: PanelItem] = [:]
 
-    init(count: Int, make: @escaping (Int) -> PanelItem) {
+    init(count: Int, selectionIDs: [String]? = nil, make: @escaping (Int) -> PanelItem) {
         self.count = count
+        self.selectionIDs = selectionIDs
         self.make = make
+        self.items = []
     }
 
-    convenience init(_ items: [PanelItem]) { self.init(count: items.count) { items[$0] } }
+    init(_ items: [PanelItem]) {
+        self.count = items.count
+        self.selectionIDs = nil
+        self.make = nil
+        self.items = items
+    }
 
     static let empty = PanelResults([])
 
@@ -118,7 +156,11 @@ final class PanelResults {
     var first: PanelItem? { count > 0 ? self[0] : nil }
 
     subscript(index: Int) -> PanelItem {
+        guard let make else { return items[index] }
         if let item = made[index] { return item }
+        // Typically a page is read in one go. Avoid moving the large PanelItems through
+        // a succession of growing hash tables on each edit.
+        if made.isEmpty { made.reserveCapacity(min(count, 12)) }
         let item = make(index)
         made[index] = item
         return item
@@ -145,4 +187,12 @@ struct PanelMode {
     /// The panel stays open when focus moves to another window or app, whatever close_on_focus_loss
     /// says: for something to read while working elsewhere, e.g. a definition.
     var staysOpen = false
+    /// Target cell size in points. Set it to show a grid instead of a list or detail pane.
+    var gridCellSize: (() -> Double)? = nil
+    /// Stops work when the panel is hidden or switches to another mode.
+    var onLeave: (() -> Void)? = nil
+    /// Requires a fresh key press for a confirmation.
+    var allowsLaunchRepeat = true
+    /// Its rows are on/off switches: keybinds.toggle flips the selected one instead of typing.
+    var toggles = false
 }

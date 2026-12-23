@@ -2,7 +2,7 @@ import AppKit
 import RaymarchCore
 
 /// Clipboard history: copied text is remembered while enabled; clipboard:history browses it, and
-/// choosing an entry copies it again (and pastes it, with paste = true). clipboard:typewrite types the
+/// choosing an entry copies it again (and pastes it, with paste = true; then the copy keybind, ⌘C, only copies). clipboard:typewrite types the
 /// clipboard key by key, for fields that refuse a paste.
 @MainActor
 final class ClipboardExtension: LauncherExtension {
@@ -32,8 +32,11 @@ final class ClipboardExtension: LauncherExtension {
     func disable() { stopTyping(); monitor.apply(nil) }
 
     var commands: [Command] {
-        [Command(id: "history", title: "history") { [unowned self] in host.present(mode, "") },
-         Command(id: "typewrite", title: "typewrite") { [unowned self] in typewrite() }]
+        [Command(id: "history") { [unowned self] in
+            monitor.retryPersistenceIfNeeded()
+            host.present(mode, "")
+         },
+         Command(id: "typewrite") { [unowned self] in typewrite() }]
     }
 
     private func stopTyping() {
@@ -86,15 +89,15 @@ final class ClipboardExtension: LauncherExtension {
             return PanelResults(count: found.count) { [unowned self] i in
                 let entry = found[i]
                 let thumb = entry.image.flatMap { monitor.thumbnail($0, points: points) }
-                return PanelItem(title: entry.preview, iconPath: nil, symbol: thumb != nil ? nil : entry.image == nil ? "doc.text" : "photo", image: thumb,
-                                 detail: { [unowned self] in detail(entry) }) { [unowned self] in
+                return PanelItem(title: entry.preview, symbol: thumb != nil ? nil : entry.image == nil ? "doc.text" : "photo", image: thumb,
+                                 detail: { [unowned self] in detail(entry) },
+                                 copy: paste ? ("Copy", { [unowned self] in monitor.copy(entry) }) : nil,
+                                 launchTitle: paste ? "Paste" : "Copy") { [unowned self] in
                     monitor.copy(entry)
                     if paste { host.paste() }
                 }
             }
-        }, onClose: { [unowned self] in
-            host.root("")
-        }, showsDetail: true)
+        }, onClose: host.backToRoot, showsDetail: true)
     }
 
     private static let copiedFormat: DateFormatter = {
@@ -106,8 +109,8 @@ final class ClipboardExtension: LauncherExtension {
     }()
 
     private func detail(_ entry: ClipEntry) -> PanelDetail {
-        let preview: PanelDetail.Preview = entry.image.map { .image(monitor.imageURL($0)) } ?? .text(entry.text)
-        var info = entry.information.map { (label: $0.label, value: $0.value, iconPath: $0.label == "Source" ? entry.sourcePath : nil) }
+        let preview: PanelDetail.Preview = entry.image.map { .image(monitor.imageURL($0), decrypt: monitor.imageDecryptor()) } ?? .text(entry.text)
+        var info = entry.information
         info.append(("Copied", Self.copiedFormat.string(from: entry.date), nil))
         return PanelDetail(id: entry.identity + "\u{1}" + entry.date.description, preview: preview, information: info)
     }

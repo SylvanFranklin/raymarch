@@ -48,6 +48,8 @@ import Testing
         func matches(_ path: String, _ text: String) -> Bool { FileSearch.matches(home + "/" + path, text, home: home) }
         #expect(matches("Invoice-2024.pdf", "inv 2024"))
         #expect(matches("my-report.pdf", "rep"))
+        #expect(matches("Résumé/Café.pdf", "resume cafe"))
+        #expect(matches("Cafe.pdf", "café"))
         #expect(matches("ScreenshotExtension.swift", "screen"))
         #expect(matches("ScreenshotExtension.swift", "ext"))
         #expect(!matches("prepare.txt", "rep"))

@@ -11,7 +11,7 @@ import os
 final class IconCache: @unchecked Sendable {
     static let shared = IconCache()
 
-    private struct Key: Hashable {
+    private struct Key: Hashable, Sendable {
         let path: String
         let px: Int
         /// Which color space the pixels are in; another display may have another.
@@ -19,7 +19,7 @@ final class IconCache: @unchecked Sendable {
     }
 
     private let memory = OSAllocatedUnfairLock<[Key: CGImage]>(uncheckedState: [:])
-    private let dir: URL = {
+    private static let dir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("raymarch/icons", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -32,10 +32,42 @@ final class IconCache: @unchecked Sendable {
     /// The pixel layout shared by the icons and the rows they are drawn into.
     static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
-    /// The icon for a file at `points` size, rendered for `scale` in `space`. Safe to call from any thread.
-    func icon(for path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
-        let px = Int((points * scale).rounded())
-        let key = Key(path: path, px: px, space: Int(CFHash(space)))
+    /// A panel reads only memory during layout. A miss reserves its space and joins the
+    /// batch for this frame. Never wait on a file server, Finder icon lookup or PNG decode.
+    @MainActor
+    final class Visible {
+        private var missing: Set<Key> = []
+        private var loading: Set<Key> = []
+        private static let blank = IconCache.bitmap(px: 1, space: CGColorSpaceCreateDeviceRGB()) { _ in }
+
+        func beginFrame() { missing.removeAll(keepingCapacity: true) }
+
+        func icon(for path: String, points: CGFloat, scale: CGFloat, space: CGColorSpace) -> CGImage? {
+            let key = Key(path: path, px: Int((points * scale).rounded()), space: Int(CFHash(space)))
+            if let image = IconCache.shared.memory.withLockUnchecked({ $0[key] }) { return image }
+            missing.insert(key)
+            return Self.blank
+        }
+
+        func load(in space: CGColorSpace, refresh: @escaping @MainActor () -> Void) {
+            guard !missing.isEmpty else { return }
+            let batch = missing.subtracting(loading)
+            guard !batch.isEmpty else { return }
+            loading.formUnion(batch)
+            Task { [weak self] in
+                let ready = await Task.detached(priority: .userInitiated) {
+                    batch.filter { IconCache.shared.icon($0, space: space) != nil }
+                }.value
+                guard let self else { return }
+                loading.subtract(batch)
+                // The user may already be on another page, display or zoom level.
+                if !missing.isDisjoint(with: ready) { refresh() }
+            }
+        }
+    }
+
+    private func icon(_ key: Key, space: CGColorSpace) -> CGImage? {
+        let path = key.path, px = key.px
         if let hit = memory.withLockUnchecked({ $0[key] }) { return hit }
 
         let file = diskURL(path: path, px: px)
@@ -43,7 +75,7 @@ final class IconCache: @unchecked Sendable {
         var image: CGImage?
         if let source = CGImageSourceCreateWithURL(file as CFURL, nil),
            let stored = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-            // Drawing it decodes the PNG and converts its colors now, on whichever thread asked.
+            // Decode the PNG and convert its colors on the worker.
             image = Self.bitmap(px: px, space: space) { $0.draw(stored, in: whole) }
         }
         if image == nil {
@@ -56,8 +88,7 @@ final class IconCache: @unchecked Sendable {
                 source.draw(in: whole)
                 NSGraphicsContext.restoreGraphicsState()
             }
-            // The file is for later launches; the thread that asked (the main thread, for a file not
-            // loaded ahead) does not wait for it.
+            // The file is for later launches.
             if let image {
                 writes.async {
                     guard let out = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil) else { return }
@@ -77,8 +108,9 @@ final class IconCache: @unchecked Sendable {
 
     /// Warms the cache for many files concurrently; call off the main thread.
     func preload(_ paths: [String], points: CGFloat, scale: CGFloat, space: CGColorSpace) {
+        let px = Int((points * scale).rounded()), hash = Int(CFHash(space))
         DispatchQueue.concurrentPerform(iterations: paths.count) { i in
-            _ = icon(for: paths[i], points: points, scale: scale, space: space)
+            _ = icon(Key(path: paths[i], px: px, space: hash), space: space)
         }
     }
 
@@ -87,7 +119,7 @@ final class IconCache: @unchecked Sendable {
         let mtime = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date)?
             .timeIntervalSince1970 ?? 0
         let name = path.replacingOccurrences(of: "/", with: "_")
-        return dir.appendingPathComponent("\(name)-\(Int(mtime))-\(px).png")
+        return Self.dir.appendingPathComponent("\(name)-\(Int(mtime))-\(px).png")
     }
 
     /// A square of pixels drawn by `draw`, in the rows' pixel layout.

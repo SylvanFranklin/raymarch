@@ -14,15 +14,18 @@ OUT=${1:-.build}
 APP="$OUT/Raymarch.app"
 BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
 
-# The password manager is a submodule; fetch it if this checkout has none.
-# Without access to the submodule the app is built without the passwords extension (see Package.swift).
-[ -f Vault/Package.swift ] || git submodule update --init Vault || echo "bundle: no Vault submodule; building without the passwords extension" >&2
+[ -f Vendor/Lua/onelua.c ] || git submodule update --init -- Vendor/Lua
 swift build -c release --product raymarch
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/raymarch"
+cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt "$APP/Contents/Resources/"
+cp -R plugins "$APP/Contents/Resources/"
+# Standalone Lua for user commands on Macs without a package manager.
+mkdir -p "$APP/Contents/Helpers"
+xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o "$APP/Contents/Helpers/lua"
 
 # Draw the icon described by [icon] in the user's config.
 ICONSET=$(mktemp -d)/AppIcon.iconset
@@ -50,6 +53,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>NSAppleEventsUsageDescription</key><string>Raymarch controls Spotify playback for the Spotify commands and reads the Finder selection for Taildrop, and has Finder empty the Trash for macos:empty_trash.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Raymarch uses Bluetooth to list paired devices and connect or disconnect them.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocationUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Raymarch needs your location only because macOS gives Wi-Fi network names to apps with it, for the wifi commands.</string>
@@ -95,9 +99,13 @@ EOF
 
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk 'NR==1 && $2 ~ /^[0-9A-F]+$/ {print $2}')}
 case "${IDENTITY:-self}" in
-  self) self_signed; codesign --force --sign "$SELF_NAME" --keychain "$KEYCHAIN" "$APP" ;;
+  self) self_signed; IDENTITY="$SELF_NAME"
+        set -- --keychain "$KEYCHAIN" ;;
   -)    echo "bundle: signing ad hoc (permissions reset on every install)" >&2
-        codesign --force --sign - "$APP" ;;
-  *)    codesign --force --sign "$IDENTITY" "$APP" ;;
+        set -- ;;
+  *)    set -- ;;
 esac
+for target in "$APP/Contents/Helpers/lua" "$APP"; do
+  codesign --force --options runtime --sign "$IDENTITY" "$@" "$target"
+done
 echo "$APP"

@@ -80,10 +80,10 @@ final class DictationExtension: LauncherExtension {
     }
 
     var commands: [Command] {
-        [Command(id: "history", title: "history") { [unowned self] in
+        [Command(id: "history") { [unowned self] in
             entries = DictationLog.load(from: DictationLog.storeURL)
             host.present(mode, "")
-        }, Command(id: "model", title: "model") { [unowned self] in
+        }, Command(id: "model") { [unowned self] in
             host.present(modelMode, "")
         }]
     }
@@ -205,7 +205,7 @@ final class DictationExtension: LauncherExtension {
                 .map { (url: directory.appendingPathComponent($0), name: $0) }
             return PanelResults(count: found.count) { [unowned self] i in
                 let current = found[i].url.standardizedFileURL.path == model.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-                return PanelItem(title: found[i].name, iconPath: nil, symbol: symbol, kind: current ? ItemKind(label: "in use", standalone: true) : nil) { [unowned self] in
+                return PanelItem(title: found[i].name, symbol: symbol, kind: current ? ItemKind(label: "in use", standalone: true) : nil) { [unowned self] in
                     let path = (found[i].url.path as NSString).abbreviatingWithTildeInPath
                     if let message = host.setConfig("extensions.dictation", "model", path) { NSLog("raymarch: dictation: \(message)") }
                 }
@@ -226,7 +226,7 @@ final class DictationExtension: LauncherExtension {
             return PanelResults(count: found.count) { [unowned self] i in
                 let entry = found[i]
                 let when = Self.relative.localizedString(for: entry.date, relativeTo: now)
-                return PanelItem(title: entry.preview, iconPath: nil, symbol: symbol,
+                return PanelItem(title: entry.preview, symbol: symbol,
                                  kind: ItemKind(label: entry.app.isEmpty ? when : "\(entry.app), \(when)", standalone: true),
                                  detail: { Self.detail(entry) }) { [unowned self] in
                     NSPasteboard.general.clearContents()

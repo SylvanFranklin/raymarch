@@ -4,9 +4,16 @@ TESTFLAGS := -Xswiftc -F -Xswiftc $(FW) -Xlinker -F -Xlinker $(FW) -Xlinker -rpa
 	-Xlinker -rpath -Xlinker $(FW)/../usr/lib \
 	-Xswiftc -plugin-path -Xswiftc $(shell xcode-select -p)/usr/lib/swift/host/plugins/testing
 
-.PHONY: build run test bench check app install watch uninstall release
+SUBMODULES := Vendor/Lua
+ifneq ($(wildcard extensions/transcribe/.git),)
+SUBMODULES += extensions/transcribe
+endif
+
+.PHONY: build setup run test bench check app install watch uninstall release
 build:
 	swift build -c release
+setup:      # check out the pinned Lua source
+	git submodule update --init -- $(SUBMODULES)
 run:
 	swift run -c release raymarch
 test:

@@ -43,16 +43,23 @@ public enum FileSearch {
         public var name: String { (path as NSString).lastPathComponent }
     }
 
+    // Spotlight's "d" modifier also applies when we check the path and rank its matches.
+    private static func folded(_ text: String) -> String {
+        text.utf8.allSatisfy { $0 < 128 } ? text : text.folding(options: .diacriticInsensitive, locale: nil)
+    }
+
     /// Best first: names that start with what was typed, then names matching more of the typed words,
     /// then files opened from the launcher often and lately (`usage`, a score by path), then
     /// files under an earlier folder of `prefer`, so one copy of a file kept in several places leads.
     /// Then ones opened most recently, ones changed most recently, and shorter names.
     public static func rank(_ hits: [Hit], for text: String, prefer: [String] = [],
                             usage: (String) -> Double = { _ in 0 }) -> [Hit] {
-        let typed = text.trimmingCharacters(in: .whitespaces).lowercased()
+        let typed = folded(text.trimmingCharacters(in: .whitespaces)).lowercased()
         let words = typed.split(whereSeparator: \.isWhitespace)
+        guard hits.count > 1 else { return hits }
         let keyed = hits.map { h in
-            (hit: h, prefix: h.name.lowercased().hasPrefix(typed), words: words.count { hasWord(h.name, $0) },
+            let name = folded(h.name)
+            return (hit: h, prefix: name.lowercased().hasPrefix(typed), words: words.count { hasWord(name, $0) },
              usage: usage(h.path),
              place: prefer.firstIndex { h.path == $0 || h.path.hasPrefix($0 + "/") } ?? prefer.count)
         }
@@ -84,9 +91,10 @@ public enum FileSearch {
     /// the name), and at least one starts a word of the name, as the query asked. What Spotlight returns
     /// is filtered with this, and so are earlier results while a new query runs, so the list never blinks.
     public static func matches(_ path: String, _ text: String, home: String) -> Bool {
-        let words = text.lowercased().split(whereSeparator: \.isWhitespace)
-        let below = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count)) : path
-        return words.contains { hasWord((path as NSString).lastPathComponent, $0) } && words.allSatisfy { hasWord(below, $0) }
+        let words = folded(text).lowercased().split(whereSeparator: \.isWhitespace)
+        let below = folded(path.hasPrefix(home + "/") ? String(path.dropFirst(home.count)) : path)
+        let name = (below as NSString).lastPathComponent
+        return words.contains { hasWord(name, $0) } && words.allSatisfy { hasWord(below, $0) }
     }
 
     /// Whether a word of `s` starts with `word` (lowercase). Words start after punctuation, between
@@ -95,7 +103,7 @@ public enum FileSearch {
         let chars = Array(s), lower = Array(s.lowercased()), w = Array(word)
         guard chars.count == lower.count else { return s.lowercased().contains(word) }
         return chars.indices.contains { i in
-            guard i + w.count <= lower.count, Array(lower[i..<i + w.count]) == w else { return false }
+            guard i + w.count <= lower.count, lower[i..<i + w.count].elementsEqual(w) else { return false }
             guard i > 0 else { return true }
             let a = chars[i - 1], b = chars[i]
             return !(a.isLetter || a.isNumber) || a.isNumber != b.isNumber || (a.isLowercase && b.isUppercase)

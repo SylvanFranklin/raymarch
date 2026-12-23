@@ -5,7 +5,8 @@ import RaymarchCore
 /// raymarch:self_update upgrades Raymarch and raymarch-transcribe with Homebrew in the background
 /// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
-/// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list. Enter flips a
+/// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list; raymarch:extensions
+/// lists the extensions, each one's commands beside the list; Enter (or keybinds.toggle, space) turns one on or off. Enter flips a
 /// true/false one; a setting with fixed choices lists them, a list of text shows its entries to add to
 /// and remove, and any other takes a typed value, checked as you type. Changes are written into the
 /// config file, which keeps its comments and layout, and only when Raymarch would still load it.
@@ -14,13 +15,11 @@ import RaymarchCore
 /// raymarch:pick_icon lists the app icon styles, a picture of the selected one beside the list; Enter
 /// writes icon.style, then builds and installs Raymarch from its source (scripts/install.sh) and restarts
 /// it, because the bundle gets the icon when the app is built. With no source, only the setting changes.
-/// raymarch:self_modify takes a change in words and starts a Claude Code agent that makes it in
+/// ai:self_modify takes a change in words and starts a Claude Code agent that makes it in
 /// Raymarch's source, in a new Rex session; Rex starts a headless server if none is running. Its row
 /// shows in the self_modify color, and `SelfModifyWatch` tells you when it finished.
-/// raymarch:close_self_modify ends the Rex sessions of every agent raymarch:self_modify started.
-/// raymarch:home_agent does the same with any task, in the home directory (home_agent_dir), with the
-/// self_modify_* agent settings and home_agent_context. Their launcher hotkeys, pressed with text
-/// typed, start the agent on that text at once.
+/// ai:close_self_modify ends the Rex sessions of every agent ai:self_modify started.
+/// Its launcher hotkey, pressed with text typed, starts the agent on that text at once.
 @MainActor
 final class RaymarchExtension: LauncherExtension {
     static let id = "raymarch"
@@ -32,12 +31,11 @@ final class RaymarchExtension: LauncherExtension {
     private var selfModify = SelfModify()
     /// Why the last agent didn't start, shown in the prompt until something is typed.
     private var selfModifyError: String?
-    /// home_agent_dir and home_agent_context.
-    private var homeDir = "", homeContext = ""
-    private var homeError: String?
     /// Whether raymarch:settings and raymarch:keybinds are listed.
-    private var showSettings = true, showKeybinds = true
+    private var showSettings = true, showKeybinds = true, showExtensions = true
     private let update = SelfUpdate()
+    /// An extension's commands by id, with their scope, e.g. "raymarch:settings"; set by the app delegate.
+    var extensionCommands: (String) -> [String] = { _ in [] }
 
     /// The self_modify_* settings.
     private struct SelfModify {
@@ -51,9 +49,10 @@ final class RaymarchExtension: LauncherExtension {
         .deletingLastPathComponent().deletingLastPathComponent().path)
 
     private enum List: String {
-        case settings, keybinds
+        case settings, keybinds, extensions
 
         func contains(_ s: Setting) -> Bool {
+            if self == .extensions { return s.table.count == 2 && s.table[0] == "extensions" && s.key == "enabled" }
             let shortcut = s.path == "hotkey" || s.table.first == "keybinds" || s.table.first == "hotkeys"
             return self == .keybinds ? shortcut : !shortcut
         }
@@ -72,42 +71,38 @@ final class RaymarchExtension: LauncherExtension {
                                 permissionMode: try s.string("self_modify_permission_mode"),
                                 context: try s.string("self_modify_context"),
                                 mute: try s.bool("self_modify_mute"))
-        homeDir = try s.path("home_agent_dir")
-        homeContext = try s.string("home_agent_context")
         SelfModifyWatch.shared.notify = try s.bool("self_modify_notify")
         SelfModifyWatch.shared.opensAgent = try s.bool("self_modify_notify_opens_agent")
         showSettings = try s.bool("settings")
         showKeybinds = try s.bool("keybinds")
+        showExtensions = try s.bool("extensions")
     }
 
     var commands: [Command] {
-        var all = [Command(id: "self_modify", title: "self_modify", keepsOpen: true,
-                           withText: { [unowned self] in startSelfModify($0) }) { [unowned self] in
+        var all = [Command(id: "self_modify", keepsOpen: true,
+                           withText: { [unowned self] in startSelfModify($0) }, scope: "ai") { [unowned self] in
             selfModifyError = nil
             host.present(selfModifyMode, "")
          },
-         Command(id: "home_agent", title: "home_agent", keepsOpen: true,
-                 withText: { [unowned self] in startHomeAgent($0) }) { [unowned self] in
-            homeError = nil
-            host.present(homeMode, "")
-         },
-         Command(id: "close_self_modify", title: "close_self_modify") { [unowned self] in closeSelfModify() },
-         Command(id: "restart", title: "restart") { Self.restartApp() },
-         Command(id: "self_update", title: "self_update", keepsOpen: true) { [unowned self] in
+         Command(id: "close_self_modify", scope: "ai") { [unowned self] in closeSelfModify() },
+         Command(id: "restart") { Self.restartApp() },
+         Command(id: "self_update", keepsOpen: true) { [unowned self] in
             update.start()
             host.root("")
          },
-         Command(id: "pick_icon", title: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
-         Command(id: "usage", title: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
-         Command(id: "settings", title: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
-         Command(id: "keybinds", title: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") }]
-        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds) }
+         Command(id: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
+         Command(id: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
+         Command(id: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
+         Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
+         Command(id: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
+        all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
+            || ($0.id == "extensions" && !showExtensions) }
         return all
     }
 
     /// Every command and how many times it was run, the most used first.
     var usageMode: PanelMode {
-        PanelMode(name: "raymarch-usage", placeholder: "command usage") { [unowned self] q in
+        PanelMode(name: "raymarch-usage", placeholder: "command usage", search: { [unowned self] q in
             let all = host.catalog()
             var rows: [(id: String, name: String, uses: Int)] = []
             for (key, name) in zip(all.keys, all.names) where key.hasPrefix("command:") {
@@ -119,12 +114,10 @@ final class RaymarchExtension: LauncherExtension {
             return PanelResults(count: shown.count) { [unowned self] i in
                 let r = shown[i]
                 let label = r.uses == 0 ? "Not used" : r.uses == 1 ? "1 use" : "\(r.uses) uses"
-                return PanelItem(title: r.name, iconPath: nil, symbol: host.symbol(r.id, "command"),
+                return PanelItem(title: r.name, symbol: host.symbol(r.id, "command"),
                                  kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(r.name) }
             }
-        } onClose: { [unowned self] in
-            host.root("")
-        }
+        }, onClose: host.backToRoot)
     }
 
     /// Quits, then opens Raymarch again once this process has exited.
@@ -146,11 +139,11 @@ final class RaymarchExtension: LauncherExtension {
         let log = { _ = NSWorkspace.shared.open(SelfUpdate.log) }
         switch state {
         case .running(let s):
-            return [PanelItem(title: "Updating Raymarch: \(s)", iconPath: nil, kind: kind, working: true, action: log)]
+            return [PanelItem(title: "Updating Raymarch: \(s)", kind: kind, working: true, action: log)]
         case .done(let s):
-            return [PanelItem(title: s, iconPath: nil, symbol: "checkmark.circle", kind: kind, action: log)]
+            return [PanelItem(title: s, symbol: "checkmark.circle", kind: kind, action: log)]
         case .failed(let s):
-            return [PanelItem(title: "Update failed: \(s)", iconPath: nil, symbol: "xmark.octagon", kind: kind, action: log)]
+            return [PanelItem(title: "Update failed: \(s)", symbol: "xmark.octagon", kind: kind, action: log)]
         }
     }
 
@@ -168,13 +161,13 @@ final class RaymarchExtension: LauncherExtension {
             if text.isEmpty {
                 rows.append(message("Type a change; Enter starts \(selfModify.model) in Rex to make it"))
             } else {
-                rows.append(PanelItem(title: "Change Raymarch: \(text)", iconPath: nil, symbol: "wand.and.stars",
+                rows.append(PanelItem(title: "Change Raymarch: \(text)", symbol: "wand.and.stars",
                                       kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
                     startSelfModify(text)
                 })
             }
             return PanelResults(rows)
-        }, onClose: { [unowned self] in host.root("") })
+        }, onClose: host.backToRoot)
     }
 
     /// Starts the agent in a new Rex session in Raymarch's source, then goes back to the root search,
@@ -215,55 +208,6 @@ final class RaymarchExtension: LauncherExtension {
         if !s.permissionMode.isEmpty { agent += ["--permission-mode", s.permissionMode] }
         if !context.isEmpty { agent += ["--append-system-prompt", context] }
         return agent + [task]
-    }
-
-    // MARK: Home agent
-
-    private var homeMode: PanelMode {
-        PanelMode(name: "home-agent", placeholder: "what should the agent do?", search: { [unowned self] q in
-            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
-            var rows: [PanelItem] = []
-            if let e = homeError {
-                if text.isEmpty { rows.append(message(e)) } else { homeError = nil }
-            }
-            if text.isEmpty {
-                rows.append(message("Type a task; Enter starts \(selfModify.model) in Rex in \(homePath)"))
-            } else {
-                rows.append(PanelItem(title: "Agent: \(text)", iconPath: nil, symbol: "house",
-                                      kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
-                    startHomeAgent(text)
-                })
-            }
-            return PanelResults(rows)
-        }, onClose: { [unowned self] in host.root("") })
-    }
-
-    private var homePath: String { homeDir.isEmpty ? NSHomeDirectory() : homeDir }
-
-    /// Starts the agent in a new Rex session in the home directory, then goes back to the root search.
-    private func startHomeAgent(_ task: String) {
-        let dir = homePath
-        guard let rex = RexExtension.findCLI(selfModify.rex) else {
-            return failHome("Rex's command-line tool wasn't found; set extensions.raymarch.self_modify_rex")
-        }
-        let args = ["new", "home", "--cwd", dir, "--interactive", "--json", "--"]
-            + Self.agent(selfModify, context: homeContext, task: task)
-        let waking = SelfModifyWatch.shared.starting(task, app: Self.program(selfModify), dir: dir, home: true)
-        host.root("")
-        Task { [weak self] in
-            let r = await Subprocess.run(rex, args, errors: true)
-            let made = r.ok ? RexAgents.terminal(new: r.data, label: "home") : nil
-            if let made { SelfModifyWatch.shared.add(pane: made.blockID, task: task, kind: "home") }
-            SelfModifyWatch.shared.started(waking, terminal: made)
-            guard let self, !r.ok else { return }
-            failHome("Rex didn't start the agent: " + String(decoding: r.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-    }
-
-    private func failHome(_ why: String) {
-        NSLog("raymarch: home_agent: \(why)")
-        homeError = why
-        host.present(homeMode, "")
     }
 
     /// Closes the Rex pane of every agent self_modify started (or the session, for ones saved by
@@ -312,10 +256,10 @@ final class RaymarchExtension: LauncherExtension {
             let points = (host.iconPoints)()
             var note: [PanelItem] = []
             if let style = iconInstalling {
-                note = [PanelItem(title: "Building Raymarch with \(style)", iconPath: nil, kind: ItemKind(label: "Install", standalone: true),
+                note = [PanelItem(title: "Building Raymarch with \(style)", kind: ItemKind(label: "Install", standalone: true),
                                   keepsOpen: true, working: true) {}]
             } else if let e = iconError {
-                note = [PanelItem(title: e, iconPath: nil, symbol: "xmark.octagon", kind: ItemKind(label: "Open Log", standalone: true)) {
+                note = [PanelItem(title: e, symbol: "xmark.octagon", kind: ItemKind(label: "Open Log", standalone: true)) {
                     _ = NSWorkspace.shared.open(Self.installLog)
                 }]
             }
@@ -323,14 +267,14 @@ final class RaymarchExtension: LauncherExtension {
                 var shown = icon
                 shown.style = styles[i]
                 let current = styles[i] == icon.style
-                return PanelItem(title: styles[i].rawValue, iconPath: nil, image: iconThumb(shown, points: points),
+                return PanelItem(title: styles[i].rawValue, image: iconThumb(shown, points: points),
                                  kind: current ? ItemKind(label: "Current", standalone: true) : nil, keepsOpen: true,
                                  detail: { [unowned self] in iconDetail(shown, current: current) }) { [unowned self] in
                     pickIcon(styles[i], current: current)
                 }
             }
             return PanelResults(count: styles.count + note.count) { i in i < note.count ? note[i] : rows[i - note.count] }
-        }, onClose: { [unowned self] in host.root("") }, showsDetail: true)
+        }, onClose: host.backToRoot, showsDetail: true)
     }
 
     /// The style a build is under way for, and why the last build failed.
@@ -424,18 +368,19 @@ final class RaymarchExtension: LauncherExtension {
             list = which
             listQuery = q
             let all = settings().filter(which.contains)
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: \.path)
-            return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
-        }, onClose: { [unowned self] in
-            host.root("")
-        }, showsDetail: true)
+            let name: (Setting) -> String = { which == .extensions ? $0.table[1] : $0.path }
+            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: name)
+            return PanelResults(count: shown.count) { [unowned self] i in
+                which == .extensions ? row(shown[i], title: name(shown[i]), detail: extensionDetail) : row(shown[i])
+            }
+        }, onClose: host.backToRoot, showsDetail: true, toggles: which == .extensions)
     }
 
     /// A setting in the list: Enter flips a true/false one and opens the editor for any other.
-    private func row(_ s: Setting) -> PanelItem {
-        PanelItem(title: s.path, iconPath: nil, symbol: symbol(s), image: swatch(s),
+    private func row(_ s: Setting, title: String? = nil, detail: ((Setting) -> PanelDetail)? = nil) -> PanelItem {
+        PanelItem(title: title ?? s.path, symbol: symbol(s), image: swatch(s),
                   kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true,
-                  detail: { [unowned self] in detail(s) }) { [unowned self] in
+                  detail: { [unowned self] in (detail ?? self.detail)(s) }) { [unowned self] in
             if let on = s.value.bool {
                 if let error = write(s, literal: on ? "false" : "true") { NSLog("raymarch: \(error)") }
             } else {
@@ -463,6 +408,12 @@ final class RaymarchExtension: LauncherExtension {
             path.stroke()
             return true
         }
+    }
+
+    /// An extension in raymarch:extensions: the commands it adds, one a line.
+    private func extensionDetail(_ s: Setting) -> PanelDetail {
+        let id = s.table[1], commands = extensionCommands(id)
+        return PanelDetail(id: "extension \(id)", preview: .text(commands.isEmpty ? "No commands." : commands.joined(separator: "\n")))
     }
 
     /// What the setting is for, beside the list: its documentation, then its value, default and type.
@@ -494,7 +445,7 @@ final class RaymarchExtension: LauncherExtension {
             if shown.isEmpty { return [message("No choice matches \u{201C}\(q)\u{201D}: pick \(options.joined(separator: ", "))")] }
             return shown.map { c in
                 let current = s.value.string == c
-                return PanelItem(title: c, iconPath: nil, symbol: current ? "checkmark.circle.fill" : "circle",
+                return PanelItem(title: c, symbol: current ? "checkmark.circle.fill" : "circle",
                                  kind: current ? ItemKind(label: "Current", standalone: true) : nil, keepsOpen: true,
                                  detail: { [unowned self] in detail(s) }) { [unowned self] in
                     current ? back() : commit(s, literal: SettingsCatalog.literal(.string(c)))
@@ -541,7 +492,7 @@ final class RaymarchExtension: LauncherExtension {
                 return [message(q.trimmingCharacters(in: .whitespaces).isEmpty ? "Type a \(s.typeName)" : "Not a \(s.typeName): \(q)")]
             }
             if value == s.value {
-                return [PanelItem(title: "Keep \(SettingsCatalog.display(value))", iconPath: nil, symbol: "checkmark",
+                return [PanelItem(title: "Keep \(SettingsCatalog.display(value))", symbol: "checkmark",
                                   image: swatch(s, value.string), kind: ItemKind(label: "Current", standalone: true),
                                   keepsOpen: true, detail: { [unowned self] in detail(s) }) { [unowned self] in back() }]
             }
@@ -559,7 +510,7 @@ final class RaymarchExtension: LauncherExtension {
             if !q.isEmpty { error = nil }
             if s.isSet, s.value != s.defaultValue || s.defaultValue == nil {
                 let title = s.defaultValue.map { "Reset to default: \(SettingsCatalog.display($0))" } ?? "Remove from your config"
-                out.append(PanelItem(title: title, iconPath: nil, symbol: "arrow.uturn.backward", keepsOpen: true,
+                out.append(PanelItem(title: title, symbol: "arrow.uturn.backward", keepsOpen: true,
                                      detail: { [unowned self] in detail(s) }) { [unowned self] in commit(s, literal: nil) })
             }
             return PanelResults(out)
@@ -575,7 +526,7 @@ final class RaymarchExtension: LauncherExtension {
         do { _ = try SettingsCatalog.apply(current, s, literal: literal) } catch {
             return message("\(title): \(error)")
         }
-        return PanelItem(title: title, iconPath: nil, symbol: symbol, image: swatch(s, value.string),
+        return PanelItem(title: title, symbol: symbol, image: swatch(s, value.string),
                          kind: ItemKind(label: label, standalone: true), keepsOpen: true,
                          detail: { [unowned self] in detail(s) }) { [unowned self] in
             commit(s, literal: literal, stay: stay || s.items != nil)
@@ -584,7 +535,7 @@ final class RaymarchExtension: LauncherExtension {
 
     /// A row that only tells something; Enter does nothing.
     private func message(_ text: String) -> PanelItem {
-        PanelItem(title: text, iconPath: nil, symbol: "exclamationmark.circle", keepsOpen: true) {}
+        PanelItem(title: text, symbol: "exclamationmark.circle", keepsOpen: true) {}
     }
 
     /// Writes the change, then goes back to the list, or with `stay` reopens the editor on the new value.

@@ -2,36 +2,6 @@ import Foundation
 import Testing
 @testable import RaymarchCore
 
-@Suite struct TOMLTests {
-    @Test func parsesTablesArraysAndScalars() throws {
-        let doc = try TOMLParser.parse("""
-        # comment
-        name = "ray\\tmarch" # trailing
-        [a.b]
-        n = 1_000
-        f = 1.5
-        on = true
-        list = [
-          "x", 'y', # comment inside
-        ]
-        inline = { k = 2 }
-        """)
-        #expect(doc["name"] == .string("ray\tmarch"))
-        let b = TOMLValue.table(doc)["a"]?["b"]
-        #expect(b?["n"] == .int(1000))
-        #expect(b?["f"] == .double(1.5))
-        #expect(b?["on"] == .bool(true))
-        #expect(b?["list"] == .array([.string("x"), .string("y")]))
-        #expect(b?["inline"]?["k"] == .int(2))
-    }
-
-    @Test func rejectsDuplicatesAndGarbage() {
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1\na = 2") }
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = 1 2") }
-        #expect(throws: (any Error).self) { try TOMLParser.parse("a = \"open") }
-    }
-}
-
 @Suite struct ConfigTests {
     @Test func defaultsParse() throws {
         let c = Config.standard
@@ -45,8 +15,29 @@ import Testing
         #expect(try !Config.parse("[search]\nany_word_order = false").search.anyWordOrder)
         #expect(c.appearance.font == "Menlo")
         #expect(c.search.fallbacks.isEmpty)
-        #expect(try Config.parse("[search]\nfallbacks = [\"dictionary:search\"]").search.fallbacks == ["dictionary:search"])
+        #expect(try Config.parse("[search]\nfallbacks = [\"words:dictionary\"]").search.fallbacks == ["words:dictionary"])
         #expect(throws: (any Error).self) { try Config.parse("[search]\nfallbacks = [1]") }
+    }
+
+    @Test func legacyWordCommands() throws {
+        let text = """
+        [search]
+        fallbacks = ["dictionary:search"]
+        [hotkeys.commands]
+        "dictionary:search" = "alt+d"
+        [aliases.commands]
+        "dictionary:search" = "dw"
+        [commands.symbols]
+        "dictionary:search" = "book"
+        """
+        let config = try Config.parse(text)
+        #expect(config.search.fallbacks == ["words:dictionary"])
+        #expect(config.commandHotkeys["words:dictionary"] != nil)
+        #expect(config.commandAliases["words:dictionary"] == ["dw"])
+        #expect(config.commandSymbols["words:dictionary"] == "book")
+        #expect(config.commandSymbols["words:synonym_search"] == "text.book.closed")
+        let removed = ConfigWriter.set(text, table: "aliases.commands", key: "words:dictionary", value: nil)
+        #expect(try Config.parse(removed).commandAliases["words:dictionary"] == nil)
     }
 
     @Test func userValuesOverrideDefaults() throws {
@@ -148,6 +139,17 @@ import Testing
         }
     }
 
+    @Test func asciiIndexPreservesGraphemeDistancesAndSeparators() {
+        let names = ["a👩‍💻b", "a👨‍👨‍👧‍👦b", "a🇨🇭b", "ae\u{301}b", "a\u{301}b", "a\r\n🍐b",
+                     "Α\u{37e}β", "é_abc", "Ü/a.b", "👋🏽-a:b", "A1️⃣b", "über-café", "x\u{1fef}"]
+        let index = SearchIndex(names: names)
+        for query in ["ab", "a b", "b a", "a", "b", ";", "`", "_abc", "b ü", "a:b", "a1", "caf", "café", "🇨🇭", "\n", "\r\n"] {
+            var scores = [Int?](repeating: nil, count: names.count)
+            index.matches(query) { scores[$0] = $1 }
+            #expect(scores == names.map { Fuzzy.score(query, $0) }, "query \(query.debugDescription)")
+        }
+    }
+
     @Test func asciiScoreMatchesCharacterScore() {
         let names = ["safari", "system settings", "reset-tool", "disk_utility", "a.b", "activity monitor", "", "x", "aab aab"]
         for q in ["s", "set", "tool", "utility", "b", "actmon", "", "x", "xx", "ab", "aa", "ba", "system settingsx", "m", " "] {
@@ -159,60 +161,6 @@ import Testing
 }
 
 @Suite struct ClipboardTests {
-    @Test func addDedupesAndTrims() {
-        var h = ClipboardHistory(limit: 3)
-        let first = h.add("a"), repeated = h.add("a"), blank = h.add("  \n ")
-        #expect(first && !repeated && !blank)
-        h.add("b"); h.add("c"); h.add("a")
-        #expect(h.entries.map(\.text) == ["a", "c", "b"])
-        h.add("d")
-        #expect(h.entries.map(\.text) == ["d", "a", "c"])
-        h.limit = 1
-        #expect(h.entries.map(\.text) == ["d"])
-    }
-
-    @Test func searchAndPreview() {
-        var h = ClipboardHistory(limit: 10)
-        for s in ["git push origin main", "hello\n\n  world", "npm install"] { h.add(s) }
-        #expect(h.search("", limit: 2).map(\.text) == ["npm install", "hello\n\n  world"])
-        #expect(h.search("push", limit: 5).first?.text == "git push origin main")
-        #expect(h.search("hello world", limit: 5).first?.preview == "hello world")
-        #expect(h.search("zzz", limit: 5).isEmpty)
-    }
-
-    @Test func roundTrips() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        var h = ClipboardHistory(limit: 5)
-        h.add("one"); h.add("two")
-        try h.save(to: url)
-        #expect(try ClipboardHistory.load(from: url, limit: 5).entries.map(\.text) == ["two", "one"])
-        #expect(try ClipboardHistory.load(from: url, limit: 1).entries.map(\.text) == ["two"])
-    }
-
-    @Test func imagesDedupeByContentAndRoundTrip() throws {
-        var h = ClipboardHistory(limit: 5)
-        let img = ClipImage(file: "abc.png", width: 376, height: 744, bytes: 2048)
-        h.add("text", source: "Safari")
-        let added = h.add(ClipEntry(image: img, date: Date(), source: "Preview"))
-        let again = h.add(ClipEntry(image: img, date: Date()))
-        #expect(added && !again)
-        h.add("other")
-        h.add(ClipEntry(image: img, date: Date()))
-        #expect(h.entries.map(\.preview) == ["Image (376×744)", "other", "text"])
-        #expect(h.imageFiles == ["abc.png"])
-        #expect(h.search("image", limit: 5).first?.image == img)
-        #expect(h.entries[0].information.map(\.label) == ["Type", "Dimensions", "Size"])
-        #expect(h.entries[2].information.map(\.value) == ["Safari", "Text", "4", "1"])
-
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("raymarch-test-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        try h.save(to: url)
-        let back = try ClipboardHistory.load(from: url, limit: 5)
-        #expect(back.entries.map(\.identity) == h.entries.map(\.identity))
-        #expect(back.entries[2].source == "Safari")
-    }
-
     @Test func configSection() throws {
         let c = try Config.parse("[extensions.clipboard]\npaste = false\n[hotkeys.commands]\n\"clipboard:history\" = \"cmd+shift+v\"")
         #expect(c.commandHotkeys["clipboard:history"]?.modifiers == [.command, .shift])
@@ -228,9 +176,9 @@ import Testing
 
     @Test func launcherHotkeys() throws {
         #expect(Config.standard.launcherHotkeys.isEmpty)
-        let c = try Config.parse("[hotkeys.launcher]\n\"raymarch:self_modify\" = \"cmd+s\"")
-        #expect(c.launcherHotkeys["raymarch:self_modify"]?.modifiers == [.command])
-        #expect(c.commandHotkeys["raymarch:self_modify"] == nil)
+        let c = try Config.parse("[hotkeys.launcher]\n\"ai:self_modify\" = \"cmd+s\"")
+        #expect(c.launcherHotkeys["ai:self_modify"]?.modifiers == [.command])
+        #expect(c.commandHotkeys["ai:self_modify"] == nil)
     }
 }
 
@@ -325,6 +273,16 @@ import Testing
 }
 
 @Suite struct DictionaryTextTests {
+    @Test func spellingSuggestions() {
+        let words = DictionaryText.suggestions(for: "dictionray", guesses: ["dictionary", "diction ray", "DICTIONRAY"],
+                                               completions: ["Dictionary", "dictionaries", "dictionary's", ""])
+        #expect(words == ["dictionary", "dictionaries"])
+        #expect(DictionaryText.suggestions(for: "serendip", guesses: [], completions: ["serendipity"]) == ["serendipity"])
+        #expect(DictionaryText.suggestions(for: "recieve", guesses: ["receive", "relieve"], completions: []) == ["receive", "relieve"])
+        let many = ["a", "b", "c", "d", "e", "f"]
+        #expect(DictionaryText.suggestions(for: "abc", guesses: many, completions: ["abcdef"]) == ["a", "b", "c", "d", "e", "abcdef"])
+    }
+
     let happy = "happy hap·py | ˈhapē | adjective (happier | ˈhapēər |) (, happiest | ˈhapēist |) 1 feeling or showing pleasure or contentment: Melissa came in looking happy | [with clause] : we're happy. • [attributive] used in greetings: happy birthday!. 2 (happy about) having a sense of confidence in or satisfaction with: I was never very happy about it. 3 [attributive] fortunate and convenient: he had the happy knack. PHRASES as happy as a clam extremely happy. ORIGIN Middle English: from the noun hap1 + -y1."
 
     @Test func definitions() {
@@ -355,6 +313,14 @@ import Testing
         let run = DictionaryText.definitions("run | rən | verb 1 move at a speed faster than a walk: he ran. 2 pass or slide: we ran the cable. noun an act of running: a cross-country run.")
         #expect(DictionaryText.outline(run) == "verb\n1  move at a speed faster than a walk\n2  pass or slide\n\nnoun\nan act of running")
         #expect(DictionaryText.outline([]) == "")
+    }
+
+    @Test func synonymChoices() {
+        let text = "quick adjective 1 a quick worker. fast, swift, quick; British English informal nippy. ANTONYMS slow. 2 a quick glance. brief, Fast, short-lived; informal, dated in a flash."
+        let choices = DictionaryText.synonymChoices(DictionaryText.synonyms(text), excluding: "Quick")
+        #expect(choices.map(\.text) == ["fast", "swift", "brief", "short-lived", "nippy", "in a flash"])
+        #expect(choices.allSatisfy { $0.partOfSpeech == "adjective" })
+        #expect(DictionaryText.synonymChoices([], excluding: "unknown").isEmpty)
     }
 
     @Test func synonyms() {
@@ -423,10 +389,10 @@ import Testing
 @Suite struct AccentTests {
     @Test func accentAndDefaultSymbols() throws {
         let c = Config.standard
-        #expect(c.commandSymbols["pick_color"] == "eyedropper" && c.commandSymbols["dictionary:search"] == "book")
+        #expect(c.commandSymbols["pick_color"] == "eyedropper" && c.commandSymbols["words:dictionary"] == "book")
         let user = try Config.parse("[appearance]\naccent = \"#ff0000\"\n[commands.symbols]\npick_color = \"🎨\"")
         #expect(user.appearance.accent.r == 1 && user.commandSymbols["pick_color"] == "🎨")
-        #expect(user.commandSymbols["dictionary:search"] == "book")
+        #expect(user.commandSymbols["words:dictionary"] == "book")
     }
 
     @Test func symbolsColorFallsBackToAccent() throws {
@@ -466,7 +432,7 @@ import Testing
 
     @Test func actionKeybindDefaults() {
         let k = Config.standard.keybinds
-        #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+b")
+        #expect(k.actions.first?.configString == "cmd+k" && k.setHotkey.first?.configString == "cmd+h")
         #expect(k.forceQuit.first?.configString == "cmd+f" && k.quit.first?.configString == "cmd+q")
         #expect(k.restart.first?.configString == "cmd+r")
         #expect(k.zoomIn.map(\.configString) == ["cmd+=", "shift+cmd+="])

@@ -23,6 +23,17 @@ final class RunningApps {
 
     func isRunning(_ path: String) -> Bool { paths.contains(real(path)) }
 
+    /// Resolve indexed paths on the scan worker, before a scroll first encounters them.
+    nonisolated static func resolve(_ path: String) -> String {
+        var r = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().path
+        r.makeContiguousUTF8()
+        return r
+    }
+
+    func remember(_ indexed: [String: String]) {
+        resolved.merge(indexed) { _, current in current }
+    }
+
     /// Running instances of the app at `path`, matched by bundle location.
     func instances(of path: String) -> [NSRunningApplication] {
         let target = real(path)
@@ -42,8 +53,7 @@ final class RunningApps {
 
     private func real(_ path: String) -> String {
         if let r = resolved[path] { return r }
-        var r = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-        r.makeContiguousUTF8() // a bridged string is slow to hash, and this one is looked up on every redraw
+        let r = Self.resolve(path)
         resolved[path] = r
         return r
     }

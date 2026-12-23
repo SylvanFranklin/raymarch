@@ -1,12 +1,9 @@
 import AppKit
 import RaymarchCore
-#if canImport(VaultKit)
-import VaultKit
 
-// A browser started this program as the host of the passwords extension (its origin is the argument):
-// pass its messages to the running Raymarch and exit. No app starts.
-if NativeHost.isCall(CommandLine.arguments) { NativeHost.run() }
-#endif
+// raymarch-vault is the browser extension's host. A registration made when Raymarch was must not start
+// a second launcher; the vault replaces it when it starts.
+if CommandLine.arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true { exit(1) }
 
 let args = CommandLine.arguments.dropFirst()
 
@@ -17,7 +14,7 @@ let args = CommandLine.arguments.dropFirst()
 UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
 if args.contains("--help") {
-    print("usage: raymarch [--check | --show | --snapshot FILE | --bench | --index-words | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --index-words make the word index of dictionary:reverse and exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
+    print("usage: raymarch [--check | --show | --snapshot FILE | --bench | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
     exit(0)
 }
 
@@ -52,13 +49,15 @@ for flag in ["--icon", "--icon-sheet", "--iconset"] {
     }
 }
 
-// Makes the word index of dictionary:reverse and exits; the running Raymarch reads it when it next needs it.
-if args.contains("--index-words") { WordIndexer.runFromCommandLine() }
-
 if args.contains("--check") {
     do {
         let url = try ConfigLocation.ensureExists()
         let c = try Config.load(from: url)
+        let lua = LuaCommands(configURL: url)
+        try LuaPlugin.validate()
+        try lua.validate()
+        print("bundled Lua plugins: \(LuaPlugin.ids.count)")
+        for id in lua.scripts.keys.sorted() { print(ScriptCommand.commandID(id)) }
         print("config ok: \(url.path)")
         print("hotkey: \(c.hotkey)")
         let apps = AppIndex.scan(paths: c.search.paths, maxDepth: c.search.maxDepth)

@@ -15,6 +15,15 @@ public struct Sense: Equatable {
 
 /// Turns the plain text macOS dictionaries return into short, one-line senses.
 public enum DictionaryText {
+    /// Keep the spell checker's ranking, reserving room for completions on partial words.
+    /// Bound the number of dictionary lookups a miss can trigger while typing.
+    public static func suggestions(for word: String, guesses: [String], completions: [String]) -> [String] {
+        var seen = Set([word.lowercased()])
+        return (guesses.prefix(5) + completions.prefix(5)).filter { candidate in
+            candidate.allSatisfy(\.isLetter) && !candidate.isEmpty && seen.insert(candidate.lowercased()).inserted
+        }
+    }
+
     static let partsOfSpeech = ["noun", "verb", "adjective", "adverb", "pronoun", "preposition", "conjunction",
                                 "exclamation", "determiner", "abbreviation", "prefix", "suffix", "interjection",
                                 "article", "numeral"]
@@ -82,6 +91,12 @@ public enum DictionaryText {
                 return list.isEmpty ? nil : Sense(partOfSpeech: pos, text: list)
             }
         }
+    }
+
+    /// Offer the leading group of each sense first, before the more distant or regional variants.
+    /// Keep phrases intact and preserve the thesaurus order within each group.
+    public static func synonymChoices(_ senses: [Sense], excluding word: String) -> [Sense] {
+        SynonymSearch.choices(senses, excluding: word)
     }
 
     /// The ORIGIN section, if any.
