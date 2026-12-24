@@ -31,7 +31,7 @@ public enum ScriptRunner {
         process.standardInput = FileHandle.nullDevice
 
         if let lua = script.lua {
-            guard let interpreter = LuaCommands.interpreter else {
+            guard let interpreter = LuaCommands.interpreter(for: lua.file) else {
                 return .failure(Failure(message: "Install Lua with brew install lua"))
             }
             process.executableURL = URL(fileURLWithPath: interpreter)

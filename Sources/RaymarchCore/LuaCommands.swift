@@ -58,7 +58,9 @@ public struct LuaCommands: Sendable {
             for id in LuaPlugin.ids {
                 let path = id.replacingOccurrences(of: ":", with: "/") + ".lua"
                 let file = plugins.appendingPathComponent(path)
-                if FileManager.default.fileExists(atPath: file.path) { load(file, as: .override(id)) }
+                if (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                    load(file, as: .override(id))
+                }
             }
         }
     }
@@ -67,7 +69,11 @@ public struct LuaCommands: Sendable {
         do {
             let entries = try FileManager.default.contentsOfDirectory(at: folder,
                 includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)
-            return entries.filter { $0.pathExtension == "lua" }.sorted { $0.path < $1.path }
+            return entries.filter { file in
+                guard file.pathExtension == "lua" else { return false }
+                do { return try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true }
+                catch { errors.append("\(file.path): \(error.localizedDescription)"); return false }
+            }.sorted { $0.path < $1.path }
         } catch CocoaError.fileReadNoSuchFile where !required { }
         catch { errors.append("\(folder.path): \(error.localizedDescription)") }
         return []
@@ -75,7 +81,6 @@ public struct LuaCommands: Sendable {
 
     private mutating func load(_ file: URL, as kind: LuaCommandFile.Kind) {
         do {
-            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return }
             let parsed = try LuaCommandFile(file: file).commands(kind)
             scripts.merge(parsed) { _, new in new }
         } catch { errors.append("\(file.path): \(error)") }
@@ -95,10 +100,18 @@ public struct LuaCommands: Sendable {
         if !problems.isEmpty { throw ConfigError(problems.joined(separator: "\n")) }
     }
 
-    static var interpreter: String? {
-        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lua").path
-        return ["/opt/homebrew/bin/lua", "/usr/local/bin/lua", "/opt/local/bin/lua", bundled]
-            .first(where: FileManager.default.isExecutableFile)
+    static var interpreter: String? { interpreter(for: nil) }
+
+    static func interpreter(for file: URL?) -> String? {
+        let bundled = Bundle.main.bundleURL.pathExtension == "app"
+            ? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/lua").path
+            : resources.appendingPathComponent(".build/lua").path
+        // Shipped plugins target our pinned Lua. Personal modules may depend on
+        // libraries installed with a particular system interpreter.
+        let system = ["/opt/homebrew/bin/lua", "/usr/local/bin/lua", "/opt/local/bin/lua"]
+        let shipped = file?.path.hasPrefix(resources.path + "/") == true
+        let paths = shipped ? [bundled] + system : system + [bundled]
+        return paths.first(where: FileManager.default.isExecutableFile)
     }
 }
 

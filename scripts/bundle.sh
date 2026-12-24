@@ -25,7 +25,8 @@ cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt "$APP/Contents/Resources/"
 cp -R plugins staging lua "$APP/Contents/Resources/"
 # Standalone Lua for user commands on Macs without a package manager.
 mkdir -p "$APP/Contents/Helpers"
-xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o "$APP/Contents/Helpers/lua"
+make .build/lua
+cp .build/lua "$APP/Contents/Helpers/lua"
 
 # Draw the icon described by [icon] in the user's config.
 ICONSET=$(mktemp -d)/AppIcon.iconset

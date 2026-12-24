@@ -63,6 +63,8 @@ import Testing
         #expect(commands().scripts["staging:math:echo"] == nil)
         try FileManager.default.removeItem(at: local)
         #expect(commands().scripts["staging:math:echo"] != nil)
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        #expect(commands().scripts["staging:math:echo"] != nil)
     }
 
     @Test func isolatesMalformedPlugins() throws {

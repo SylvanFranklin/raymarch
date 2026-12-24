@@ -21,6 +21,9 @@ return raymarch.query:lower():gsub("[^a-z0-9]+", "-"):gsub("^%-", ""):gsub("%-$"
 
 Press `⌥Space` and run **Copy Slug**.
 
-[Examples](examples/lua/) · [Built-in modules](plugins/) · [Reference](docs/reference.md)
+Type `staging:` to browse the [trial plugins](plugins/README.md#staged-commands).
+Try `staging:case:snake` with `getHTTPServer` to copy `get_http_server`.
+
+[Examples](examples/lua/) · [Plugin guide](plugins/) · [Reference](docs/reference.md)
 
 [MIT](LICENSE)

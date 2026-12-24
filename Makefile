@@ -9,18 +9,24 @@ ifneq ($(wildcard extensions/transcribe/.git),)
 SUBMODULES += extensions/transcribe
 endif
 
-.PHONY: build setup run test bench check app install watch uninstall release
+.PHONY: build setup run test test-lua bench check app install watch uninstall release
 build:
 	swift build -c release
 setup:      # check out the pinned Lua source
 	git submodule update --init -- $(SUBMODULES)
-run:
+run: .build/lua
 	swift run -c release raymarch
-test:
+test: test-lua
 	swift test $(TESTFLAGS)
+# Run plugin tests on the same Lua version shipped in the app.
+.build/lua: $(wildcard Vendor/Lua/*.c Vendor/Lua/*.h)
+	mkdir -p .build
+	xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o $@
+test-lua: .build/lua
+	@set -e; for suite in Tests/Lua/*.lua; do echo "$$suite"; .build/lua -E "$$suite"; done
 bench:      # time searching, typing, moving the selection and opening, on your own apps
 	swift run -c release raymarch --bench
-check:
+check: .build/lua
 	swift run raymarch --check
 app:        # build .build/Raymarch.app
 	scripts/bundle.sh

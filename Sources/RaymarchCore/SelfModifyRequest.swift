@@ -46,9 +46,10 @@ public struct SelfModifyRequest: Sendable {
         Read plugins/README.md. Stage new commands as staging:<plugin>:<command> in staging/<plugin>.lua.
         Each [commands.<command>] header entry maps to a Lua function. No Swift registration or new setting is needed.
         Check for a matching staging/<plugin>.lua beside the config before editing a bundled copy.
-        User plugins (plugin:<plugin>:<command>) live in plugins/<plugin>.lua beside the config.
+        Stable plugins (plugin:<plugin>:<command>) live in plugins/<plugin>.lua in the repo or beside the config.
         For built-in modules in plugins/<scope>/<command>.lua check the same path beside the config for an override.
-        Test the command with representative input and run make check to validate its metadata and syntax.
+        Run make test-lua and make check. For trusted plugins, try representative input with
+        swift run raymarch --try-plugin <full-id> '<query>'. This runs the Lua code and prints its output.
         """
         let prompt = [context, "Raymarch's source is \(source). The user's config file is \(config).",
                       scope, target == .core ? "" : plugins].filter { !$0.isEmpty }.joined(separator: "\n")

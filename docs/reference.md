@@ -73,6 +73,29 @@ command, save a Lua file in the `commands` folder next to `config.toml`.
 Raymarch reads the TOML header to register it and starts a separate Lua
 process when you select it.
 
+#### Staged and stable plugins
+
+Search for `staging:` to browse the [staged commands](../plugins/README.md#staged-commands).
+Try `staging:display:aspect_ratio` with `1920x1080` to get `16:9`. Use
+`raymarch:extensions` to switch staging on or off. To hide only selected plugins,
+list their filenames without the extension in your config.
+
+```toml
+[extensions.staging]
+enabled = true
+disabled = ["clock", "stats"]
+```
+
+Use the full ID for aliases, hotkeys and individual entries in `commands.disabled`.
+To edit a plugin without rebuilding, copy its file from [staging/](../staging/)
+into `~/.config/raymarch/staging/` or the `staging` folder beside your config.
+Your file replaces all the commands from that plugin until you remove it.
+Move your own plugin into `plugins/` to expose its commands as
+`plugin:<plugin>:<command>`. See [Staging a plugin](../plugins/README.md#staging-a-plugin)
+for a two-command example and the test workflow.
+
+#### Standalone commands
+
 The [Lua examples](../examples/lua/) are ready to copy into your commands folder.
 
 | Plugin | What it does | Output mode |
@@ -145,7 +168,8 @@ Delete the file to remove the command. With `live_reload` on, saves take effect 
 - Discovery runs in the background. Only invoking a command starts a fresh Lua process.
   To support installed Lua modules, Raymarch checks `/opt/homebrew/bin`,
   `/usr/local/bin` and `/opt/local/bin` before using the bundled interpreter.
-  For an unbundled development build, install Lua with `brew install lua`.
+  Bundled plugins use the shipped Lua interpreter first. For a development
+  build, `make run`, `make test` and `make check` build the pinned interpreter.
   Run `raymarch --check` to validate headers and compile command files without executing them.
 
 For a filterable list of links, use **items**. The script runs once when opened.
@@ -227,6 +251,8 @@ Run `make setup` in each new worktree to check out the pinned Lua library.
 | Command | Use |
 | --- | --- |
 | `make check` | Validate the config and print its path. |
+| `make test-lua` | Run only the Lua plugin tests. |
+| `swift run raymarch --try-plugin staging:case:snake getHTTPServer` | Execute a trusted plugin and print the result. |
 | `make test`, `make bench` | Run tests or measure launcher performance on your Mac. |
 | `make install` | Integrate the current branch into local `main`, build, install, and restart. |
 | `make watch` | Reinstall after source changes. |
