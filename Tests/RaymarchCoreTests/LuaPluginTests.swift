@@ -41,13 +41,13 @@ import Testing
         let file = folder.appendingPathComponent("ports.lua")
         let config = root.appendingPathComponent("config.toml")
         try "error('only on invocation')".write(to: file, atomically: true, encoding: .utf8)
-        let loaded = LuaCommands(configURL: config)
+        let loaded = LuaCommands(configURL: config, bundled: nil)
         let script = try #require(loaded.scripts["macos:ports"])
         #expect(script.name == "macos:ports")
         #expect(ScriptCommand.commandID("macos:ports") == "macos:ports")
         #expect(ScriptCommand.commandID("lua:ports") == "script:lua:ports")
         try FileManager.default.removeItem(at: file)
-        #expect(LuaCommands(configURL: config).scripts.isEmpty)
+        #expect(LuaCommands(configURL: config, bundled: nil).scripts.isEmpty)
     }
 
     @Test(.enabled(if: LuaCommands.interpreter != nil))
@@ -65,7 +65,7 @@ import Testing
             {title = "Copy", copy = value}, {title = "Visit", url = "https://example.org"}
         }}}
         """.write(to: folder.appendingPathComponent("demo.lua"), atomically: true, encoding: .utf8)
-        let loaded = LuaCommands(configURL: root.appendingPathComponent("config.toml"))
+        let loaded = LuaCommands(configURL: root.appendingPathComponent("config.toml"), bundled: nil)
         let script = try #require(loaded.scripts["lua:demo"])
         let query = "O'Brien $(echo test) $HOME \n 🍋"
         let json = try await ScriptRunner.run(script, query: query).get()

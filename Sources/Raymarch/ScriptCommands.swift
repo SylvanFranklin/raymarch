@@ -42,7 +42,7 @@ final class ScriptCommands {
 
     private func ask(_ id: String, _ script: ScriptCommand, query: String = "") {
         guard let argument = script.argument, isCurrent(id, script) else { return }
-        PanelPrompt(host: host).ask(script.name, "", [.text(argument, query)],
+        PanelPrompt(host: host).ask(script.name, script.description ?? "", [.text(argument, query)],
                                     button: script.confirm ? "Next" : "Run", symbol: symbol(id, script)) { [unowned self] values in
             prepare(id, script, query: values[0])
         }

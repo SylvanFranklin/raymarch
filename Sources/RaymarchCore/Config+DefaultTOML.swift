@@ -280,6 +280,12 @@ extension Config {
     emoji_placeholder = "search emoji"
     unicode_placeholder = "search unicode"
 
+    # Trial Lua plugins, listed as staging:<plugin>:<command>. Switch them all off
+    # here or disable individual plugins by filename without .lua, e.g. ["clock"].
+    [extensions.staging]
+    enabled = true
+    disabled = []
+
     # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
     # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings

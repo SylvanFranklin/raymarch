@@ -42,7 +42,7 @@ extension AppDelegate {
         // A symlinked config.toml and its sibling commands folder can have different parents.
         let paths = Set([configURL, configURL.resolvingSymlinksInPath()].map {
             $0.deletingLastPathComponent().resolvingSymlinksInPath().path
-        }).sorted()
+        } + LuaCommands.developmentDirectories).sorted()
         guard configWatcher?.paths != paths else { return }
         configWatcher = DirectoryWatcher(paths: paths, latency: 0.1) { [weak self] in
             guard let self else { return }

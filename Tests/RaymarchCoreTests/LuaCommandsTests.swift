@@ -28,7 +28,7 @@ import Testing
         """.write(to: file, atomically: true, encoding: .utf8)
         try "--[[raymarch\noutput = \"oops\"\n]]".write(to: root.appendingPathComponent("commands/bad.lua"),
                                                        atomically: true, encoding: .utf8)
-        let loaded = LuaCommands(configURL: config)
+        let loaded = LuaCommands(configURL: config, bundled: nil)
         #expect(loaded.errors.count == 1)
         #expect(loaded.scripts.count == 1)
         let script = try #require(loaded.scripts["lua:demo"])
@@ -37,9 +37,9 @@ import Testing
         #expect(script.confirm && script.timeout == 2 && script.output == .copy)
         #expect(script.argument == "Text")
         try FileManager.default.removeItem(at: file)
-        #expect(LuaCommands(configURL: config).scripts.isEmpty)
+        #expect(LuaCommands(configURL: config, bundled: nil).scripts.isEmpty)
         try FileManager.default.removeItem(at: root)
-        try LuaCommands(configURL: config).validate()
+        try LuaCommands(configURL: config, bundled: nil).validate()
     }
 
     @Test(.enabled(if: LuaCommands.interpreter != nil))
@@ -54,12 +54,12 @@ import Testing
         assert(raymarch.query ~= "")
         return {require("lib.message"), raymarch.query}
         """.write(to: file, atomically: true, encoding: .utf8)
-        let loaded = LuaCommands(configURL: config)
+        let loaded = LuaCommands(configURL: config, bundled: nil)
         try loaded.validate()
         let script = try #require(loaded.scripts["lua:test"])
         #expect(script.semanticDescription == CommandDescriptions.script(name: "test"))
         try "invalid !".write(to: file, atomically: true, encoding: .utf8)
-        let changed = LuaCommands(configURL: config)
+        let changed = LuaCommands(configURL: config, bundled: nil)
         #expect(changed.scripts != loaded.scripts)
         #expect(throws: ConfigError.self) { try changed.validate() }
         let query = "🍋 $(echo hi) '\n\""
@@ -98,7 +98,7 @@ import Testing
                 {title = "Open", url = "https://example.org/test?q=one&b=2"}
             }
             """#.write(to: file, atomically: true, encoding: .utf8)
-            let commands = LuaCommands(configURL: root.appendingPathComponent("config.toml"))
+            let commands = LuaCommands(configURL: root.appendingPathComponent("config.toml"), bundled: nil)
             let script = try #require(commands.scripts["lua:results"])
             #expect(script.isList)
             let query = "🍋 \"quote\" \\ \t\n"

@@ -1,67 +1,95 @@
 import Foundation
 
-/// Only metadata is parsed during discovery. Keep the source with the command so
-/// an open confirmation can never authorize a different file after an edit.
+/// Discovery reads only headers. Config files never enter the embedded VM, even for validation.
 public struct LuaCommands: Sendable {
     public private(set) var scripts: [String: ScriptCommand] = [:]
     public private(set) var errors: [String] = []
 
+    /// Keep the exact source that was approved, even if a file changes while a prompt is open.
     struct Module: Equatable, Sendable {
+        let id: String
         let file: URL
         let source: Data
     }
 
-    public init(configURL: URL) {
-        let root = configURL.deletingLastPathComponent()
-        let directory = root.appendingPathComponent("commands")
-        let plugins = root.appendingPathComponent("plugins")
-        var files: [(URL, String?)] = []
-        do {
-            let commands = try FileManager.default.contentsOfDirectory(at: directory,
-                includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)
-            files = commands.filter { $0.pathExtension == "lua" }.map { ($0, nil) }
-        } catch CocoaError.fileReadNoSuchFile { }
-        catch { errors.append(error.localizedDescription) }
+    static let resources: URL = {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            return Bundle.main.bundleURL.appendingPathComponent("Contents/Resources")
+        }
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+    }()
+    static let runner = resources.appendingPathComponent("lua/runner.lua")
 
-        // Only replace an existing, enabled command. Never execute a config module
-        // in the embedded VM, including during startup or a background scan.
+    /// In a checkout the development build can reload edited plugins directly.
+    /// Installed applications watch only the user's config directory.
+    public static var developmentDirectories: [String] {
+        guard Bundle.main.bundleURL.pathExtension != "app" else { return [] }
+        return ["plugins", "staging"].map { resources.appendingPathComponent($0).path }
+    }
+
+    public init(configURL: URL) {
+        self.init(configURL: configURL, bundled: Self.resources)
+    }
+
+    init(configURL: URL, bundled: URL?) {
+        let root = configURL.deletingLastPathComponent()
+        for file in files(in: root.appendingPathComponent("commands")) {
+            load(file, as: .standalone)
+        }
+
+        // A local file shadows the entire packaged plugin. Deleting a command
+        // while iterating must not bring back the packaged version of that command.
+        for (folder, scope) in [("plugins", "plugin"), ("staging", "staging")] {
+            let local = files(in: root.appendingPathComponent(folder))
+            let names = Set(local.map(\.lastPathComponent))
+            if let bundled {
+                for file in files(in: bundled.appendingPathComponent(folder), required: true)
+                        where !names.contains(file.lastPathComponent) {
+                    load(file, as: .plugin(scope))
+                }
+            }
+            for file in local { load(file, as: .plugin(scope)) }
+        }
+
+        // Nested overrides only replace existing, enabled native commands.
+        let plugins = root.appendingPathComponent("plugins")
         if FileManager.default.fileExists(atPath: plugins.path) {
             for id in LuaPlugin.ids {
-                let file = plugins.appendingPathComponent(id.replacingOccurrences(of: ":", with: "/") + ".lua")
-                if FileManager.default.fileExists(atPath: file.path) { files.append((file, id)) }
+                let path = id.replacingOccurrences(of: ":", with: "/") + ".lua"
+                let file = plugins.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: file.path) { load(file, as: .override(id)) }
             }
-        }
-        for (file, overrideID) in files.sorted(by: { $0.0.path < $1.0.path }) {
-            do {
-                guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
-                let data = try Data(contentsOf: file)
-                guard let source = String(data: data, encoding: .utf8) else { throw ConfigError("expected UTF-8") }
-                var fields: [String: TOMLValue] = [:]
-                let marker = "--[[raymarch"
-                if source.hasPrefix(marker) {
-                    let rest = source.dropFirst(marker.count)
-                    guard let end = rest.range(of: "]]") else { throw ConfigError("missing closing ]]") }
-                    fields = try TOMLParser.parse(String(rest[..<end.lowerBound]))
-                }
-                guard fields["run"] == nil else { throw ConfigError("the Lua file supplies run") }
-                let id = file.deletingPathExtension().lastPathComponent
-                if let overrideID, fields["name"] == nil { fields["name"] = .string(overrideID) }
-                fields["run"] = .string(file.path)
-                if fields["output"] == nil { fields["output"] = .string("show") }
-                var script = try ScriptCommand.parse(.table([id: .table(fields)]))[id]!
-                script.lua = Module(file: file, source: data)
-                scripts[overrideID ?? ("lua:" + id)] = script
-            } catch { errors.append("\(file.lastPathComponent): \(error)") }
         }
     }
 
-    /// Compile without running any command or loading its dependencies.
+    private mutating func files(in folder: URL, required: Bool = false) -> [URL] {
+        do {
+            let entries = try FileManager.default.contentsOfDirectory(at: folder,
+                includingPropertiesForKeys: [.isRegularFileKey], options: .skipsHiddenFiles)
+            return entries.filter { $0.pathExtension == "lua" }.sorted { $0.path < $1.path }
+        } catch CocoaError.fileReadNoSuchFile where !required { }
+        catch { errors.append("\(folder.path): \(error.localizedDescription)") }
+        return []
+    }
+
+    private mutating func load(_ file: URL, as kind: LuaCommandFile.Kind) {
+        do {
+            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return }
+            let parsed = try LuaCommandFile(file: file).commands(kind)
+            scripts.merge(parsed) { _, new in new }
+        } catch { errors.append("\(file.path): \(error)") }
+    }
+
+    /// Compile each file once without running commands or loading their dependencies.
     public func validate() throws {
         var problems = errors
-        for (id, script) in scripts.sorted(by: { $0.key < $1.key }) {
+        var checked = Set<URL>()
+        for (_, script) in scripts.sorted(by: { $0.key < $1.key }) {
+            guard let file = script.lua?.file, checked.insert(file).inserted else { continue }
             if case .failure(let error) = ScriptRunner.execute(script, query: "", shell: "/bin/sh",
                     home: FileManager.default.homeDirectoryForCurrentUser, checkLua: true) {
-                problems.append("\(id): \(error.message) \(error.stderr)")
+                problems.append("\(file.path): \(error.message) \(error.stderr)")
             }
         }
         if !problems.isEmpty { throw ConfigError(problems.joined(separator: "\n")) }
@@ -72,70 +100,23 @@ public struct LuaCommands: Sendable {
         return ["/opt/homebrew/bin/lua", "/usr/local/bin/lua", "/opt/local/bin/lua", bundled]
             .first(where: FileManager.default.isExecutableFile)
     }
+}
 
-    static let bootstrap = #"""
-    local path = os.getenv("RAYMARCH_LUA_FILE")
-    local dir = path:match("^(.*)/")
-    package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
-    raymarch = { query = os.getenv("RAYMARCH_QUERY"), directory = dir }
-    -- Quote each argument as one literal shell word, including embedded newlines.
-    local function word(s)
-        assert(type(s) == "string" and not s:find("%z"), "expected a string without NUL")
-        return "'" .. s:gsub("'", "'\\''") .. "'"
-    end
-    function raymarch.exec(argv)
-        assert(type(argv) == "table" and #argv > 0, "expected a command and arguments")
-        local words = {}
-        for i, arg in ipairs(argv) do words[i] = word(arg) end
-        local stream = assert(io.popen(table.concat(words, " "), "r"))
-        local text = stream:read("a")
-        local ok, reason, code = stream:close()
-        if not ok then return nil, reason .. " " .. code, text end
-        return text
-    end
-    function raymarch.open(target)
-        return raymarch.exec({"/usr/bin/open", "--", target})
-    end
-    raymarch.clipboard = {
-        read = function() return raymarch.exec({"/usr/bin/pbpaste"}) end,
-        write = function(text)
-            local stream = assert(io.popen("/usr/bin/pbcopy", "w"))
-            assert(stream:write(text))
-            return stream:close()
-        end
+extension LuaCommands {
+    /// Run the same snapshot and decoder as the launcher. The CLI prints the result
+    /// instead of dispatching UI, clipboard or paste actions. Lua itself still runs.
+    public func tryPlugin(_ id: String, query: String, config: Config) throws -> String {
+        guard id.hasPrefix("staging:") || id.hasPrefix("plugin:"), let script = scripts[id] else {
+            throw ConfigError((["Unknown plugin command \(id)"] + errors).joined(separator: "\n"))
+        }
+        guard config.commandEnabled(id) else { throw ConfigError("\(id) is disabled") }
+        guard !script.confirm else { throw ConfigError("Run \(id) in Raymarch to confirm this command") }
+        switch ScriptRunner.execute(script, query: query, shell: "/bin/sh", home: FileManager.default.homeDirectoryForCurrentUser) {
+        case .failure(let error):
+            throw ConfigError("\(id): \(error.message) \(error.stderr)")
+        case .success(let output):
+            if script.isList { _ = try ScriptItem.decode(output) }
+            return output
+        }
     }
-    local run = assert(load(io.read("*a"), "@" .. path, "t", _ENV))
-    if os.getenv("RAYMARCH_CHECK") == "1" then return end
-    local result = run(raymarch)
-    if type(result) == "table" and os.getenv("RAYMARCH_ITEMS") == "1" then
-        local function quote(s)
-            assert(type(s) == "string", "item fields must be strings")
-            return '"' .. s:gsub('[%c"\\]', function(c)
-                return string.format("\\u%04x", string.byte(c))
-            end) .. '"'
-        end
-        local rows = {}
-        for i, item in ipairs(result) do
-            local fields = {}
-            for _, key in ipairs({"title", "label", "detail", "url", "symbol"}) do
-                if item[key] then fields[#fields+1] = quote(key) .. ":" .. quote(item[key]) end
-            end
-            if item.actions then
-                local actions = {}
-                for j, action in ipairs(item.actions) do
-                    local parts = {}
-                    for _, key in ipairs({"title", "url", "copy"}) do
-                        if action[key] then parts[#parts+1] = quote(key) .. ":" .. quote(action[key]) end
-                    end
-                    actions[j] = "{" .. table.concat(parts, ",") .. "}"
-                end
-                fields[#fields+1] = '"actions":[' .. table.concat(actions, ",") .. "]"
-            end
-            rows[i] = "{" .. table.concat(fields, ",") .. "}"
-        end
-        result = "[" .. table.concat(rows, ",") .. "]"
-    end
-    if type(result) == "table" then result = table.concat(result, "\n") end
-    if result ~= nil then io.write(result) end
-    """#
 }

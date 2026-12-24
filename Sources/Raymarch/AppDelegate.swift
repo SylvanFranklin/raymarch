@@ -147,7 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var raymarch: RaymarchExtension = {
         let r = RaymarchExtension(host: extensionHost) { [unowned self] in reloadNow() }
         r.extensionCommands = { [unowned self] id in
-            allExtensions.first { type(of: $0).id == id }?.qualifiedCommands.map(\.id) ?? []
+            if id == "staging" { return luaScripts.keys.filter { $0.hasPrefix("staging:") }.sorted() }
+            return allExtensions.first { type(of: $0).id == id }?.qualifiedCommands.map(\.id) ?? []
         }
         return r
     }()
@@ -172,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     })
     lazy var processMonitor = ProcessMonitor(host: extensionHost) { [unowned self] in config.macosRefresh }
     lazy var scriptCommands = ScriptCommands(host: extensionHost, current: { [unowned self] id in
-        config.disabledCommands.contains(ScriptCommand.commandID(id)) ? nil : (config.scripts[id] ?? luaScripts[id])
+        config.commandEnabled(ScriptCommand.commandID(id)) ? (config.scripts[id] ?? luaScripts[id]) : nil
     }, dismiss: { [unowned self] in
         if panel.isVisible { panel.dismiss() }
     }, paste: { [unowned self] in

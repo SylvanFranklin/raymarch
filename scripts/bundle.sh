@@ -22,7 +22,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/raymarch"
 cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt "$APP/Contents/Resources/"
-cp -R plugins "$APP/Contents/Resources/"
+cp -R plugins staging lua "$APP/Contents/Resources/"
 # Standalone Lua for user commands on Macs without a package manager.
 mkdir -p "$APP/Contents/Helpers"
 xcrun clang -O2 -mmacosx-version-min=13.0 -DLUA_USE_POSIX Vendor/Lua/onelua.c -o "$APP/Contents/Helpers/lua"

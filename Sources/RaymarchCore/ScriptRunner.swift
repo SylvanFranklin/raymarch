@@ -35,7 +35,8 @@ public enum ScriptRunner {
                 return .failure(Failure(message: "Install Lua with brew install lua"))
             }
             process.executableURL = URL(fileURLWithPath: interpreter)
-            process.arguments = ["-E", "-e", LuaCommands.bootstrap]
+            process.arguments = ["-E", LuaCommands.runner.path]
+            environment["RAYMARCH_COMMAND_ID"] = lua.id
             environment["RAYMARCH_LUA_FILE"] = lua.file.path
             environment["RAYMARCH_ITEMS"] = script.isList ? "1" : "0"
             environment["RAYMARCH_CHECK"] = checkLua ? "1" : "0"

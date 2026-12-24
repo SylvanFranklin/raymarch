@@ -4,11 +4,11 @@
 set -u
 cd "$(dirname "$0")/.."
 
-snapshot() { find Sources Package.swift -type f -exec stat -f '%m %N' {} + 2>/dev/null | sort | shasum; }
+snapshot() { find Sources plugins staging lua Package.swift -type f -exec stat -f '%m %N' {} + 2>/dev/null | sort | shasum; }
 
 scripts/install.sh || echo "watch: install failed, waiting for changes" >&2
 if command -v fswatch >/dev/null; then
-  fswatch -o -l 1 Sources Package.swift | while read -r _; do
+  fswatch -o -l 1 Sources plugins staging lua Package.swift | while read -r _; do
     scripts/install.sh || echo "watch: install failed, waiting for changes" >&2
   done
 else

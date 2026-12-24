@@ -13,8 +13,26 @@ let args = CommandLine.arguments.dropFirst()
 // this once, so it is set before the app starts.
 UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
 
+// The query is literal input, even when it happens to be another CLI flag.
+if args.first == "--try-plugin" {
+    do {
+        guard (2...3).contains(args.count) else {
+            throw ConfigError("usage: raymarch --try-plugin staging:<plugin>:<command> [query]")
+        }
+        let url = try ConfigLocation.ensureExists()
+        let config = try Config.load(from: url)
+        let result = try LuaCommands(configURL: url).tryPlugin(args[2], query: args.count == 3 ? args[3] : "",
+                                                              config: config)
+        FileHandle.standardOutput.write(Data(result.utf8))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("plugin: \(error)\n".utf8))
+        exit(1)
+    }
+}
+
 if args.contains("--help") {
-    print("usage: raymarch [--check | --show | --snapshot FILE | --bench | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
+    print("usage: raymarch [--check | --try-plugin ID [QUERY] | --show | --snapshot FILE | --bench | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --try-plugin  run a trusted plugin and print the result\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
     exit(0)
 }
 

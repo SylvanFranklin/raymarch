@@ -42,6 +42,17 @@ public struct Config {
     public var commandSymbols: [String: String]
     /// Ids of commands that are off: not listed, and their hotkeys do nothing.
     public var disabledCommands: Set<String>
+    private let disabledStagingPlugins: Set<String>
+
+    /// Check again at dispatch, since a command may have been turned off with a prompt open.
+    public func commandEnabled(_ id: String) -> Bool {
+        guard !disabledCommands.contains(id) else { return false }
+        guard id.hasPrefix("staging:") else { return true }
+        let parts = id.split(separator: ":")
+        guard parts.count == 3 else { return true } // e.g. a link group named staging
+        return extensions["staging"]?.enabled == true && !disabledStagingPlugins.contains(String(parts[1]))
+    }
+
     /// [buried]: apps (by name) and commands (by id) left out of the root search; raymarch:dredge lists them.
     public var buriedApps: [String]
     public var buriedCommands: [String]
@@ -268,6 +279,7 @@ public struct Config {
             exts[id] = ExtensionSettings(id: id, table: table)
         }
         extensions = exts
+        disabledStagingPlugins = Set(try exts["staging"]?.strings("disabled") ?? [])
         func aliasTable(_ key: String) throws -> [String: [String]] {
             try get("aliases", key) { v -> [String: [String]]? in
                 guard let t = v.table else { return nil }

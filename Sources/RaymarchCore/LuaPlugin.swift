@@ -12,13 +12,7 @@ public enum LuaPlugin {
         "taildrop:send", "wifi:join", "words:synonym_search"
     ]
 
-    private static let directory: URL = {
-        if Bundle.main.bundleURL.pathExtension == "app" {
-            return Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/plugins")
-        }
-        return URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("plugins")
-    }()
+    private static let directory = LuaCommands.resources.appendingPathComponent("plugins")
 
     private static let sources = Dictionary(uniqueKeysWithValues: ids.map { id in
         let path = id.replacingOccurrences(of: ":", with: "/") + ".lua"

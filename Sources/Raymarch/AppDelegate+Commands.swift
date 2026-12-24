@@ -65,13 +65,15 @@ extension AppDelegate {
             guard let script = luaScripts[command.id] else { return command }
             return scriptCommands.command(command.id, script)
         }
-        let scripts = (Array(config.scripts) + luaScripts.filter { $0.key.hasPrefix("lua:") }).sorted { $0.key < $1.key }.map { scriptCommands.command($0.key, $0.value) }
+        let additions = luaScripts.filter { !LuaPlugin.ids.contains($0.key) }
+        let scripts = (Array(config.scripts) + additions).sorted { $0.key < $1.key }
+            .map { scriptCommands.command($0.key, $0.value) }
         let groups = config.linkGroups.sorted { $0.key < $1.key }.map { id, group in
             Command(id: LinkGroup.commandID(id), keepsOpen: true, defaultSymbol: "link") { [unowned self] in
                 showLinkGroup(id, group)
             }
         }
-        let enabled = (builtins + scripts + groups).filter { !config.disabledCommands.contains($0.id) }
+        let enabled = (builtins + scripts + groups).filter { config.commandEnabled($0.id) }
         cachedCommands = enabled
         return enabled
     }
