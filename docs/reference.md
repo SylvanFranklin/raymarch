@@ -75,24 +75,22 @@ process when you select it.
 
 #### Staged and stable plugins
 
-Search for `staging:` to browse the [staged commands](../plugins/README.md#staged-commands).
-Try `staging:display:aspect_ratio` with `1920x1080` to get `16:9`. Use
-`raymarch:extensions` to switch staging on or off. To hide only selected plugins,
+Staging starts empty. To try a plugin without rebuilding, save a file in the
+`staging` folder beside your config, usually `~/.config/raymarch/staging/`.
+The [example plugin](../plugins/README.md#staging-a-plugin) adds
+`staging:example:upper` and `staging:example:length`.
+
+Use `raymarch:extensions` to switch staging on or off. To hide selected plugins,
 list their filenames without the extension in your config.
 
 ```toml
 [extensions.staging]
 enabled = true
-disabled = ["clock", "stats"]
+disabled = ["example"]
 ```
 
 Use the full ID for aliases, hotkeys and individual entries in `commands.disabled`.
-To edit a plugin without rebuilding, copy its file from [staging/](../staging/)
-into `~/.config/raymarch/staging/` or the `staging` folder beside your config.
-Your file replaces all the commands from that plugin until you remove it.
-Move your own plugin into `plugins/` to expose its commands as
-`plugin:<plugin>:<command>`. See [Staging a plugin](../plugins/README.md#staging-a-plugin)
-for a two-command example and the test workflow.
+Move your plugin into `plugins/` to expose its commands as `plugin:<plugin>:<command>`.
 
 #### Standalone commands
 
@@ -227,7 +225,7 @@ Select a target in the list or type its prefix to choose explicitly.
 | Example request | Target |
 | --- | --- |
 | `plugin: add a command to sort lines by length` | Create or extend a Lua plugin. New commands start in [staging](../plugins/README.md). |
-| `staging:case:snake support accented letters` | Edit a staged command. A leading `plugin:<plugin>:<command>` also selects Lua. |
+| `staging:example:upper support accented letters` | Edit a staged command. A leading `plugin:<plugin>:<command>` also selects Lua. |
 | `core: add a shared row action for all plugins` | Refactor the launcher or its Swift API. |
 
 The same prefixes work when a launcher hotkey sends typed text directly to
@@ -252,7 +250,7 @@ Run `make setup` in each new worktree to check out the pinned Lua library.
 | --- | --- |
 | `make check` | Validate the config and print its path. |
 | `make test-lua` | Run only the Lua plugin tests. |
-| `swift run raymarch --try-plugin staging:case:snake getHTTPServer` | Execute a trusted plugin and print the result. |
+| `swift run raymarch --try-plugin staging:example:upper Hello` | Run the [example plugin](../plugins/README.md#staging-a-plugin) after saving it. |
 | `make test`, `make bench` | Run tests or measure launcher performance on your Mac. |
 | `make install` | Integrate the current branch into local `main`, build, install, and restart. |
 | `make watch` | Reinstall after source changes. |

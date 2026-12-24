@@ -6,7 +6,7 @@ to an existing command, look up its ID first. A file beside the user's
 
 | ID or change | Where to edit |
 | --- | --- |
-| `staging:case:snake` | [staging/case.lua](../staging/case.lua) |
+| `staging:example:upper` | `staging/example.lua` from the [example below](#staging-a-plugin) |
 | `plugin:example:upper` | `plugins/example.lua` |
 | `script:lua:slug` | `commands/slug.lua` beside the config |
 | `macos:ports` and other built-ins below | [plugins/macos/ports.lua](macos/ports.lua) for logic, Swift for native behavior |
@@ -67,33 +67,6 @@ It skips the launcher's copy, paste and notification steps. Any side effects
 inside the Lua code still happen. Commands requiring confirmation must run in
 the launcher. Add examples and edge cases to [Tests/Lua](../Tests/Lua/).
 `make test` runs the Lua and Swift suites.
-
-## Staged commands
-
-Type `staging:` to browse, or search by a shorter phrase such as `case snake`.
-
-| Plugin | Commands |
-| --- | --- |
-| [calendar](../staging/calendar.lua) | `weekday`, `day_of_year`, `month_end`, `add_days`, `days_between` |
-| [case](../staging/case.lua) | `snake`, `kebab`, `constant`, `camel`, `pascal` |
-| [clock](../staging/clock.lua) | `utc`, `local_time`, `unix`, `from_unix`, `to_unix` |
-| [colors](../staging/colors.lua) | `to_rgb`, `to_hex`, `invert`, `contrast`, `text_color` |
-| [counts](../staging/counts.lua) | `words`, `characters`, `bytes`, `lines`, `frequency` |
-| [display](../staging/display.lua) | `aspect_ratio`, `megapixels`, `pixel_density`, `scale_width`, `scale_height` |
-| [duration](../staging/duration.lua) | `seconds`, `clock`, `hours`, `iso8601`, `sum` |
-| [escapes](../staging/escapes.lua) | `shell`, `json`, `csv`, `regex`, `lua` |
-| [html](../staging/html.lua) | `escape`, `unescape`, `paragraph`, `list`, `preformatted` |
-| [lines](../staging/lines.lua) | `sort`, `unique`, `reverse`, `nonempty`, `number` |
-| [markdown](../staging/markdown.lua) | `quote`, `tasks`, `code`, `fence`, `bold` |
-| [paths](../staging/paths.lua) | `basename`, `parent`, `stem`, `extension`, `normalize` |
-| [prose](../staging/prose.lua) | `single_line`, `unwrap`, `straighten`, `typeset`, `trim_lines` |
-| [radix](../staging/radix.lua) | `binary`, `decimal`, `hex`, `octal`, `roman` |
-| [random](../staging/random.lua) | `uuid`, `integer`, `dice`, `choose`, `shuffle` |
-| [stats](../staging/stats.lua) | `sum`, `mean`, `median`, `range`, `stdev` |
-| [storage](../staging/storage.lua) | `bytes`, `decimal`, `binary`, `download_time`, `bitrate` |
-| [unicode](../staging/unicode.lua) | `codepoints`, `from_codepoints`, `bytes`, `from_bytes`, `utf16` |
-| [units](../staging/units.lua) | `distance`, `mass`, `temperature`, `speed`, `area` |
-| [urls](../staging/urls.lua) | `encode`, `decode`, `clean`, `base`, `parameters` |
 
 ## Bundled native integrations
 
