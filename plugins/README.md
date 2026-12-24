@@ -13,7 +13,7 @@ runtime, so built-ins work without a system Lua installation.
 | [Wi-Fi](wifi/) and [Bluetooth](bluetooth/) | Device ranking, network selection and battery labels | Hardware access, passwords and connection requests |
 | [Words](words/) | Grouping synonyms and removing usage labels | Dictionary access and Unicode matching |
 | [Homebrew](brew/) | Command parsing, arguments, progress labels and completion text | Job lifetime, output capture and log views |
-| [Steam](steam/) and [Taildrop](taildrop/) | Manifest parsing, launch URLs, target selection and transfer arguments | Icons, search, file picker and subprocesses |
+| [Taildrop](taildrop/) | Target selection and transfer arguments | File picker and subprocesses |
 | [Rex](rex/) and [Herdr](herdr/) | Session parsing, agent states and CLI requests | Refresh, previews, messaging UI and subprocesses |
 
 ## Editing a built-in

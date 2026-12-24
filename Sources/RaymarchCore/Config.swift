@@ -68,6 +68,23 @@ public struct Config {
 
     public static var standard: Config { try! parse("") }
 
+    /// Keep old configuration files readable without showing obsolete settings or
+    /// registering hotkeys for retired commands. Leave the user's file untouched.
+    static func userSettings(_ text: String) throws -> [String: TOMLValue] {
+        var user = try TOMLParser.parse(text)
+        if var extensions = user["extensions"]?.table {
+            extensions.removeValue(forKey: "steam")
+            user["extensions"] = .table(extensions)
+        }
+        for (section, key) in commandTables {
+            guard var table = user[section]?.table, var entries = table[key]?.table,
+                  entries.removeValue(forKey: "steam:games") != nil else { continue }
+            table[key] = .table(entries)
+            user[section] = .table(table)
+        }
+        return user
+    }
+
     /// Parses user TOML layered over the defaults.
     /// The defaults never change, so they are parsed once rather than on every load.
     private static let parsedDefaults = Result { try TOMLParser.parse(defaultTOML) }
@@ -75,7 +92,7 @@ public struct Config {
     public static func parse(_ text: String) throws -> Config {
         let defaults = try parsedDefaults.get()
         var user: [String: TOMLValue]
-        do { user = try TOMLParser.parse(text) } catch let e as TOMLError { throw ConfigError(e.description) }
+        do { user = try userSettings(text) } catch let e as TOMLError { throw ConfigError(e.description) }
         // Rename old command references before merging so custom symbols override the defaults.
         for (section, key) in commandTables {
             guard var table = user[section]?.table, var entries = table[key]?.table else { continue }

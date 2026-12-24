@@ -53,7 +53,7 @@ public enum SettingsCatalog {
     /// (e.g. app hotkeys) in name order.
     public static func list(user text: String) throws -> [Setting] {
         let defaults = try TOMLParser.parse(Config.defaultTOML)
-        let user = try TOMLParser.parse(text)
+        let user = try Config.userSettings(text)
         let merged = TOMLValue.merge(defaults, user)
         let docs = documentation(Config.defaultTOML)
         var out: [Setting] = []

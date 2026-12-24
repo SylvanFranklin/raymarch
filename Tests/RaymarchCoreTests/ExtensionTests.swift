@@ -30,6 +30,22 @@ import Testing
         #expect(try c.extensions["pdf"]?.string("app") == "Preview")
     }
 
+    @Test func retiredGameSearchLeavesApplicationsAndUnrelatedSettingsAlone() throws {
+        let text = """
+        [extensions.steam]
+        enabled = true
+        [hotkeys.commands]
+        "steam:games" = "shift+cmd+k"
+        [hotkeys.apps]
+        Steam = "shift+cmd+s"
+        """
+        let config = try Config.parse(text)
+        #expect(config.extensions["steam"] == nil)
+        #expect(config.commandHotkeys["steam:games"] == nil)
+        #expect(config.appHotkeys["Steam"] != nil)
+        #expect(try !SettingsCatalog.list(user: text).contains { $0.path.contains("steam") })
+    }
+
     @Test func userTablesMergeOverDefaults() throws {
         let c = try Config.parse("""
         [extensions.keepassxc]

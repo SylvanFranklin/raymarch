@@ -68,7 +68,7 @@ To group web links under one command, add a table under `[link_groups]`. The exa
 
 ### Lua plugins
 
-Raymarch ships with Lua and [22 built-in modules](../plugins/). To add your own
+Raymarch ships with Lua and [built-in modules](../plugins/). To add your own
 command, save a Lua file in the `commands` folder next to `config.toml`.
 Raymarch reads the TOML header to register it and starts a separate Lua
 process when you select it.
@@ -109,8 +109,7 @@ cp -i examples/lua/ports.lua "$dir/ports.lua"
 This example replaces the live process panel with a read-only snapshot.
 Remove the override to restore the original. Only IDs in the [bundled
 directory](../plugins/) support overrides. Extension toggles and disabled commands
-still apply. An override changes the command itself. Other extension features,
-such as Steam results in root search, remain active.
+still apply. Other features of the extension remain active.
 
 #### Write a command
 

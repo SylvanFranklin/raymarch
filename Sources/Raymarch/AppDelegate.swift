@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemSettingsExtension(host: extensionHost), MenuBarExtension(host: extensionHost), WiFiExtension(host: extensionHost),
         BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
-        SteamExtension(host: extensionHost), uninstaller,
+        uninstaller,
     ]
 
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
