@@ -152,19 +152,36 @@ final class RaymarchExtension: LauncherExtension {
     // MARK: Self modify
 
     private var selfModifyMode: PanelMode {
-        PanelMode(name: "self-modify", placeholder: "what should change in raymarch?", search: { [unowned self] q in
-            let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        PanelMode(name: "self-modify", placeholder: "describe a change or choose a target", search: { [unowned self] q in
+            let request = SelfModifyRequest(q)
             var rows: [PanelItem] = []
             if let e = selfModifyError {
-                if text.isEmpty { rows.append(message(e)) } else { selfModifyError = nil }
+                if q.isEmpty { rows.append(message(e)) } else { selfModifyError = nil }
             }
-            if text.isEmpty {
-                rows.append(message("Type a change; Enter starts \(selfModify.model) in Rex to make it"))
-            } else {
-                rows.append(PanelItem(title: "Change Raymarch: \(text)", symbol: "wand.and.stars",
-                                      kind: ItemKind(label: "Rex agent", standalone: true), keepsOpen: true) { [unowned self] in
-                    startSelfModify(text)
-                })
+            let label: String
+            switch request.target {
+            case .automatic: label = "Automatic"
+            case .plugin: label = "Lua plugin"
+            case .core: label = "Core"
+            }
+            let model = selfModify.model.isEmpty ? Self.program(selfModify) : selfModify.model
+            let title = request.text.isEmpty ? "Type a change for \(model) in Rex" : request.text
+            rows.append(PanelItem(title: title, symbol: "wand.and.stars", kind: ItemKind(label: label, standalone: true),
+                                  keepsOpen: true, launchTitle: request.text.isEmpty ? "Describe Change" : "Start Agent") { [unowned self] in
+                if !request.text.isEmpty { startSelfModify(q) }
+            })
+            if request.target == .automatic {
+                let choices = [
+                    ("plugin:", "Create or edit a Lua command", "puzzlepiece.extension"),
+                    ("core:", "Change the launcher or the shared API", "wrench.and.screwdriver")
+                ]
+                for (prefix, title, symbol) in choices {
+                    rows.append(PanelItem(title: title, symbol: symbol, kind: ItemKind(label: prefix, standalone: true),
+                                          keepsOpen: true, launchTitle: request.text.isEmpty ? "Choose Target" : "Start Agent") { [unowned self] in
+                        if request.text.isEmpty { host.setQuery(prefix + " ") }
+                        else { startSelfModify(prefix + " " + request.text) }
+                    })
+                }
             }
             return PanelResults(rows)
         }, onClose: host.backToRoot)
@@ -173,6 +190,8 @@ final class RaymarchExtension: LauncherExtension {
     /// Starts the agent in a new Rex session in Raymarch's source, then goes back to the root search,
     /// where the agent shows at once, and while it works, if the rex extension is on.
     private func startSelfModify(_ task: String) {
+        let request = SelfModifyRequest(task)
+        guard !request.text.isEmpty else { return host.show(selfModifyMode, task + " ") }
         let s = selfModify
         let dir = s.dir.isEmpty ? Self.builtFrom : s.dir
         guard FileManager.default.fileExists(atPath: dir + "/Package.swift") else {
@@ -181,12 +200,12 @@ final class RaymarchExtension: LauncherExtension {
         guard let rex = RexExtension.findCLI(s.rex) else {
             return failSelfModify("Rex's command-line tool wasn't found; set extensions.raymarch.self_modify_rex")
         }
-        let context = s.context + "\nRaymarch's source: \(dir). The user's config file: \(ConfigLocation.url.path)."
+        let arguments = request.arguments(context: s.context, source: dir, config: ConfigLocation.url.path)
         let waking = SelfModifyWatch.shared.starting(task, app: Self.program(s), dir: dir, home: false)
         host.root("")
         Task { [weak self] in
             let r = await Subprocess.run(rex, ["new", "self-modify", "--cwd", dir, "--interactive", "--json", "--"]
-                                         + Self.agent(s, context: context, task: task), errors: true)
+                                         + Self.agent(s) + arguments, errors: true)
             let made = r.ok ? RexAgents.terminal(new: r.data, label: "self-modify") : nil
             // The watch follows the agent's pane, which keeps its ID if its tab moves to another session.
             if let made { SelfModifyWatch.shared.add(pane: made.blockID, task: task) }
@@ -200,14 +219,13 @@ final class RaymarchExtension: LauncherExtension {
     /// The agent's program by name, as its row shows it until Rex reports it.
     private static func program(_ s: SelfModify) -> String { (s.command as NSString).lastPathComponent }
 
-    /// The agent's command line: the self_modify_* settings, the context, then the task.
-    private static func agent(_ s: SelfModify, context: String, task: String) -> [String] {
+    /// The configured executable and flags before the request.
+    private static func agent(_ s: SelfModify) -> [String] {
         var agent = [s.command]
         if !s.model.isEmpty { agent += ["--model", s.model] }
         if !s.effort.isEmpty { agent += ["--effort", s.effort] }
         if !s.permissionMode.isEmpty { agent += ["--permission-mode", s.permissionMode] }
-        if !context.isEmpty { agent += ["--append-system-prompt", context] }
-        return agent + [task]
+        return agent
     }
 
     /// Closes the Rex pane of every agent self_modify started (or the session, for ones saved by

@@ -194,6 +194,25 @@ return {{
 Only install trusted scripts. They run with your account's access. Keep untrusted
 input out of shell commands such as `os.execute`.
 
+## Self-modify
+
+Open `ai:self_modify`, describe a change and press Return to start an agent in
+Rex. Automatic asks the agent to check existing settings, use Lua for individual
+commands and reserve Swift changes for shared behavior or native features.
+Select a target in the list or type its prefix to choose explicitly.
+
+| Example request | Target |
+| --- | --- |
+| `plugin: add a command to sort lines by length` | Create or extend a Lua plugin. New commands start in [staging](../plugins/README.md). |
+| `staging:case:snake support accented letters` | Edit a staged command. A leading `plugin:<plugin>:<command>` also selects Lua. |
+| `core: add a shared row action for all plugins` | Refactor the launcher or its Swift API. |
+
+The same prefixes work when a launcher hotkey sends typed text directly to
+self-modify. The target guides the agent and does not limit its permissions.
+Set `self_modify_dir` under `[extensions.raymarch]` to your source checkout
+if Raymarch cannot find it. The target instructions follow your configured
+`self_modify_context`.
+
 ## Development
 
 ```sh
