@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>Raymarch: Cursor</title>
+  <rect width="128" height="128" rx="30" fill="#0E1311"/>
+  <g color="#FF967C" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M39 17 L94 42 71 48 84 68 73 75 60 54 46 73Z"/>
+    <ellipse cx="64" cy="86" rx="31" ry="6"/>
+    <ellipse cx="64" cy="99" rx="19" ry="4"/>
+    <ellipse cx="64" cy="109" rx="7" ry="2"/>
+  </g>
+</svg>

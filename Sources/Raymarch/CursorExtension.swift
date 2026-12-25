@@ -51,7 +51,7 @@ final class CursorExtension: LauncherExtension {
         guard enabled, let url = Self.request(name, toggle: toggle) else { return }
         let workspace = NSWorkspace.shared
         guard let app = Self.application(in: workspace) else {
-            return showInstall("Install Raymarch Cursor FX to use cursor effects")
+            return showInstall("Install Raymarch: Cursor to use cursor effects")
         }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
@@ -62,7 +62,7 @@ final class CursorExtension: LauncherExtension {
 
     private func showInstall(_ message: String) {
         host.show(PanelMode(name: "cursor-install", placeholder: message, search: { _ in
-            PanelResults([PanelItem(title: "Raymarch Cursor FX", symbol: "arrow.up.right.square",
+            PanelResults([PanelItem(title: "Raymarch: Cursor", symbol: "arrow.up.right.square",
                                     launchTitle: "View Installation Instructions") {
                 NSWorkspace.shared.open(URL(string: "https://github.com/SylvanFranklin/raymarch-cursor-fx")!)
             }])

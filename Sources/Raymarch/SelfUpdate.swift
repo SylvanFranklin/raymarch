@@ -45,8 +45,8 @@ final class SelfUpdate {
       "$BREW" upgrade --formula raymarch-transcribe || fail "raymarch-transcribe did not upgrade"
     fi
     if "$BREW" list --versions raymarch-cursor-fx >/dev/null 2>&1; then
-      say "Upgrading Raymarch Cursor FX"
-      "$BREW" upgrade --formula raymarch-cursor-fx || fail "Raymarch Cursor FX did not upgrade"
+      say "Upgrading Raymarch: Cursor"
+      "$BREW" upgrade --formula raymarch-cursor-fx || fail "Raymarch: Cursor did not upgrade"
     fi
     cask=no
     if "$BREW" list --cask --versions raymarch >/dev/null 2>&1; then

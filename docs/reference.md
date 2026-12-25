@@ -21,11 +21,13 @@ its extension in `raymarch:extensions`. Raymarch works without any of them.
 
 | Plugin | Install | Extension | Use |
 | --- | --- | --- | --- |
-| raymarch-vault | `brew install sylvanfranklin/raymarch/raymarch-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
-| [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | `brew install sylvanfranklin/raymarch/raymarch-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
-| [raymarch-cursor-fx](https://github.com/SylvanFranklin/raymarch-cursor-fx) | `brew install sylvanfranklin/raymarch/raymarch-cursor-fx` | `[extensions.cursor]` | Six click-through cursor effects for macOS 14 and later. |
+| Raymarch: Vault | `brew install sylvanfranklin/raymarch/raymarch-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
+| [Raymarch: Transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | `brew install sylvanfranklin/raymarch/raymarch-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
+| [Raymarch: Cursor](https://github.com/SylvanFranklin/raymarch-cursor-fx) | `brew install sylvanfranklin/raymarch/raymarch-cursor-fx` | `[extensions.cursor]` | Six click-through cursor effects for macOS 14 and later. |
 
-### raymarch-vault
+<a id="raymarch-vault"></a>
+
+### Raymarch: Vault
 
 | Commands | Use |
 | --- | --- |
@@ -41,13 +43,17 @@ The source of raymarch-vault is not public. The Homebrew formula installs a sign
 
 **Audit actions.** On an individual password in `passwords:audit`, open `⌘K` for **Dismiss from Audit** (`⌘⇧D`) or **Set as Guaranteed Current** (`⌘⇧G`). Dismissal keeps the password saved; `passwords:search` offers **Restore to Audit**. Confirmation records your assertion, ranks it before guesses, and leaves weakness/reuse warnings active. Reviews are encrypted and synced, and expire when credentials change.
 
-### raymarch-transcribe
+<a id="raymarch-transcribe"></a>
+
+### Raymarch: Transcribe
 
 | Commands | Use |
 | --- | --- |
 | `transcribe:record`, `transcribe:history`, `transcribe:models` | Dictate, browse past transcripts, or check model downloads. |
 
-### raymarch-cursor-fx
+<a id="raymarch-cursor-fx"></a>
+
+### Raymarch: Cursor
 
 Cursor FX is off by default. Install it with the formula above, enable **cursor** in
 `raymarch:extensions`, then run **cursor:effects**. Selecting an effect starts the menu bar app

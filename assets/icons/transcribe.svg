@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>Raymarch: Transcribe</title>
+  <rect width="128" height="128" rx="30" fill="#0E1311"/>
+  <g color="#88CCF1" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M25 48v2 M35 41v16 M45 32v34 M55 39v20 M65 22v54 M75 34v30 M85 41v16 M95 36v26 M105 46v6"/>
+    <ellipse cx="64" cy="86" rx="31" ry="6"/>
+    <ellipse cx="64" cy="99" rx="19" ry="4"/>
+    <ellipse cx="64" cy="109" rx="7" ry="2"/>
+  </g>
+</svg>

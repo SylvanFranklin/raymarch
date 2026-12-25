@@ -288,7 +288,7 @@ extension Config {
     enabled = true
     disabled = []
 
-    # cursor:effects selects a style in the optional Raymarch Cursor FX menu bar app.
+    # cursor:effects selects a style in the optional Raymarch: Cursor menu bar app.
     # Install it separately with brew install sylvanfranklin/raymarch/raymarch-cursor-fx.
     [extensions.cursor]
     enabled = false
