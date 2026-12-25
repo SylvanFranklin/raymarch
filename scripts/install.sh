@@ -75,14 +75,25 @@ while [ -f "$BUSY" ] && kill -0 "$(cat "$BUSY" 2>/dev/null || echo 0)" 2>/dev/nu
   waited=$((waited + 1))
 done
 
-# Quit the running copy (only the installed bundle, not one started with make run) and wait for it to exit.
-if pgrep -f "$DEST/Contents/MacOS/raymarch" >/dev/null; then
-  pkill -f "$DEST/Contents/MacOS/raymarch" || true
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    pgrep -f "$DEST/Contents/MacOS/raymarch" >/dev/null || break
-    sleep 0.2
+# The icon picker launches this installer. Include ancestors (-a) or the app that started
+# the install keeps running from a deleted bundle and macOS can no longer check its permissions.
+installed_pids() {
+  target="$DEST/Contents/MacOS/raymarch"
+  for pid in $(pgrep -ax -u "$(id -u)" raymarch); do
+    executable=$(ps -ww -p "$pid" -o comm=) || continue
+    if [ "$executable" = "$target" ] || [ "$executable" -ef "$target" ]; then
+      echo "$pid"
+    fi
   done
-fi
+}
+
+for pid in $(installed_pids); do kill "$pid" 2>/dev/null || true; done
+waited=0
+while [ -n "$(installed_pids)" ]; do
+  [ "$waited" -lt 10 ] || die "Raymarch is still running. The installed app is unchanged."
+  sleep 0.2
+  waited=$((waited + 1))
+done
 
 # Swap in the new bundle in one move so a half-copied app is never launched.
 rm -rf "$DEST.old"
