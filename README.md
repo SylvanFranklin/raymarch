@@ -1,6 +1,5 @@
 <p align="center">
   <img src="assets/icons/eye_dark.png" width="64" alt="Raymarch in dark">&nbsp;
-  <img src="assets/icons/eye_light.png" width="64" alt="Raymarch in light">&nbsp;
   <img src="assets/icons/eye_green.png" width="64" alt="Raymarch in green">&nbsp;
   <img src="assets/icons/eye_crimson.png" width="64" alt="Raymarch in crimson">
 </p>
