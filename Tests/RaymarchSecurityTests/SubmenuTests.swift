@@ -42,11 +42,26 @@ import Testing
             #expect(row.title == name && row.hotkeyTarget == .command(id))
             let slug = name.replacingOccurrences(of: " ", with: "-")
             #expect(CursorExtension.request(name)?.absoluteString == "raymarch-cursor-fx://effects/" + slug)
+            let query = name == "None" ? "" : "?toggle=1"
+            #expect(CursorExtension.request(name, toggle: true)?.absoluteString == "raymarch-cursor-fx://effects/" + slug + query)
         }
         #expect(CursorExtension.request("Unknown") == nil)
         #expect(Command.hotkey("cursor:effects/Wh", in: commands) == nil)
         app.activeExtensions = []
         #expect(Command.hotkey("cursor:effects/Whip", in: app.commands) == nil)
+    }
+
+    @Test func directShortcutsMayToggleWhileMenuSelectionRemainsExplicit() throws {
+        let app = AppDelegate()
+        var actions: [String] = []
+        let menu = ChoiceMenu(id: "cursor:effects", title: "cursor:effects", choices: ["Whip"],
+                              symbol: "cursorarrow.rays", selected: { "Whip" }) { actions.append("pick " + $0) }
+        let command = menu.command(app.extensionHost) { actions.append("toggle " + $0) }
+        menu.mode(app.extensionHost).search("").first?.action()
+        let shortcut = try #require(Command.hotkey("cursor:effects/Whip", in: [command])?.item)
+        shortcut.action()
+        shortcut.action()
+        #expect(actions == ["pick Whip", "toggle Whip", "toggle Whip"])
     }
 
     @Test func nativeSubmenusHaveStableTargetsAndFollowReloads() throws {
@@ -191,7 +206,7 @@ import Testing
         enabled = true
         [hotkeys.commands]
         "cursor:effects/Octopus" = "alt+shift+o"
-        "cursor:effects/Whip" = "alt+shift+w w"
+        "cursor:effects/Whip" = "alt+shift+w"
         "cursor:effects/None" = "alt+shift+n"
         """)
         config.commandHotkeys = config.commandHotkeys.filter { $0.key.hasPrefix("cursor:effects/") }
@@ -218,23 +233,28 @@ import Testing
             try #require(selected() == name)
         }
         let octopus = try binding("Octopus"), whip = try binding("Whip"), none = try binding("None")
+        tap(none)
+        try await expectEffect("None")
         tap(octopus)
         try await expectEffect("Octopus")
-        tap(whip)
-        #expect(app.usage.count("command:cursor:effects") == 1)
+        tap(octopus)
+        try await expectEffect("None")
+        tap(octopus)
+        try await expectEffect("Octopus")
         tap(whip)
         try await expectEffect("Whip")
-        tap(octopus)
-        try await expectEffect("Octopus")
         tap(whip)
-        tap(try #require(whip.bareKey))
+        try await expectEffect("None")
+        tap(whip)
         try await expectEffect("Whip")
         tap(none)
         try await expectEffect("None")
-        #expect(app.usage.count("command:cursor:effects") == 5)
-        // A quick change of mind should leave the last choice selected.
-        tap(octopus)
         tap(none)
+        try await expectEffect("None")
+        #expect(app.usage.count("command:cursor:effects") == 9)
+        // Two quick presses must work even before shared preferences catch up.
+        tap(whip)
+        tap(whip)
         try await Task.sleep(for: .seconds(1))
         #expect(selected() == "None")
         #expect(!app.panel.isVisible)

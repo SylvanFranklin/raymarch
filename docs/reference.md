@@ -53,6 +53,11 @@ Cursor FX is off by default. Install it with the formula above, enable **cursor*
 `raymarch:extensions`, then run **cursor:effects**. Selecting an effect starts the menu bar app
 in the background. The checkmark follows its selection. **None** removes the overlay.
 
+With Cursor FX 0.1.1 or later, pressing an effect’s shortcut turns it on or switches
+straight to it from another effect. Press the same shortcut again to turn it off.
+Choosing the current effect in the menu keeps it on. The **None** shortcut always
+turns effects off. Update an existing installation with `brew upgrade raymarch-cursor-fx`.
+
 To work on the companion from a Raymarch checkout, run
 `git submodule update --init -- extensions/cursor-fx` and `make -C extensions/cursor-fx test`.
 The core build skips this checkout and ships without the effect assets.
@@ -65,7 +70,7 @@ enabled = true
 
 [hotkeys.commands]
 "cursor:effects/Octopus" = "alt+shift+o"
-"cursor:effects/Whip" = "alt+shift+w w"
+"cursor:effects/Whip" = "alt+shift+w"
 "cursor:effects/None" = "alt+shift+n"
 ```
 

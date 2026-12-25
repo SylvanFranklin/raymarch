@@ -20,13 +20,18 @@ final class CursorExtension: LauncherExtension {
                               symbol: host.symbol(id, "cursorarrow.rays"), selected: {
             UserDefaults.standard.persistentDomain(forName: Self.bundleID)?["SelectedEffect"] as? String
         }) { [weak self] in self?.select($0) }
-        return [menu.command(host, localID: "effects")]
+        return [menu.command(host, localID: "effects") { [weak self] name in
+            self?.select(name, toggle: true)
+        }]
     }
 
-    static func request(_ effect: String) -> URL? {
+    static func request(_ effect: String, toggle: Bool = false) -> URL? {
         guard effects.contains(effect) else { return nil }
         let slug = effect.replacingOccurrences(of: " ", with: "-")
-        return URL(string: "raymarch-cursor-fx://effects/" + slug)
+        // The companion compares with the live overlay. Older versions ignore the
+        // query and still select the effect. None is always an explicit off switch.
+        let query = toggle && effect != "None" ? "?toggle=1" : ""
+        return URL(string: "raymarch-cursor-fx://effects/" + slug + query)
     }
 
     // Homebrew builds from source. Its app may be outside Launch Services' search
@@ -42,8 +47,8 @@ final class CursorExtension: LauncherExtension {
         return workspace.urlForApplication(withBundleIdentifier: bundleID)
     }
 
-    private func select(_ name: String) {
-        guard enabled, let url = Self.request(name) else { return }
+    private func select(_ name: String, toggle: Bool = false) {
+        guard enabled, let url = Self.request(name, toggle: toggle) else { return }
         let workspace = NSWorkspace.shared
         guard let app = Self.application(in: workspace) else {
             return showInstall("Install Raymarch Cursor FX to use cursor effects")
