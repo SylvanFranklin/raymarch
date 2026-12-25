@@ -63,6 +63,12 @@ glitches its focused local pane. Hold either mouse button for a stronger burst.
 To turn this off, select Whip and uncheck **Glitch Active Herdr Pane** in the
 Cursor FX menu bar app. This works independently of Raymarch’s Herdr extension.
 
+Cursor FX 0.1.3 adds **Distort Herdr Text and Graphics** under that setting.
+Turn it on to split letters, borders and other terminal graphics into moving
+strips. For each strike Herdr exports a temporary image of its window. Cursor FX
+removes the file after reading it and draws only the focused pane. This option
+starts off, so ordinary scanlines require only layout and focus information.
+
 To work on the companion from a Raymarch checkout, run
 `git submodule update --init -- extensions/cursor-fx` and `make -C extensions/cursor-fx test`.
 The core build skips this checkout and ships without the effect assets.
