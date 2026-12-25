@@ -43,6 +43,28 @@ import Testing
     }
 
     @Test(.enabled(if: LuaCommands.interpreter != nil))
+    func fixedChoicesRunOnlyDeclaredTitles() async throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try """
+        --[[raymarch
+        choices = ["Day", "Night / Blue"]
+        output = "show"
+        ]]
+        return raymarch.query
+        """.write(to: root.appendingPathComponent("commands/theme.lua"), atomically: true, encoding: .utf8)
+        let loaded = LuaCommands(configURL: root.appendingPathComponent("config.toml"), bundled: nil)
+        try loaded.validate()
+        let script = try #require(loaded.scripts["lua:theme"])
+        #expect(script.choices == ["Day", "Night / Blue"])
+        let result = try await ScriptRunner.run(script, query: "Night / Blue").get()
+        #expect(result.trimmingCharacters(in: .newlines) == "Night / Blue")
+        await #expect(throws: ScriptRunner.Failure.self) {
+            try await ScriptRunner.run(script, query: "Blue").get()
+        }
+    }
+
+    @Test(.enabled(if: LuaCommands.interpreter != nil))
     func runAndCheck() async throws {
         let root = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

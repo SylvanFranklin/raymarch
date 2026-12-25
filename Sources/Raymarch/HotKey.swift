@@ -6,8 +6,14 @@ import RaymarchCore
 final class HotKey {
     private var ref: EventHotKeyRef?
     private let id: UInt32
-    private static var actions: [UInt32: () -> Void] = [:]
-    private static var releases: [UInt32: () -> Void] = [:]
+    let combo: KeyCombo
+    private let action: () -> Void
+    private let release: (() -> Void)?
+    private static var handlers: [UInt32: (Bool) -> Void] = [:]
+    private static weak var pending: HotKey?
+    private var timeout: DispatchWorkItem?
+    private var completedPair = false
+    private(set) var bareKey: HotKey?
     private static var nextID: UInt32 = 1
     private static var handlerInstalled = false
     /// Hotkeys currently held down. Holding a hotkey makes the system repeat its press events;
@@ -17,10 +23,15 @@ final class HotKey {
     static var anyHeld: Bool { !held.isEmpty }
 
     /// `release` runs when the key is let go after a press that ran `action`.
-    init?(combo: KeyCombo, release: (() -> Void)? = nil, action: @escaping () -> Void) {
-        HotKey.installHandler()
+    init?(combo: KeyCombo, release: (() -> Void)? = nil, register: Bool = true, action: @escaping () -> Void) {
+        self.combo = combo
+        self.action = action
+        self.release = release
         id = HotKey.nextID
         HotKey.nextID += 1
+        // Exercise the same state machine in tests without taking over the user's keys.
+        guard register else { return }
+        HotKey.installHandler()
         var mods: UInt32 = 0
         if combo.modifiers.contains(.command) { mods |= UInt32(cmdKey) }
         if combo.modifiers.contains(.option) { mods |= UInt32(optionKey) }
@@ -29,8 +40,55 @@ final class HotKey {
         let hotKeyID = EventHotKeyID(signature: OSType(0x524D_4348), id: id) // 'RMCH'
         let status = RegisterEventHotKey(UInt32(combo.keyCode), mods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         guard status == noErr else { return nil }
-        HotKey.actions[id] = action
-        HotKey.releases[id] = release
+        HotKey.handlers[id] = { [weak self] pressed in self?.receive(pressed: pressed) }
+    }
+
+    /// The Carbon handler delivers down/up pairs. A held key can send many downs.
+    func receive(pressed: Bool) {
+        if pressed {
+            guard Self.held.insert(id).inserted else { return }
+            if let waiting = Self.pending, self !== waiting && self !== waiting.bareKey { waiting.cancel() }
+            if combo.isDoublePress {
+                guard Self.pending === self else { return }
+                cancel()
+                completedPair = true
+            }
+            action()
+        } else {
+            guard Self.held.remove(id) != nil else { return }
+            if combo.isDoublePress && !completedPair { return arm() }
+            completedPair = false
+            release?()
+        }
+    }
+
+    /// Arm only after key-up. The original hotkey handles held modifiers. Register just
+    /// the matching bare key briefly so the user can release the modifiers between taps.
+    private func arm() {
+        Self.pending?.cancel()
+        Self.pending = self
+        if !combo.modifiers.isEmpty {
+            let key = KeyCombo(keyCode: combo.keyCode, modifiers: [])
+            bareKey = HotKey(combo: key, release: { [weak self] in
+                self?.bareKey = nil
+                self?.release?()
+            }, register: ref != nil) { [weak self] in
+                guard let self, Self.pending === self else { return }
+                // Keep the registration through key-up for hold-to-record commands.
+                cancel(keepBareKey: true)
+                action()
+            }
+        }
+        let expire = DispatchWorkItem { [weak self] in self?.cancel() }
+        timeout = expire
+        DispatchQueue.main.asyncAfter(deadline: .now() + KeyCombo.doublePressInterval, execute: expire)
+    }
+
+    private func cancel(keepBareKey: Bool = false) {
+        if Self.pending === self { Self.pending = nil }
+        timeout?.cancel()
+        timeout = nil
+        if !keepBareKey { bareKey = nil }
     }
 
     private static func installHandler() {
@@ -45,15 +103,7 @@ final class HotKey {
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
             guard status == noErr else { return status }
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
-            MainActor.assumeIsolated {
-                let id = hotKeyID.id
-                if !pressed {
-                    if HotKey.held.remove(id) != nil { HotKey.releases[id]?() }
-                    return
-                }
-                guard HotKey.held.insert(id).inserted else { return } // a repeat while held
-                HotKey.actions[id]?()
-            }
+            MainActor.assumeIsolated { HotKey.handlers[hotKeyID.id]?(pressed) }
             return noErr
         }, specs.count, &specs, nil, nil)
         handlerInstalled = true
@@ -79,8 +129,7 @@ final class HotKey {
         if let ref { UnregisterEventHotKey(ref) }
         let id = self.id
         MainActor.assumeIsolated {
-            _ = HotKey.actions.removeValue(forKey: id)
-            _ = HotKey.releases.removeValue(forKey: id)
+            _ = HotKey.handlers.removeValue(forKey: id)
             HotKey.held.remove(id)
         }
     }

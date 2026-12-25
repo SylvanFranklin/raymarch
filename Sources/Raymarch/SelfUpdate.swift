@@ -1,7 +1,7 @@
 import AppKit
 import RaymarchCore
 
-/// raymarch:self_update: has Homebrew fetch its taps, then upgrade raymarch-transcribe and Raymarch, and
+/// raymarch:self_update: has Homebrew fetch its taps, then upgrade installed companions and Raymarch, and
 /// restarts Raymarch if one of them changed. A shell script does it in the background and writes to
 /// `log`, so the launcher stays usable; it is not ended when Raymarch quits for the upgrade.
 @MainActor
@@ -25,7 +25,11 @@ final class SelfUpdate {
     export NONINTERACTIVE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1
     say() { echo "raymarch-update: $*"; }
     fail() { say "failed: $*"; exit 1; }
-    versions() { "$BREW" list --versions raymarch-transcribe 2>/dev/null; "$BREW" list --cask --versions raymarch 2>/dev/null; }
+    versions() {
+      "$BREW" list --versions raymarch-transcribe 2>/dev/null
+      "$BREW" list --versions raymarch-cursor-fx 2>/dev/null
+      "$BREW" list --cask --versions raymarch 2>/dev/null
+    }
     idle() {
       waited=0
       while [ -f "$BUSY" ] && kill -0 "$(cat "$BUSY" 2>/dev/null || echo 0)" 2>/dev/null && [ "$waited" -lt 1800 ]; do
@@ -39,6 +43,10 @@ final class SelfUpdate {
     if "$BREW" list --versions raymarch-transcribe >/dev/null 2>&1; then
       say "Upgrading raymarch-transcribe"
       "$BREW" upgrade --formula raymarch-transcribe || fail "raymarch-transcribe did not upgrade"
+    fi
+    if "$BREW" list --versions raymarch-cursor-fx >/dev/null 2>&1; then
+      say "Upgrading Raymarch Cursor FX"
+      "$BREW" upgrade --formula raymarch-cursor-fx || fail "Raymarch Cursor FX did not upgrade"
     fi
     cask=no
     if "$BREW" list --cask --versions raymarch >/dev/null 2>&1; then

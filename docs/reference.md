@@ -16,14 +16,14 @@
 
 ## Plugins
 
-A plugin is a separate program with its own releases. Raymarch contains no plugin code and works without
-any plugin. Install one with Homebrew, then turn on its extension. Raymarch starts the program and talks to
-it through pipes.
+Each companion is a separate program with its own releases. Install one with Homebrew, then turn on
+its extension in `raymarch:extensions`. Raymarch works without any of them.
 
 | Plugin | Install | Extension | Use |
 | --- | --- | --- | --- |
 | raymarch-vault | `brew install sylvanfranklin/raymarch/raymarch-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
 | [raymarch-transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | `brew install sylvanfranklin/raymarch/raymarch-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
+| [raymarch-cursor-fx](https://github.com/SylvanFranklin/raymarch-cursor-fx) | `brew install sylvanfranklin/raymarch/raymarch-cursor-fx` | `[extensions.cursor]` | Six click-through cursor effects for macOS 14 and later. |
 
 ### raymarch-vault
 
@@ -47,6 +47,28 @@ The source of raymarch-vault is not public. The Homebrew formula installs a sign
 | --- | --- |
 | `transcribe:record`, `transcribe:history`, `transcribe:models` | Dictate, browse past transcripts, or check model downloads. |
 
+### raymarch-cursor-fx
+
+Cursor FX is off by default. Install it with the formula above, enable **cursor** in
+`raymarch:extensions`, then run **cursor:effects**. Selecting an effect starts the menu bar app
+in the background. The checkmark follows its selection. **None** removes the overlay.
+
+To work on the companion from a Raymarch checkout, run
+`git submodule update --init -- extensions/cursor-fx` and `make -C extensions/cursor-fx test`.
+The core build skips this checkout and ships without the effect assets.
+
+For example, add these entries to the matching tables in your config. The shortcuts are optional.
+
+```toml
+[extensions.cursor]
+enabled = true
+
+[hotkeys.commands]
+"cursor:effects/Octopus" = "alt+shift+o"
+"cursor:effects/Whip" = "alt+shift+w w"
+"cursor:effects/None" = "alt+shift+n"
+```
+
 ## Configuration
 
 Open `raymarch:settings` or edit `$XDG_CONFIG_HOME/raymarch/config.toml`. To add a command that speaks the text you enter, add:
@@ -65,6 +87,34 @@ To group web links under one command, add a table under `[link_groups]`. The exa
 "Issue tracker" = "https://tracker.example.com"
 "Build status" = "https://ci.example.com"
 ```
+
+### Submenu hotkeys
+
+Highlight a fixed choice, a link in a link group, or an entry in Raymarch’s settings,
+keybinds or extensions list. Press **⌘H** (or use **Actions → Set Hotkey**).
+Press the shortcut once and wait, or tap the last key twice to record a double press.
+**Escape** cancels recording. **Actions → Remove Hotkey** clears just that row.
+
+In `[hotkeys.commands]`, append `/` and the exact row title to the parent command ID.
+A shortcut on the parent still opens the menu. Submenu shortcuts select the named row
+directly, even when the launcher is closed. Renaming or removing the row, or disabling
+its parent, leaves the old shortcut inactive. Single presses also work in `[hotkeys.launcher]`.
+
+```toml
+[scripts.theme]
+name = "Copy theme"
+choices = ["Day", "Night"]
+run = "printf %s {query}"
+output = "copy"
+
+[hotkeys.commands]
+"script:theme/Night" = "ctrl+alt+n"
+"work:search/Issue tracker" = "ctrl+alt+i"
+```
+
+For a double press like `alt+shift+w w`, release W and tap it again within 650 ms.
+You can hold Option and Shift throughout or release them after the first W.
+Holding W down never completes the shortcut. Each global shortcut needs its own first key combination.
 
 ### Lua plugins
 
@@ -158,6 +208,11 @@ Delete the file to remove the command. With `live_reload` on, saves take effect 
   The same optional field works in `[scripts.<id>]` for shell commands.
 - The optional TOML header starts on the first line. It accepts `name`, `description`, `symbol`, `argument`
   (prompt label), `confirm`, `timeout` (seconds, default 30), `cwd` and `output`.
+- Use `choices = ["Day", "Night"]` in place of `argument` for a searchable submenu. Each title must be
+  unique and fit on one line. Selecting it passes the exact title to `raymarch.query` and honors `confirm`.
+  These menus support [submenu hotkeys](#submenu-hotkeys), for example `"script:lua:theme/Night"`.
+  Use `choice_preference = "domain:key"` to check the title matching a macOS string preference.
+  Choices work with any output except `items` and `search`.
 - `raymarch.query` holds the input verbatim or an empty string. `raymarch.directory` is
   the commands folder. For shared code, put a module in `commands/lib/text.lua` and
   call `require("lib.text")`. Files in subdirectories never appear as commands.
@@ -230,6 +285,8 @@ Select a target in the list or type its prefix to choose explicitly.
 
 The same prefixes work when a launcher hotkey sends typed text directly to
 self-modify. The target guides the agent and does not limit its permissions.
+The default model is Claude Opus 5.6. Set `self_modify_model` under `[extensions.raymarch]`
+to override it, or set it to `""` to use the agent’s own default.
 Set `self_modify_dir` under `[extensions.raymarch]` to your source checkout
 if Raymarch cannot find it. The target instructions follow your configured
 `self_modify_context`.

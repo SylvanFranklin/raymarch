@@ -27,6 +27,21 @@ public struct ScriptCommand: Equatable, Sendable {
     public let timeout: TimeInterval
     public let confirm: Bool
     public var isList: Bool { output == .items || output == .search }
+    public var choices: [String] = []
+    public struct ChoicePreference: Equatable, Sendable {
+        public let domain: String
+        public let key: String
+    }
+    public var choicePreference: ChoicePreference? = nil
+
+    /// Read on each search so changes from the owning app appear without a config reload.
+    public var selectedChoice: String? {
+        guard let source = choicePreference,
+              let value = UserDefaults.standard.persistentDomain(forName: source.domain)?[source.key] as? String,
+              choices.contains(value) else { return nil }
+        return value
+    }
+
     var lua: LuaCommands.Module? = nil
 
     /// Quotes the expansion as one shell word. The query itself stays out of the shell source.
@@ -56,7 +71,7 @@ public struct ScriptCommand: Equatable, Sendable {
         }
         guard let table = value?.table else { throw ConfigError("'\(path)' must be a table") }
 
-        let keys: Set<String> = ["name", "description", "run", "symbol", "argument", "output", "cwd", "timeout", "confirm"]
+        let keys: Set<String> = ["name", "description", "run", "symbol", "argument", "output", "cwd", "timeout", "confirm", "choices", "choice_preference"]
         if let unknown = table.keys.sorted().first(where: { !keys.contains($0) }) {
             throw ConfigError("unknown script setting '\(path).\(unknown)'")
         }
@@ -88,10 +103,33 @@ public struct ScriptCommand: Equatable, Sendable {
             throw ConfigError("'\(path).timeout' must be a finite number greater than zero")
         }
 
-        return try ScriptCommand(name: string("name") ?? id, description: string("description"),
+        var script = try ScriptCommand(name: string("name") ?? id, description: string("description"),
                                          run: run, symbol: string("symbol"),
                                          argument: string("argument"), output: output, cwd: string("cwd"),
                                          timeout: timeout, confirm: read("confirm", as: \.bool, expected: "a boolean") ?? false)
+        if let choices = table["choices"] {
+            guard let values = choices.array, !values.isEmpty,
+                  !script.isList, script.argument == nil else {
+                throw ConfigError("Invalid choices for '\(path)'. Use a nonempty array without argument, items or search")
+            }
+            for value in values {
+                guard let text = value.string, !text.contains("\0"), !text.contains(where: \.isNewline),
+                      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !script.choices.contains(text) else {
+                    throw ConfigError("'\(path).choices' needs distinct nonempty single-line strings")
+                }
+                script.choices.append(text)
+            }
+        }
+        if let preference = try string("choice_preference") {
+            let parts = preference.components(separatedBy: ":")
+            guard !script.choices.isEmpty, parts.count == 2,
+                  parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("/") }) else {
+                throw ConfigError("'\(path).choice_preference' needs choices and a domain:key pair")
+            }
+            script.choicePreference = ChoicePreference(domain: parts[0], key: parts[1])
+        }
+        return script
     }
 }
 

@@ -13,6 +13,9 @@ public struct Modifiers: OptionSet, Hashable {
 public struct KeyCombo: Hashable, CustomStringConvertible {
     public let keyCode: UInt16
     public let modifiers: Modifiers
+    /// Global bindings can require two distinct presses, e.g. "alt+shift+w w".
+    public private(set) var isDoublePress = false
+    public static let doublePressInterval: TimeInterval = 0.65
     /// As written in the config; nil for a combo made from a key press, which is described on demand
     /// so that handling a key allocates nothing.
     private let text: String?
@@ -43,10 +46,37 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
         text = string
     }
 
-    public var description: String { text ?? "keycode \(keyCode)" }
+    /// Keep ordinary keybinds and launcher shortcuts single-stroke.
+    public init(parsingHotkey string: String) throws {
+        if let combo = try? Self(parsing: string) { self = combo; return }
+        let parts = string.split(whereSeparator: \.isWhitespace)
+        guard let last = parts.last, parts.count > 1,
+              let first = try? Self(parsing: parts.dropLast().joined(separator: " ")),
+              !first.modifiers.isEmpty || first.isFunctionKey,
+              let second = try? Self(parsing: String(last)), first.acceptsSecondPress(second) else {
+            throw ConfigError("Invalid hotkey '\(string)'. Use a shortcut or repeat its key, e.g. 'alt+shift+w w'")
+        }
+        self = first.doublePress
+    }
 
-    public static func == (a: KeyCombo, b: KeyCombo) -> Bool { a.keyCode == b.keyCode && a.modifiers == b.modifiers }
-    public func hash(into h: inout Hasher) { h.combine(keyCode); h.combine(modifiers) }
+    public var doublePress: Self {
+        var result = self
+        result.isDoublePress = true
+        return result
+    }
+
+    public var firstPress: Self { Self(keyCode: keyCode, modifiers: modifiers) }
+
+    public func acceptsSecondPress(_ key: Self) -> Bool {
+        key.keyCode == keyCode && (key.modifiers.isEmpty || key.modifiers == modifiers)
+    }
+
+    public var description: String { (isDoublePress ? configString : text) ?? "keycode \(keyCode)" }
+
+    public static func == (a: KeyCombo, b: KeyCombo) -> Bool {
+        a.keyCode == b.keyCode && a.modifiers == b.modifiers && a.isDoublePress == b.isDoublePress
+    }
+    public func hash(into h: inout Hasher) { h.combine(keyCode); h.combine(modifiers); h.combine(isDoublePress) }
 
     /// The combo as written in the config, e.g. "ctrl+alt+k"; nil for keys the config can't name.
     public var configString: String? {
@@ -56,7 +86,7 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
         if modifiers.contains(.option) { parts.append("alt") }
         if modifiers.contains(.shift) { parts.append("shift") }
         if modifiers.contains(.command) { parts.append("cmd") }
-        return (parts + [key]).joined(separator: "+")
+        return (parts + [key]).joined(separator: "+") + (isDoublePress ? " " + key : "")
     }
 
     /// One symbol per key cap, in macOS order: ["⌃", "⌥", "⇧", "⌘", "K"].
@@ -68,7 +98,8 @@ public struct KeyCombo: Hashable, CustomStringConvertible {
         if modifiers.contains(.command) { caps.append("⌘") }
         if caps.count == 4 { caps = ["Hyper"] }
         let name = Self.names[keyCode] ?? "?"
-        return caps + [Self.keySymbols[name] ?? name.uppercased()]
+        let key = Self.keySymbols[name] ?? name.uppercased()
+        return caps + (isDoublePress ? [key, key] : [key])
     }
 
     /// Function keys work as hotkeys without a modifier; other keys need one.

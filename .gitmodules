@@ -4,3 +4,6 @@
 [submodule "Vendor/Lua"]
 	path = Vendor/Lua
 	url = https://github.com/lua/lua.git
+[submodule "extensions/cursor-fx"]
+	path = extensions/cursor-fx
+	url = https://github.com/SylvanFranklin/raymarch-cursor-fx.git

@@ -2,6 +2,29 @@ import RaymarchCore
 import Testing
 
 @Suite struct KeyComboTests {
+    @Test func submenuHotkeysRoundTripAndKeepOrdinaryKeysSingle() throws {
+        let id = "cursor:effects/Whip"
+        let combo = try KeyCombo(parsingHotkey: "Option + SHIFT + W w")
+        #expect(combo.isDoublePress)
+        #expect(combo.configString == "alt+shift+w w")
+        #expect(combo.symbols == ["⌥", "⇧", "W", "W"])
+        #expect(combo.firstPress == (try KeyCombo(parsing: "alt+shift+w")))
+        #expect(combo.firstPress != combo)
+        #expect(try combo == KeyCombo(parsingHotkey: "alt+shift+w shift+alt+w"))
+        #expect(try !combo.acceptsSecondPress(KeyCombo(parsing: "alt+w")))
+        for invalid in ["w w", "alt+shift+w x", "alt+shift+w cmd+w", "alt+w w w", "cmd+"] {
+            #expect(throws: ConfigError.self) { try KeyCombo(parsingHotkey: invalid) }
+        }
+        #expect(throws: ConfigError.self) { try KeyCombo(parsing: "alt+shift+w w") }
+        let text = ConfigWriter.set("", table: "hotkeys.commands", key: id, value: combo.configString)
+        #expect(try Config.parse(text).commandHotkeys[id] == combo)
+        #expect(throws: ConfigError.self) { try Config.parse(text + "\n[hotkeys.apps]\nOther = 'alt+shift+w'") }
+        #expect(throws: ConfigError.self) { try Config.parse("hotkey = 'alt+shift+w'\n" + text) }
+        let removed = ConfigWriter.set(text, table: "hotkeys.commands", key: id, value: nil)
+        #expect(try Config.parse(removed).commandHotkeys[id] == nil)
+        #expect(throws: ConfigError.self) { try Config.parse("[hotkeys.launcher]\n'cursor:effects/Whip' = 'alt+w w'") }
+    }
+
     @Test func parsingPreservesSpellingAndIgnoresCaseAndSpaces() throws {
         let spelling = " Super + OPT + Control + Shift + ENTER "
         let combo = try KeyCombo(parsing: spelling)

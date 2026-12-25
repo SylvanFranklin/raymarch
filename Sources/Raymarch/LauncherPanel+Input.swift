@@ -8,7 +8,7 @@ extension LauncherPanel {
         guard isKeyWindow else { return event }
         let combo = KeyCombo(keyCode: event.keyCode, modifiers: Modifiers(event.modifierFlags))
         let k = config.keybinds
-        if selected < results.count,
+        if !isRecordingHotkey, selected < results.count,
            let action = results[selected].extraActions.first(where: { $0.shortcut == combo }) {
             if !event.isARepeat { overlay = .none; action.run() }
             return nil
@@ -47,11 +47,8 @@ extension LauncherPanel {
             // Other keys are typing for the menu's search field.
             else if search { return event }
             return nil
-        case .recording(let target, let title):
-            if k.close.contains(combo) { finishRecording("Cancelled") }
-            else if combo.modifiers.isEmpty && !combo.isFunctionKey { recordingHint = "Add a modifier: ⌃ ⌥ ⇧ ⌘"; _ = title; refresh() }
-            else if combo.configString == nil { recordingHint = "That key can't be used"; refresh() }
-            else { finishRecording(onSetHotkey(target, combo)) }
+        case .recording(let target, _):
+            if !event.isARepeat { record(combo, for: target) }
             return nil
         case .none:
             break

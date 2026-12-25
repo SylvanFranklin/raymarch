@@ -20,6 +20,9 @@ public enum ScriptRunner {
                         environment inherited: [String: String] = ProcessInfo.processInfo.environment,
                         checkLua: Bool = false) -> Result<String, Failure> {
         guard !query.contains("\0") else { return .failure(Failure(message: "Text contains a null character")) }
+        guard checkLua || script.choices.isEmpty || script.choices.contains(query) else {
+            return .failure(Failure(message: "Choose a listed option for \(script.name)"))
+        }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
         var environment = inherited

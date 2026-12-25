@@ -24,6 +24,13 @@ final class ScriptCommands {
     }
 
     func command(_ id: String, _ script: ScriptCommand) -> Command {
+        if !script.choices.isEmpty {
+            return ChoiceMenu(id: ScriptCommand.commandID(id), title: script.name, choices: script.choices,
+                              symbol: host.symbol(ScriptCommand.commandID(id), script.symbol ?? "list.bullet"),
+                              selected: { script.selectedChoice }, keepsOpen: true) { [unowned self] choice in
+                prepare(id, script, query: choice)
+            }.command(host)
+        }
         var command = Command(id: ScriptCommand.commandID(id), customTitle: script.name,
                               keepsOpen: script.argument != nil || script.confirm || script.output == .show || script.isList,
                               defaultSymbol: script.symbol ?? "terminal") { [unowned self] in
@@ -51,9 +58,11 @@ final class ScriptCommands {
     private func prepare(_ id: String, _ script: ScriptCommand, query: String) {
         guard isCurrent(id, script) else { return }
         if script.confirm {
-            PanelPrompt(host: host).confirm("Run \(script.name)?", button: "Run", symbol: symbol(id, script),
+            let title = script.choices.isEmpty ? script.name : "\(script.name) → \(query)"
+            PanelPrompt(host: host).confirm("Run \(title)?", button: "Run", symbol: symbol(id, script),
                                             cancel: { [unowned self] in
-                if script.argument != nil && !script.isList { ask(id, script, query: query) }
+                if !script.choices.isEmpty { command(id, script).run() }
+                else if script.argument != nil && !script.isList { ask(id, script, query: query) }
                 else { host.root("") }
             }) { [unowned self] in
                 if isCurrent(id, script) { run(id, script, query: query) }

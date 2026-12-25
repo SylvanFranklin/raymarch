@@ -69,7 +69,9 @@ extension AppDelegate {
         let scripts = (Array(config.scripts) + additions).sorted { $0.key < $1.key }
             .map { scriptCommands.command($0.key, $0.value) }
         let groups = config.linkGroups.sorted { $0.key < $1.key }.map { id, group in
-            Command(id: LinkGroup.commandID(id), keepsOpen: true, defaultSymbol: "link") { [unowned self] in
+            Command(id: LinkGroup.commandID(id), keepsOpen: true, defaultSymbol: "link", submenu: { title in
+                group.links.first { $0.title == title }.map { Self.linkRow(id, $0) }
+            }) { [unowned self] in
                 showLinkGroup(id, group)
             }
         }
@@ -90,15 +92,16 @@ extension AppDelegate {
                 return PanelResults([PanelItem(title: links.isEmpty ? "No links in this group" : "No link matches",
                                                symbol: "link", keepsOpen: true) {}])
             }
-            return PanelResults(count: shown.count) { i in
-                let link = shown[i]
-                return PanelItem(title: link.title, symbol: "link",
-                                 kind: ItemKind(label: SavedLinks.name(link.url.absoluteString), standalone: true),
-                                 restoresFocus: false) {
-                    NSWorkspace.shared.open(link.url)
-                }
-            }
+            return PanelResults(count: shown.count) { Self.linkRow(id, shown[$0]) }
         }, onClose: extensionHost.backToRoot), "")
+    }
+
+    private static func linkRow(_ id: String, _ link: LinkGroup.Link) -> PanelItem {
+        PanelItem(title: link.title, symbol: "link",
+                  kind: ItemKind(label: SavedLinks.name(link.url.absoluteString), standalone: true),
+                  hotkeyTarget: .command(LinkGroup.commandID(id) + "/" + link.title), restoresFocus: false) {
+            NSWorkspace.shared.open(link.url)
+        }
     }
 
     /// Adds a command to commands.disabled in the config file, then reloads. Returns a message for the footer.

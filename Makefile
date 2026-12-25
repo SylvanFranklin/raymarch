@@ -8,6 +8,9 @@ SUBMODULES := Vendor/Lua
 ifneq ($(wildcard extensions/transcribe/.git),)
 SUBMODULES += extensions/transcribe
 endif
+ifneq ($(wildcard extensions/cursor-fx/.git),)
+SUBMODULES += extensions/cursor-fx
+endif
 
 .PHONY: build setup run test test-lua bench check app install watch uninstall release
 build:

@@ -23,7 +23,19 @@ struct Command {
     var image: NSImage? = nil
     /// The prefix of its id when it is not the extension's own, e.g. "ai" for raymarch's agent commands.
     var scope: String? = nil
+    /// Resolve a stable submenu title without opening the menu or running a search.
+    var submenu: ((String) -> PanelItem?)? = nil
     let run: () -> Void
+
+    /// Only command IDs are split. A title can itself contain spaces, colons and slashes.
+    static func hotkey(_ id: String, in commands: [Command]) -> (command: Command, item: PanelItem?)? {
+        let separator = id.firstIndex(of: "/") ?? id.endIndex
+        guard let command = commands.first(where: { $0.id == id[..<separator] }) else { return nil }
+        guard separator != id.endIndex else { return (command, nil) }
+        let title = String(id[id.index(after: separator)...])
+        guard let item = command.submenu?(title) else { return nil }
+        return (command, item)
+    }
 }
 
 /// An optional feature configured under [extensions.<id>]. An extension only ever adds to the root

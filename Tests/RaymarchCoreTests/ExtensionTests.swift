@@ -2,6 +2,14 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct ExtensionTests {
+    @Test func selfModifyUsesOpus56UnlessOverridden() throws {
+        #expect(try Config.standard.extensions["raymarch"]?.string("self_modify_model") == "claude-opus-5-6")
+        for override in ["", "custom-model"] {
+            let config = try Config.parse("[extensions.raymarch]\nself_modify_model = '\(override)'")
+            #expect(try config.extensions["raymarch"]?.string("self_modify_model") == override)
+        }
+    }
+
     @Test func selfUpdateLog() {
         #expect(SelfUpdateLog.state("") == nil)
         #expect(SelfUpdateLog.state("==> Updating Homebrew...\n") == nil)

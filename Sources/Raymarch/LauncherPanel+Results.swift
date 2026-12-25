@@ -50,6 +50,9 @@ extension LauncherPanel {
         for i in 0..<shown {
             let item = results[offset + i]
             var content = RowContent(title: item.title, keys: item.shortcut ?? [], aliases: item.aliases, busy: item.busy)
+            if item.shortcut == nil, case .command(let id) = item.hotkeyTarget {
+                content.keys = (config.commandHotkeys[id] ?? config.launcherHotkeys[id])?.symbols ?? []
+            }
             content.catalogItem = item.hotkeyTarget != nil
             content.working = item.working
             content.selfModify = item.selfModify

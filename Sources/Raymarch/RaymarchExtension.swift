@@ -2,7 +2,7 @@ import AppKit
 import RaymarchCore
 
 /// Raymarch's own commands: raymarch:restart quits Raymarch and opens it again;
-/// raymarch:self_update upgrades Raymarch and raymarch-transcribe with Homebrew in the background
+/// raymarch:self_update upgrades Raymarch and installed companions with Homebrew in the background
 /// (`SelfUpdate`), with a row at the top of the root search, then restarts Raymarch if one changed;
 /// raymarch:settings and raymarch:keybinds list the settings, and the shortcuts (the launcher hotkey,
 /// [keybinds] and [hotkeys.*]), to search, each one's documentation beside the list; raymarch:extensions
@@ -56,6 +56,8 @@ final class RaymarchExtension: LauncherExtension {
             let shortcut = s.path == "hotkey" || s.table.first == "keybinds" || s.table.first == "hotkeys"
             return self == .keybinds ? shortcut : !shortcut
         }
+
+        func title(_ s: Setting) -> String { self == .extensions ? s.table[1] : s.path }
     }
 
     init(host: ExtensionHost, reload: @escaping () -> Void) {
@@ -92,9 +94,7 @@ final class RaymarchExtension: LauncherExtension {
          },
          Command(id: "pick_icon", keepsOpen: true) { [unowned self] in host.present(iconMode, "") },
          Command(id: "usage", keepsOpen: true) { [unowned self] in host.present(usageMode, "") },
-         Command(id: "settings", keepsOpen: true) { [unowned self] in host.present(listMode(.settings), "") },
-         Command(id: "keybinds", keepsOpen: true) { [unowned self] in host.present(listMode(.keybinds), "") },
-         Command(id: "extensions", keepsOpen: true) { [unowned self] in host.present(listMode(.extensions), "") }]
+         listCommand(.settings), listCommand(.keybinds), listCommand(.extensions)]
         all.removeAll { ($0.id == "settings" && !showSettings) || ($0.id == "keybinds" && !showKeybinds)
             || ($0.id == "extensions" && !showExtensions) }
         return all
@@ -378,27 +378,37 @@ final class RaymarchExtension: LauncherExtension {
         }
     }
 
+    private func listCommand(_ which: List) -> Command {
+        Command(id: which.rawValue, keepsOpen: true, submenu: { [unowned self] title in
+            // Resolve against the latest file so a toggle always flips its current value.
+            guard let setting = settings().first(where: { which.contains($0) && which.title($0) == title }) else {
+                return nil
+            }
+            return row(setting, in: which, direct: true)
+        }) { [unowned self] in host.present(listMode(which), "") }
+    }
+
     private func listMode(_ which: List) -> PanelMode {
         PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
             list = which
             listQuery = q
             let all = settings().filter(which.contains)
-            let name: (Setting) -> String = { which == .extensions ? $0.table[1] : $0.path }
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: name)
-            return PanelResults(count: shown.count) { [unowned self] i in
-                which == .extensions ? row(shown[i], title: name(shown[i]), detail: extensionDetail) : row(shown[i])
-            }
+            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: which.title)
+            return PanelResults(count: shown.count) { [unowned self] i in row(shown[i], in: which) }
         }, onClose: host.backToRoot, showsDetail: true, toggles: which == .extensions)
     }
 
     /// A setting in the list: Enter flips a true/false one and opens the editor for any other.
-    private func row(_ s: Setting, title: String? = nil, detail: ((Setting) -> PanelDetail)? = nil) -> PanelItem {
-        PanelItem(title: title ?? s.path, symbol: symbol(s), image: swatch(s),
-                  kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true), keepsOpen: true,
-                  detail: { [unowned self] in (detail ?? self.detail)(s) }) { [unowned self] in
+    private func row(_ s: Setting, in which: List, direct: Bool = false) -> PanelItem {
+        let title = which.title(s)
+        return PanelItem(title: title, symbol: symbol(s), image: swatch(s),
+                  kind: ItemKind(label: SettingsCatalog.display(s.value), standalone: true),
+                  hotkeyTarget: .command(Self.qualified(which.rawValue) + "/" + title), keepsOpen: true,
+                  detail: { [unowned self] in which == .extensions ? extensionDetail(s) : detail(s) }) { [unowned self] in
             if let on = s.value.bool {
                 if let error = write(s, literal: on ? "false" : "true") { NSLog("raymarch: \(error)") }
             } else {
+                if direct { list = which; listQuery = "" }
                 edit(s)
             }
         }

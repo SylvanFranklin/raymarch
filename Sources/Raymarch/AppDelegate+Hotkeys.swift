@@ -18,15 +18,20 @@ extension AppDelegate {
         let label = label(target)
         if let combo {
             let reserved = [config.hotkey] + [config.colorPicker.hotkey].compactMap { $0 }
-            if reserved.contains(combo) { return "\(combo.symbols.joined()) is already a Raymarch shortcut" }
+            if reserved.contains(combo.firstPress) { return "\(combo.firstPress.symbols.joined()) is already a Raymarch shortcut" }
         }
         if let error = editConfig({ text in
             func write(_ table: String, _ key: String, _ value: String?) {
                 text = ConfigWriter.set(text, table: table, key: key, value: value)
             }
+            let defaults = Config.standard.commandHotkeys
             if let combo {
-                for (name, c) in config.appHotkeys where c == combo && target != .app(name) { write("hotkeys.apps", name, nil) }
-                for (id, c) in config.commandHotkeys where c == combo && target != .command(id) { write("hotkeys.commands", id, nil) }
+                for (name, c) in config.appHotkeys where c.firstPress == combo.firstPress && target != .app(name) {
+                    write("hotkeys.apps", name, nil)
+                }
+                for (id, c) in config.commandHotkeys where c.firstPress == combo.firstPress && target != .command(id) {
+                    write("hotkeys.commands", id, defaults[id] == nil ? nil : "")
+                }
             }
             switch target {
             case .app(let name):
@@ -35,7 +40,7 @@ extension AppDelegate {
                 write("hotkeys.apps", key, combo?.configString)
             case .command(let id):
                 // Removing a hotkey the defaults set writes "" over it, so the default doesn't come back.
-                let fallback = Config.standard.commandHotkeys[id] == nil ? nil : ""
+                let fallback = defaults[id] == nil ? nil : ""
                 write("hotkeys.commands", id, combo?.configString ?? fallback)
             }
         }) { return error }
@@ -57,8 +62,24 @@ extension AppDelegate {
         itemHotKeys = []
     }
 
-    private func registerItemHotKeys() {
+    /// Resolve the current row again after any config or Lua reload. Count its parent in usage.
+    @discardableResult
+    func runCommandHotkey(_ id: String) -> Bool {
+        guard let (command, item) = Command.hotkey(id, in: commands) else { return false }
+        recordLaunch("command:" + command.id)
+        if let item {
+            if panel.isVisible && !item.keepsOpen { panel.dismiss(restoreFocus: item.restoresFocus) }
+            item.action()
+        } else if !runWithTyped(command) {
+            if panel.isVisible && !command.keepsOpen { panel.dismiss() }
+            command.run()
+        }
+        return true
+    }
+
+    func registerItemHotKeys() {
         itemHotKeys = []
+        guard !panel.isRecordingHotkey else { return }
         for (name, combo) in config.appHotkeys {
             let hk = HotKey(combo: combo) { [weak self] in
                 guard let self else { return }
@@ -74,19 +95,18 @@ extension AppDelegate {
             if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(name)") }
         }
         for (id, combo) in config.commandHotkeys {
-            let release = commands.first(where: { $0.id == id })?.release
+            // A missing submenu, disabled parent or removed choice must not swallow a shortcut.
+            guard let (command, item) = Command.hotkey(id, in: commands) else { continue }
+            let release = item == nil ? command.release : nil
             let hk = HotKey(combo: combo, release: release) { [weak self] in
-                guard let self, let command = commands.first(where: { $0.id == id }) else { return }
-                recordLaunch("command:" + id)
-                if runWithTyped(command) { return }
-                if panel.isVisible && !command.keepsOpen { panel.dismiss() }
-                command.run()
+                self?.runCommandHotkey(id)
             }
             if let hk { itemHotKeys.append(hk) } else { NSLog("raymarch: could not register hotkey \(combo) for \(id)") }
         }
     }
 
     func registerHotKey() {
+        guard !panel.isRecordingHotkey else { return }
         registerItemHotKeys()
         hotKey = nil
         hotKey = HotKey(combo: config.hotkey) { [weak self] in

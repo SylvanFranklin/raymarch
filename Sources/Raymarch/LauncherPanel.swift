@@ -154,6 +154,11 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
     var overlay = Overlay.none {
         didSet {
+            if case .recording = oldValue {
+                pendingRecording?.save.cancel()
+                pendingRecording = nil
+                if !isRecordingHotkey { onRecording(false) }
+            }
             guard (overlay == .actions) != (oldValue == .actions) else { return }
             if overlay == .actions { focusMenu(clear: true) } else { leaveMenu() }
         }
@@ -166,6 +171,7 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     var menuFieldHeight: CGFloat = 0
     /// Second line of the recorder popup: the prompt, or why the last keys were refused.
     var recordingHint = "Press a shortcut"
+    var pendingRecording: (key: KeyCombo, save: DispatchWorkItem)?
     let footer = FlippedView()
     let footerLine = NSView()
     let status = NSTextField(labelWithString: "")

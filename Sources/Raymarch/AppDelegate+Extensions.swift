@@ -62,6 +62,7 @@ extension AppDelegate {
             for error in loaded.errors { NSLog("raymarch: Lua: \(error)") }
             guard luaScripts != loaded.scripts else { return }
             luaScripts = loaded.scripts
+            registerItemHotKeys()
             catalogStore = nil
             if panel.isVisible { panel.reloadResults() }
         }

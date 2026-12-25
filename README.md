@@ -23,4 +23,6 @@ Press `⌥Space` and run **Copy Slug**.
 
 [Examples](examples/lua/) · [Plugin guide](plugins/) · [Reference](docs/reference.md)
 
+[Raymarch Cursor FX](https://github.com/SylvanFranklin/raymarch-cursor-fx) is an optional companion. [Enable its menu and bind individual effects](docs/reference.md#raymarch-cursor-fx).
+
 [MIT](LICENSE)

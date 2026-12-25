@@ -11,6 +11,7 @@ public enum CommandDescriptions {
     public static let all: [String: String] = [
         "pick_color": "Pick a color from anywhere on the screen with an eyedropper and copy its hex code",
         "color_history": "Show the colors picked before; color palette history",
+        "cursor:effects": "Choose a cursor effect, follow the pointer with an octopus, snake, flock, whip, candy cane or tentacle, or turn effects off",
         "macos:sleep": "Put the Mac to sleep now; suspend the computer",
         "macos:restart": "Restart the Mac; reboot the computer",
         "macos:shut_down": "Shut down the Mac; power off the computer, turn it off",

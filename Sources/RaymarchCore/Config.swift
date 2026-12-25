@@ -238,7 +238,9 @@ public struct Config {
             bury: try combos("bury")
         )
         func hotkeys(_ key: String) throws -> [String: KeyCombo] {
-            try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues(KeyCombo.init(parsing:))
+            try stringTable("hotkeys", key).filter { !$0.value.isEmpty }.mapValues {
+                key == "launcher" ? try KeyCombo(parsing: $0) : try KeyCombo(parsingHotkey: $0)
+            }
         }
         let colorHotkey = try get("color_picker", "hotkey", \.string)
         let formatName = try get("color_picker", "format", \.string)
@@ -272,6 +274,13 @@ public struct Config {
         appHotkeys = try hotkeys("apps")
         commandHotkeys = try hotkeys("commands")
         launcherHotkeys = try hotkeys("launcher")
+        // A single press and a double press cannot both own the same Carbon registration.
+        let globals = Array(appHotkeys.values) + commandHotkeys.values + [hotkey] + [colorPicker.hotkey].compactMap { $0 }
+        for pair in globals where pair.isDoublePress {
+            if globals.filter({ $0.firstPress == pair.firstPress }).count > 1 {
+                throw ConfigError("The first press of '\(pair)' is already assigned to another global hotkey")
+            }
+        }
         shortcutImports = try strings("apps", "import")
         var exts: [String: ExtensionSettings] = [:]
         for (id, value) in root["extensions"]?.table ?? [:] {

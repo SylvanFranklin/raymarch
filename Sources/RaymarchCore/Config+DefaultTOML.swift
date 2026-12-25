@@ -143,10 +143,12 @@ extension Config {
     disable_command = ["cmd+d"]
 
     # Global hotkeys for apps (by name) and commands (by id). Set them from the launcher with
-    # Actions > Set Hotkey or set_hotkey; Raymarch writes them here.
+    # Actions > Set Hotkey or set_hotkey. For a submenu, append / and the exact choice or link
+    # title to its command id. Repeat the key for a double press, e.g. "alt+shift+w w".
     [hotkeys.apps]
 
     [hotkeys.commands]
+    # "work:search/Issue tracker" = "ctrl+alt+i"
     "clipboard:history" = "alt+v"   # an empty string turns a default hotkey off
     "transcribe:record" = "f5"      # hold to record
     "transcribe:paste_last" = "cmd+alt+v"
@@ -286,8 +288,13 @@ extension Config {
     enabled = true
     disabled = []
 
+    # cursor:effects selects a style in the optional Raymarch Cursor FX menu bar app.
+    # Install it separately with brew install sylvanfranklin/raymarch/raymarch-cursor-fx.
+    [extensions.cursor]
+    enabled = false
+
     # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
-    # Homebrew upgrade Raymarch and raymarch-transcribe in the background, then restarts Raymarch if one
+    # Homebrew upgrade Raymarch and installed companions in the background, then restarts Raymarch if one
     # changed; a row at the top of the root search shows its step, and Enter on it opens the log. raymarch:settings
     # and raymarch:keybinds search the settings and the shortcuts: Enter flips a true/false one or types a
     # new value, written into this file. raymarch:usage lists every command with how many times it was run,
@@ -304,7 +311,7 @@ extension Config {
     self_modify_dir = ""                 # Raymarch's source; empty = where this build was made (the main checkout, for a build from a git worktree)
     self_modify_rex = ""                 # the rex command; empty = find it on the PATH or inside Rex.app
     self_modify_command = "claude"       # the agent, run with your login shell's environment
-    self_modify_model = "claude-opus-5-5"
+    self_modify_model = "claude-opus-5-6"
     self_modify_effort = "medium"        # low, medium, high, xhigh or max; empty = the agent's default
     self_modify_permission_mode = "auto" # acceptEdits, auto, bypassPermissions, …; empty = ask
     self_modify_notify = true            # a notification when the agent finishes (needs the rex extension); it then leads the root search until you open it
@@ -622,6 +629,8 @@ extension Config {
     # cwd changes the folder. "~" expands to your home folder, and relative paths start there.
     # Set argument to show a prompt before the script runs. Use {query} as an unquoted shell word,
     # or use "$1" or "$RAYMARCH_QUERY". Raymarch passes empty text when there is no argument.
+    # Instead of argument, choices = ["One", "Two"] opens a searchable submenu. The selected
+    # title becomes the query. choice_preference = "domain:key" marks the current choice.
     # output defaults to "silent". "copy" copies stdout, "paste" copies and pastes it,
     # "show" lists its lines (Enter copies one), and "notify" sends a macOS notification.
     # timeout is in seconds and defaults to 30. confirm defaults to false.

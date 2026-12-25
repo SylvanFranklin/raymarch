@@ -14,8 +14,10 @@ extension AppDelegate {
 
     func label(_ target: HotkeyTarget) -> String {
         switch target {
-        case .app(let name): name
-        case .command(let id): commands.first { $0.id == id }?.title ?? id
+        case .app(let name): return name
+        case .command(let id):
+            if let match = Command.hotkey(id, in: commands) { return match.item?.title ?? match.command.title }
+            return id
         }
     }
 

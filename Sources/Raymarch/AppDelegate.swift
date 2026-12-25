@@ -67,14 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onSetHotkey = { [unowned self] in setHotkey($1, for: $0) }
         panel.onRemoveHotkey = { [unowned self] in setHotkey(nil, for: $0) }
         panel.onLauncherHotkey = { [unowned self] combo in
-            guard let id = config.launcherHotkeys.first(where: { $0.value == combo })?.key,
-                  let command = commands.first(where: { $0.id == id }) else { return false }
-            recordLaunch("command:" + id)
-            if !runWithTyped(command) {
-                if !command.keepsOpen { panel.dismiss() }
-                command.run()
-            }
-            return true
+            guard let id = config.launcherHotkeys.first(where: { $0.value == combo })?.key else { return false }
+            return runCommandHotkey(id)
         }
         panel.onToggleAgents = { [unowned self] in
             AgentRows.hidden.toggle()
@@ -120,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every extension Raymarch has; each is used only while its [extensions.<id>] table enables it.
     lazy var allExtensions: [LauncherExtension] = [
-        raymarch,
+        raymarch, CursorExtension(host: extensionHost),
         clipboard, symbols, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost),
         ScreenshotExtension(accent: { [unowned self] in NSColor(config.appearance.accent) }, dismissLauncher: { [unowned self] in
             guard panel.isVisible else { return nil }

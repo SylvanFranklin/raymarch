@@ -94,7 +94,6 @@ extension LauncherPanel {
         let wasVisible = isVisible
         if wasVisible && mode.name == "apps" { keptQuery = query }
         if wasVisible { mode.onLeave?(); onVisibilityChange(false); watchApps(false) }
-        if case .recording = overlay { onRecording(false) }
         overlay = .none
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil

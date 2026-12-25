@@ -3,6 +3,36 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct ScriptCommandTests {
+    @Test func selectedChoiceTracksPreference() throws {
+        let domain = "test.raymarch." + UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        let prefix = "[scripts.effects]\nrun = 'true'\nchoice_preference = '\(domain):Effect'\n"
+        #expect(throws: ConfigError.self) { try Config.parse(prefix) }
+        let config = try Config.parse(prefix + "choices = ['Snake', 'None']")
+        let script = try #require(config.scripts["effects"])
+        #expect(script.selectedChoice == nil)
+        for name in ["Snake", "None", "Unknown"] {
+            UserDefaults.standard.setPersistentDomain(["Effect": name], forName: domain)
+            #expect(script.selectedChoice == (name == "Unknown" ? nil : name))
+        }
+    }
+
+    @Test func fixedChoices() throws {
+        let prefix = "[scripts.effects]\nrun = 'echo {query}'\nchoices = "
+        let config = try Config.parse(prefix + "['Tentacle', 'Snake', 'None']\noutput = 'show'")
+        #expect(config.scripts["effects"]?.choices == ["Tentacle", "Snake", "None"])
+        for invalid in ["[]", "[1]", "[' ']", "['a','a']", "['a']\nargument = 'x'", "['a']\noutput = 'items'",
+                        "['a']\noutput = 'search'", "[\"a\\nb\"]"] {
+            #expect(throws: ConfigError.self) { try Config.parse(prefix + invalid) }
+        }
+        let script = try #require(config.scripts["effects"])
+        let home = FileManager.default.temporaryDirectory
+        #expect(try ScriptRunner.execute(script, query: "None", shell: "/bin/sh", home: home).get() == "None\n")
+        #expect(throws: ScriptRunner.Failure.self) {
+            try ScriptRunner.execute(script, query: "Non", shell: "/bin/sh", home: home).get()
+        }
+    }
+
     @Test func defaultsAndOverrides() throws {
         #expect(Config.standard.scripts.isEmpty)
         let config = try Config.parse("""

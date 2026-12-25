@@ -77,9 +77,31 @@ extension LauncherPanel {
         startRecording(target, title: item.title)
     }
 
+    func record(_ combo: KeyCombo, for target: HotkeyTarget) {
+        if config.keybinds.close.contains(combo) { return finishRecording("Cancelled") }
+        if let first = pendingRecording?.key {
+            if first.acceptsSecondPress(combo) { return finishRecording(onSetHotkey(target, first.doublePress)) }
+            if config.keybinds.launch.contains(combo) { return finishRecording(onSetHotkey(target, first)) }
+            pendingRecording?.save.cancel()
+            pendingRecording = nil
+        }
+        guard !combo.modifiers.isEmpty || combo.isFunctionKey else {
+            recordingHint = "Add a modifier: ⌃ ⌥ ⇧ ⌘"
+            return refresh()
+        }
+        guard combo.configString != nil else { recordingHint = "That key can't be used"; return refresh() }
+        let save = DispatchWorkItem { [weak self] in
+            guard let self, isRecordingHotkey else { return }
+            finishRecording(onSetHotkey(target, combo))
+        }
+        pendingRecording = (combo, save)
+        recordingHint = "\(combo.symbols.joined()) · Tap again for a double press"
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + KeyCombo.doublePressInterval, execute: save)
+    }
+
     func finishRecording(_ message: String) {
         overlay = .none
-        onRecording(false)
         showStatus(message)
         refresh()
     }
