@@ -58,6 +58,11 @@ straight to it from another effect. Press the same shortcut again to turn it off
 Choosing the current effect in the menu keeps it on. The **None** shortcut always
 turns effects off. Update an existing installation with `brew upgrade raymarch-cursor-fx`.
 
+With Cursor FX 0.1.2 or later, cracking **Whip** while Herdr is frontmost briefly
+glitches its focused local pane. Hold either mouse button for a stronger burst.
+To turn this off, select Whip and uncheck **Glitch Active Herdr Pane** in the
+Cursor FX menu bar app. This works independently of Raymarch’s Herdr extension.
+
 To work on the companion from a Raymarch checkout, run
 `git submodule update --init -- extensions/cursor-fx` and `make -C extensions/cursor-fx test`.
 The core build skips this checkout and ships without the effect assets.
