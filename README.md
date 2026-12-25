@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="assets/icons/eye_crimson.svg" width="120" alt="">
+  <a href="#install"><img src="assets/icons/eye_crimson.svg" width="64" alt="Raymarch"></a>&nbsp;
+  <a href="https://github.com/SylvanFranklin/raymarch-transcribe"><img src="assets/icons/transcribe.svg" width="64" alt="Raymarch Transcribe"></a>&nbsp;
+  <a href="https://github.com/SylvanFranklin/raymarch-cursor-fx"><img src="assets/icons/cursor.svg" width="64" alt="Raymarch Cursor"></a>&nbsp;
+  <a href="docs/reference.md#raymarch-vault"><img src="assets/icons/vault.svg" width="64" alt="Raymarch Vault"></a>
 </p>
 <h1 align="center">Raymarch</h1>
 <p align="center">A macOS command palette written in Swift and Blood with Lua scripting.</p>
