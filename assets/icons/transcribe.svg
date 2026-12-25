@@ -1,10 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
   <title>Raymarch: Transcribe</title>
-  <rect width="128" height="128" rx="30" fill="#0E1311"/>
-  <g color="#88CCF1" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M25 48v2 M35 41v16 M45 32v34 M55 39v20 M65 22v54 M75 34v30 M85 41v16 M95 36v26 M105 46v6"/>
-    <ellipse cx="64" cy="86" rx="31" ry="6"/>
-    <ellipse cx="64" cy="99" rx="19" ry="4"/>
-    <ellipse cx="64" cy="109" rx="7" ry="2"/>
+  <rect width="128" height="128" rx="30" fill="#DC143C"/>
+  <g color="#101811" stroke="currentColor" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="51" y="13" width="26" height="44" rx="13"/>
+    <path d="M51 27H59M51 36H59M77 27H69M77 36H69 M40 42a24 24 0 0 0 48 0"/>
+    <path d="M19 34V42M26 26V50M33 32V44 M95 32V44M102 26V50M109 34V42"/>
+    <path d="M64 66V115"/>
+    <ellipse cx="64" cy="82" rx="35" ry="7"/>
+    <ellipse cx="64" cy="97" rx="23" ry="5"/>
+    <ellipse cx="64" cy="109" rx="11" ry="3"/>
   </g>
 </svg>

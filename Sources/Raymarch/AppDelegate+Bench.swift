@@ -1,6 +1,49 @@
 import AppKit
 import RaymarchCore
 
+private let searchQueries = ["s", "sa", "saf", "safa", "c", "ch", "chr", "term", "sys set", "actmon", "zzzz", "x"]
+
+/// Compare ranking on the same index without registering hotkeys, opening a panel or reading usage history.
+func benchmarkSearch() throws {
+    let config = Config.standard.search
+    let apps = AppIndex.scan(paths: config.paths, maxDepth: config.maxDepth)
+    let names = CommandDescriptions.all.keys.sorted() + apps.map(\.name)
+    let index = SearchIndex(names: names)
+    let boosts = names.indices.map { ($0 * 37) % 200 }
+    let engines: [SearchIndex.Backend] = SearchIndex.Backend.preferred == .blood ? [.swift, .blood] : [.swift]
+    for query in searchQueries {
+        let actual = index.matches(query) { _, _ in }
+        guard actual == .preferred,
+              index.rank(query, boost: boosts) == index.rank(query, boost: boosts, using: .swift) else {
+            throw ConfigError("Indexed search failed for '\(query)'")
+        }
+    }
+
+    // Alternate the order and discard warmup rounds. Keep the first result observable.
+    var times = [[Double]](repeating: [], count: engines.count)
+    var checksums = [Int](repeating: 0, count: engines.count)
+    for round in 0..<220 {
+        for offset in engines.indices {
+            let i = (round + offset) % engines.count
+            let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            for _ in 0..<10 {
+                for q in searchQueries {
+                    let rows = index.rank(q, boost: boosts, using: engines[i])
+                    checksums[i] &+= rows.count + (rows.first ?? 0)
+                }
+            }
+            let elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start
+            if round >= 20 { times[i].append(Double(elapsed) / Double(searchQueries.count * 10) / 1000) }
+        }
+    }
+    guard checksums.first == checksums.last else { throw ConfigError("Search results changed during the benchmark") }
+    print("\(names.count) names, \(searchQueries.count) queries, median time per query across 200 batches")
+    for i in engines.indices {
+        times[i].sort()
+        print(String(format: "%@: %.3f µs", engines[i].rawValue, times[i][times[i].count / 2]))
+    }
+}
+
 extension AppDelegate {
     /// Builds the rows a search would show, as displaying its results does.
     private static func touch(_ results: PanelResults) {
@@ -35,7 +78,8 @@ extension AppDelegate {
                              cpus[rounds / 2], cpus[rounds * 95 / 100], walls[rounds / 2]))
             }
             @MainActor func frame() { panel.displayIfNeeded(); CATransaction.flush() }
-            let queries = ["s", "sa", "saf", "safa", "c", "ch", "chr", "term", "sys set", "actmon", "zzzz", "x", ""]
+            let queries = searchQueries + [""]
+            print("indexed search: \(SearchIndex.Backend.preferred.rawValue)")
             print("apps indexed: \(apps.count), clipboard entries: \(clipboard.monitor.history.entries.count)")
             let mode = appsMode, clip = clipboard.mode
             var i = 0

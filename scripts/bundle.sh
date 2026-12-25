@@ -15,13 +15,13 @@ APP="$OUT/Raymarch.app"
 BUNDLE_ID=${BUNDLE_ID:-dev.raymarch.Raymarch}
 
 [ -f Vendor/Lua/onelua.c ] || git submodule update --init -- Vendor/Lua
-swift build -c release --product raymarch
+make build
 BIN="$(swift build -c release --show-bin-path)/raymarch"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/raymarch"
-cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt "$APP/Contents/Resources/"
+cp assets/Unicode-LICENSE.txt assets/Lua-LICENSE.txt assets/Blood-LICENSE.txt "$APP/Contents/Resources/"
 cp -R plugins staging lua "$APP/Contents/Resources/"
 # Standalone Lua for user commands on Macs without a package manager.
 mkdir -p "$APP/Contents/Helpers"

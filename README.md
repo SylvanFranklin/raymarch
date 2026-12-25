@@ -1,14 +1,34 @@
-<img src="assets/icons/eye_dark.svg" width="88" alt="">
+<p align="center">
+  <img src="assets/icons/eye_crimson.svg" width="120" alt="">
+</p>
+<h1 align="center">Raymarch</h1>
+<p align="center">A macOS command palette written in Swift and Blood with Lua scripting.</p>
 
-# Raymarch
+## Install
 
-Command palette with Lua scripting.
+Choose one build. Both open with `⌥Space` and run the same Lua commands.
+
+### Blood · Apple silicon
+
+The Homebrew app includes the Blood search engine. You don’t need a separate compiler.
 
 ```sh
 brew tap sylvanfranklin/raymarch
 brew trust sylvanfranklin/raymarch
 brew install --cask raymarch
 ```
+
+### Swift · Apple silicon or Intel
+
+With the Xcode Command Line Tools installed, build with Swift search and install into `~/Applications`.
+
+```sh
+git clone https://github.com/SylvanFranklin/raymarch.git
+cd raymarch
+make USE_BLOOD=0 install
+```
+
+## Write a Lua command
 
 Save as `~/.config/raymarch/commands/slug.lua`:
 
@@ -29,9 +49,9 @@ Press `⌥Space` and run **Copy Slug**.
 
 | | Project | Try it |
 | --- | --- | --- |
-| <img src="assets/icons/transcribe.svg" width="44" alt=""> | [Raymarch: Transcribe](extensions/transcribe) | Dictate on device with `transcribe:record`. |
-| <img src="assets/icons/cursor.svg" width="44" alt=""> | [Raymarch: Cursor](extensions/cursor-fx) | Choose Tentacle or another effect with `cursor:effects`. |
-| <img src="assets/icons/vault.svg" width="44" alt=""> | [Raymarch: Vault](docs/reference.md#raymarch-vault) | Find a saved login with `passwords:search`. |
+| <a href="https://github.com/SylvanFranklin/raymarch-transcribe"><img src="assets/icons/transcribe.svg" width="64" alt=""></a> | [Raymarch: Transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | Dictate on device with `transcribe:record`. |
+| <a href="https://github.com/SylvanFranklin/raymarch-cursor-fx"><img src="assets/icons/cursor.svg" width="64" alt=""></a> | [Raymarch: Cursor](https://github.com/SylvanFranklin/raymarch-cursor-fx) | Choose Tentacle or another effect with `cursor:effects`. |
+| <img src="assets/icons/vault.svg" width="64" alt=""> | [Raymarch: Vault](docs/reference.md#raymarch-vault) | Find a saved login with `passwords:search`. |
 
 See the [installation and shortcut guide](docs/reference.md#raymarch-cursor-fx).
 For development, `git submodule update --init --recursive` checks out the pinned

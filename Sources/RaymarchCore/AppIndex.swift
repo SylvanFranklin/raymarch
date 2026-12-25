@@ -232,13 +232,22 @@ public enum Fuzzy {
     }
 }
 
-/// A fixed list of names prepared for searching on every keystroke: lowercased once into one byte
-/// buffer, so ranking a query allocates only its result.
+/// A fixed list of names prepared for searching on every keystroke, lowercased once into one byte buffer.
 public struct SearchIndex: Sendable {
+    package enum Backend: String {
+        case swift = "Swift", blood = "Blood"
+
+        #if RAYMARCH_BLOOD
+        package static let preferred: Backend = ProcessInfo.processInfo.environment["RAYMARCH_SEARCH"] == "swift" ? .swift : .blood
+        #else
+        package static let preferred: Backend = .swift
+        #endif
+    }
+
     public let count: Int
     /// One byte per character for ASCII searches. Name i is bytes[starts[i]..<starts[i + 1]].
     private let bytes: [UInt8]
-    private let starts: [Int]
+    private let starts: [UInt64]
     /// Length of each name as written, the tie-break between equal scores.
     private let lengths: [Int]
     /// Lowercased names that aren't ASCII, matched by character instead; "" for the rest.
@@ -248,7 +257,7 @@ public struct SearchIndex: Sendable {
 
     public init(names: [String]) {
         count = names.count
-        var bytes: [UInt8] = [], starts = [0], lengths: [Int] = [], lowered: [String] = []
+        var bytes: [UInt8] = [], starts: [UInt64] = [0], lengths: [Int] = [], lowered: [String] = []
         var masks: [UInt64] = []
         for name in names {
             let low = name.lowercased()
@@ -256,7 +265,7 @@ public struct SearchIndex: Sendable {
             let start = bytes.count
             if isASCII { bytes.append(contentsOf: low.utf8) }
             else { bytes.append(contentsOf: Fuzzy.projectedBytes(low)) }
-            starts.append(bytes.count)
+            starts.append(UInt64(bytes.count))
             lengths.append(min(name.utf8.count, 0xFFFFF))
             lowered.append(isASCII ? "" : low)
             masks.append(bytes[start...].reduce(0) { $0 | (1 &<< $1) })
@@ -268,11 +277,15 @@ public struct SearchIndex: Sendable {
     /// Indices of the names matching the query, best first, exactly as `Fuzzy.rank` orders them (equal
     /// score and length keep the list's order). `boost` is empty or holds one bonus per name.
     public func rank(_ query: String, boost: [Int] = []) -> [Int] {
+        rank(query, boost: boost, using: .preferred)
+    }
+
+    package func rank(_ query: String, boost: [Int], using backend: Backend) -> [Int] {
         let boosted = boost.count == count
         // One sortable word per hit: inverted score, then length, then position in the list.
         var keys: [UInt64] = []
         keys.reserveCapacity(count)
-        matches(query) { i, s in
+        matches(query, using: backend) { i, s in
             let total = min(max(s + (boosted ? boost[i] : 0), 0), 0xFFFF)
             keys.append(UInt64(0xFFFF - total) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
         }
@@ -280,9 +293,11 @@ public struct SearchIndex: Sendable {
         return keys.map { Int($0 & 0xFF_FFFF) }
     }
 
-    /// Calls `hit` with the position and `Fuzzy.score` of every name matching the query, in list order.
+    /// Calls `hit` in list order. Return the backend that ran so checks can distinguish a fallback.
+    @discardableResult
     @inline(__always)
-    func matches(_ query: String, _ hit: (_ index: Int, _ score: Int) -> Void) {
+    package func matches(_ query: String, using backend: Backend = .preferred,
+                         _ hit: (_ index: Int, _ score: Int) -> Void) -> Backend {
         // Trim and lowercase an ASCII query in place; anything else goes through Foundation.
         var q: [UInt8] = []
         var qASCII = query.utf8.allSatisfy { $0 < 0x80 }
@@ -296,18 +311,24 @@ public struct SearchIndex: Sendable {
             q = Array(query.trimmingCharacters(in: .whitespaces).lowercased().utf8)
             qASCII = q.allSatisfy { $0 < 0x80 }
         }
-        guard !q.isEmpty, count > 0 else { return }
+        guard !q.isEmpty, count > 0 else { return .swift }
         // Keep the character matcher for non-ASCII queries and CRLF in a mixed string.
         let project = qASCII && !q.contains(13)
-        let text = project ? "" : String(decoding: q, as: UTF8.self)
         let required = Fuzzy.requiredBytes(q)
+        #if RAYMARCH_BLOOD
+        if project, backend == .blood,
+           BloodSearch.matches(q, in: bytes, starts: starts, masks: masks, required: required,
+                               anyWordOrder: Fuzzy.anyWordOrder, hit) { return .blood }
+        #endif
+        let text = project ? "" : String(decoding: q, as: UTF8.self)
         bytes.withUnsafeBufferPointer { all in
             q.withUnsafeBufferPointer { qb in
                 for i in 0..<count {
                     let s: Int?
                     if project || lowered[i].isEmpty {
                         if !qASCII || masks[i] & required != required { continue }
-                        s = Fuzzy.score(ascii: qb, UnsafeBufferPointer(rebasing: all[starts[i]..<starts[i + 1]]))
+                        let range = Int(starts[i])..<Int(starts[i + 1])
+                        s = Fuzzy.score(ascii: qb, UnsafeBufferPointer(rebasing: all[range]))
                     } else {
                         s = Fuzzy.score(characters: text, lowered[i])
                     }
@@ -315,6 +336,7 @@ public struct SearchIndex: Sendable {
                 }
             }
         }
+        return .swift
     }
 }
 

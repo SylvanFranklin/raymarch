@@ -90,7 +90,9 @@ extension AppDelegate {
     }
 
     var appsMode: PanelMode {
-        PanelMode(name: "apps", placeholder: config.appearance.placeholder) { [unowned self] q in
+        let prompt = config.appearance.placeholder
+        let showBlood = SearchIndex.Backend.preferred == .blood && prompt == "search apps"
+        return PanelMode(name: "apps", placeholder: showBlood ? "search apps with blood" : prompt) { [unowned self] q in
             let catalog = catalog(at: Date())
             let blank = Self.isBlank(q)
             var found = blank ? (config.search.expanded ? catalog.unfiltered : []) : catalog.index.rank(q, boost: catalog.boosts)

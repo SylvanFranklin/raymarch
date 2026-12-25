@@ -1,0 +1,18 @@
+test "prefix, word start, substring and subsequence" {
+    assert score("saf", "safari", false) == 3000
+    assert score("raymarch restart", "raymarch:restart", false) == 3000
+    assert score("restart", "macos:restart", false) == 2000
+    assert score("star", "macos:restart", false) == 1000
+    assert score("sys set", "system settings", false) == 508
+    assert score("spot play", "spotify:play_pause", false) > 0
+    assert score("safari", "saf", false) == 0
+    assert score("", "saf", false) == 0
+}
+
+test "the any-word-order fallback needs all the words" {
+    assert score("import p", "passwords:import", true) == 201
+    assert score("import  p", "passwords:import", true) == 201
+    assert score("import p", "passwords:import", false) == 0
+    assert score("import p", "pdf:open", true) == 0
+    assert score("aaa", "aa", true) == 0
+}

@@ -132,6 +132,13 @@ extension Config {
     public struct Icon: Equatable {
         public enum Style: String, CaseIterable {
             case eyeLight = "eye_light", eyeGreen = "eye_green", eyeDark = "eye_dark"
+            case eyeCrimson = "eye_crimson"
+
+            #if RAYMARCH_BLOOD
+            static let buildDefault: Style = .eyeCrimson
+            #else
+            static let buildDefault: Style = .eyeGreen
+            #endif
         }
         public var style: Style
     }

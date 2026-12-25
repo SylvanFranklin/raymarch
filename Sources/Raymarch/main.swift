@@ -32,7 +32,16 @@ if args.first == "--try-plugin" {
 }
 
 if args.contains("--help") {
-    print("usage: raymarch [--check | --try-plugin ID [QUERY] | --show | --snapshot FILE | --bench | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --try-plugin  run a trusted plugin and print the result\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
+    print("usage: raymarch [--check | --try-plugin ID [QUERY] | --show | --snapshot FILE | --bench | --bench-search | --icon FILE | --icon-sheet FILE | --iconset DIR]\n  --check       validate the config and exit\n  --try-plugin  run a trusted plugin and print the result\n  --show        open the launcher immediately\n  --snapshot    render the launcher to a PNG and exit\n  --bench       time searching, typing, moving the selection and opening, then exit\n  --bench-search compare indexed search engines without opening the launcher\n  --icon        render the configured app icon to a 1024px PNG and exit\n  --icon-sheet  render every icon style to one PNG and exit\n  --iconset     write the configured icon as an .iconset directory (for iconutil) and exit")
+    exit(0)
+}
+
+if args.first == "--bench-search" {
+    do { try benchmarkSearch() }
+    catch {
+        FileHandle.standardError.write(Data("benchmark: \(error)\n".utf8))
+        exit(1)
+    }
     exit(0)
 }
 
@@ -74,6 +83,11 @@ if args.contains("--check") {
         let lua = LuaCommands(configURL: url)
         try LuaPlugin.validate()
         try lua.validate()
+        let index = SearchIndex(names: ["Raymarch"])
+        var score = 0
+        let backend = index.matches("ray") { _, value in score = value }
+        guard backend == .preferred, score == 3000 else { throw ConfigError("Indexed search self-test failed") }
+        print("indexed search: \(backend.rawValue)")
         print("bundled Lua plugins: \(LuaPlugin.ids.count)")
         for id in lua.scripts.keys.sorted() { print(ScriptCommand.commandID(id)) }
         print("config ok: \(url.path)")

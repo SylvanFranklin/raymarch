@@ -1,4 +1,5 @@
 .build/
+/Sources/RayBlood/.blood/
 .swiftpm/
 .DS_Store
 *.xcodeproj

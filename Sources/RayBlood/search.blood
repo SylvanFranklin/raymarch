@@ -1,0 +1,93 @@
+// SearchIndex has already folded the query and projected each name to one byte
+// per grapheme. A space in the query can match any of these separators.
+priv fn separator(b: u8) -> bool {
+    b == ' ' || b == '-' || b == '_' || b == '.' || b == ':' || b == '/'
+}
+
+// The scores mirror Fuzzy.ordered in AppIndex.swift. Zero means no match.
+priv fn ordered(query: [u8], name: [u8]) -> i64 {
+    let n = query.len()
+    let m = name.len()
+    if n == 0 || n > m { return 0 }
+    let first = query[0]
+    for i in 0..=m - n {
+        if first != name[i] && !(first == ' ' && separator(name[i])) { continue }
+        let j: u64 = 1
+        while j < n && (query[j] == name[i + j] || (query[j] == ' ' && separator(name[i + j]))) {
+            j += 1
+        }
+        if j == n {
+            if i == 0 { return 3000 }
+            if separator(name[i - 1]) { return 2000 }
+            return 1000
+        }
+    }
+
+    // Subsequence. Reward word starts and charge three points per skipped grapheme.
+    let next: u64 = 0
+    let score: i64 = 500
+    let previous_end: u64 = 0
+    for i in 0..m {
+        while next < n && query[next] == ' ' { next += 1 }
+        if next == n { break }
+        if name[i] != query[next] { continue }
+        if previous_end > 0 { score -= (i - previous_end).to_i64() * 3 }
+        if i == 0 || separator(name[i - 1]) { score += 10 }
+        previous_end = i + 1
+        next += 1
+    }
+    while next < n && query[next] == ' ' { next += 1 }
+    if next == n { std.num.max(score, 1) } else { 0 }
+}
+
+priv fn score(query: [u8], name: [u8], any_order: bool) -> i64 {
+    let direct = ordered(query, name)
+    if direct != 0 || !any_order { return direct }
+
+    // Only a multi-word query can fall back to one tenth of the worst word score.
+    let worst = std.i64.MAX
+    let words: u64 = 0
+    let i: u64 = 0
+    while i < query.len() {
+        if query[i] == ' ' {
+            i += 1
+            continue
+        }
+        let j = i + 1
+        while j < query.len() && query[j] != ' ' { j += 1 }
+        let part = ordered(query[i..j], name)
+        if part == 0 { return 0 }
+        worst = std.num.min(worst, part)
+        words += 1
+        i = j
+    }
+    if words > 1 { 1 + worst / 10 } else { 0 }
+}
+
+@repr(C) @derive(Copy)
+pub struct RayMatch {
+    index: u64
+    score: i64
+}
+
+// All buffers belong to Swift. Emit hits in catalog order in a single call.
+// Negative counts signal an inconsistent index or an undersized output buffer.
+@export("raymarch_matches")
+pub fn matches(query: [u8], names: [u8], starts: [u64], masks: [u64],
+               required: u64, any_order: bool, mut hits: [RayMatch]) -> i64 {
+    let count = masks.len()
+    if starts.len() != count + 1 || starts[count] != names.len() || hits.len() < count { return -1 }
+    let written: u64 = 0
+    for i in 0..count {
+        if (masks[i] & required) != required { continue }
+        let start = starts[i]
+        let end = starts[i + 1]
+        if start > end || end > names.len() { return -1 }
+        let value = score(query, names[start..end], any_order)
+        if value > 0 {
+            hits[written] = RayMatch { index: i, score: value }
+            written += 1
+        }
+    }
+    written.to_i64()
+}

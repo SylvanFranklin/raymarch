@@ -5,6 +5,15 @@ import Testing
 
 @MainActor
 @Suite struct LauncherPerformanceTests {
+    @Test func appPromptIdentifiesBloodAndRespectsCustomText() {
+        let app = AppDelegate()
+        app.allExtensions = []
+        let expected = SearchIndex.Backend.preferred == .blood ? "search apps with blood" : "search apps"
+        #expect(app.appsMode.placeholder == expected)
+        app.config.appearance.placeholder = "find something"
+        #expect(app.appsMode.placeholder == "find something")
+    }
+
     @Test func resultsMaterializeOnlyRequestedRows() {
         var made: [Int] = []
         let results = PanelResults(count: 150_000) { i in

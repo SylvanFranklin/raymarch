@@ -12,15 +12,39 @@ ifneq ($(wildcard extensions/cursor-fx/.git),)
 SUBMODULES += extensions/cursor-fx
 endif
 
-.PHONY: build setup run test test-lua bench check app install watch uninstall release
+# Embed Blood on Apple silicon. USE_BLOOD=0 keeps a pure Swift search build.
+USE_BLOOD ?= $(if $(filter arm64,$(shell uname -m)),1,0)
+BLOOD_OUT := $(CURDIR)/.build/blood
+
+.PHONY: build setup run test test-lua blood test-blood bench bench-search check app install watch uninstall release
 build:
-	swift build -c release
+	swift build -c release $(SEARCH_FLAGS)
 setup:      # check out the pinned Lua source
 	git submodule update --init -- $(SUBMODULES)
 run: .build/lua
-	swift run -c release raymarch
+	swift run -c release $(SEARCH_FLAGS) raymarch
 test: test-lua
-	swift test $(TESTFLAGS)
+	swift test $(TESTFLAGS) $(SEARCH_FLAGS)
+
+ifeq ($(USE_BLOOD),1)
+SEARCH_FLAGS := -Xswiftc -DRAYMARCH_BLOOD -Xswiftc "-I$(BLOOD_OUT)" -Xlinker "$(BLOOD_OUT)/libRayBlood.a"
+build run bench bench-search check: blood
+test: test-blood
+endif
+
+# Import the compiler's own C declarations. All generated files, including the store,
+# stay in this worktree's build directory.
+.build/blood/module.modulemap: Makefile
+	@mkdir -p "$(@D)"
+	@echo 'module RayBlood { header "RayBlood.h" export * }' > "$@"
+blood: .build/blood/module.modulemap
+	@command -v blood >/dev/null || { echo "Install Blood 0.0.22 or use make USE_BLOOD=0" >&2; exit 1; }
+	cd Sources/RayBlood && MACOSX_DEPLOYMENT_TARGET=13.0 blood --db "$(BLOOD_OUT)/store" build raysearch \
+		--target macos-arm64 --emit staticlib --rt-prefix raymarch \
+		--emit-header "$(BLOOD_OUT)/RayBlood.h" -o "$(BLOOD_OUT)/libRayBlood.a"
+test-blood: blood
+	cd Sources/RayBlood && blood --db "$(BLOOD_OUT)/store" test --release
+
 # Run plugin tests on the same Lua version shipped in the app.
 .build/lua: $(wildcard Vendor/Lua/*.c Vendor/Lua/*.h)
 	mkdir -p .build
@@ -28,9 +52,11 @@ test: test-lua
 test-lua: .build/lua
 	@set -e; for suite in Tests/Lua/*.lua; do echo "$$suite"; .build/lua -E "$$suite"; done
 bench:      # time searching, typing, moving the selection and opening, on your own apps
-	swift run -c release raymarch --bench
+	swift run -c release $(SEARCH_FLAGS) raymarch --bench
+bench-search: # compare the embedded and Swift matchers without starting the launcher
+	swift run -c release $(SEARCH_FLAGS) raymarch --bench-search
 check: .build/lua
-	swift run raymarch --check
+	swift run $(SEARCH_FLAGS) raymarch --check
 app:        # build .build/Raymarch.app
 	scripts/bundle.sh
 install:    # build, replace ~/Applications/Raymarch.app and restart it

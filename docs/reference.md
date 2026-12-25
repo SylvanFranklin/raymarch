@@ -325,6 +325,34 @@ make run
 Run `make setup` in each new worktree to check out the pinned Lua library.
 [Plugins](#plugins) are separate programs: the launcher builds and passes its tests without them.
 
+### Testing embedded search
+
+On Apple silicon, the Make targets build [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22)
+code from [Sources/RayBlood](../Sources/RayBlood/) and link it into the launcher.
+Put `blood` on your build machine's `PATH`. The app itself needs no Blood installation.
+The build sets the deployment target to macOS 13 to match Raymarch.
+
+Blood scores the packed index when the normalized query is ASCII. Swift handles
+other characters, carriage returns, usage boosts and tie-breaking. If a Blood call fails, Swift
+repeats the query. `--check` tests a prefix match and prints which engine ran.
+
+```sh
+make test
+make bench-search
+make app
+.build/Raymarch.app/Contents/MacOS/raymarch --check
+RAYMARCH_SEARCH=swift .build/Raymarch.app/Contents/MacOS/raymarch --check
+```
+
+`make bench-search` compares both engines on the same app names and built-in
+command IDs using fixed usage bonuses. It checks result order and times ranking
+without starting the launcher. `make app` leaves the bundle in `.build` and the
+installed launcher running. Set `RAYMARCH_SEARCH=swift` to select Swift in that
+same binary. To build without Blood, use `make USE_BLOOD=0 build` or
+`make USE_BLOOD=0 test`. Direct SwiftPM builds and Intel Macs use Swift by default.
+
+### Development commands
+
 | Command | Use |
 | --- | --- |
 | `make check` | Validate the config and print its path. |

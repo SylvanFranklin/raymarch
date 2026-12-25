@@ -1,0 +1,6 @@
+Package {
+    name: "raysearch"
+    toolchain: "0.0.22"
+    caps: []
+    ffi: Ffi { symbols: ["raymarch_matches"] }
+}
