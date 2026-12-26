@@ -19,9 +19,10 @@ struct ChoiceMenu {
     }
 
     func mode(_ host: ExtensionHost) -> PanelMode {
-        PanelMode(name: "choices-" + id, placeholder: title, search: { query in
+        let catalog = SearchCatalog(choices) { $0 }
+        return PanelMode(name: "choices-" + id, placeholder: title, search: { query in
             let current = selected()
-            let matches = query.isEmpty ? choices : Fuzzy.rank(query, choices, limit: .max, name: { $0 })
+            let matches = catalog.search(query, trimBlank: false)
             return PanelResults(count: matches.count) { index in
                 let name = matches[index]
                 return row(name, checked: name == current)

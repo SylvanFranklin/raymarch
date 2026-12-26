@@ -4,7 +4,8 @@ import RaymarchCore
 extension AppDelegate {
     /// Picked colors, newest first, behind a "Pick Color" entry; choosing a color copies it again.
     var colorMode: PanelMode {
-        PanelMode(name: "colors", placeholder: config.colorPicker.placeholder) { [unowned self] q in
+        let search = ModeSearch()
+        return PanelMode(name: "colors", placeholder: config.colorPicker.placeholder) { [unowned self] q in
             let pick = PanelItem(title: "Pick Color",
                                  symbol: config.commandSymbols["pick_color"] ?? "eyedropper",
                                  kind: .command) { [unowned self] in colorPicker.pick() }
@@ -17,10 +18,10 @@ extension AppDelegate {
                           kind: .color) { [unowned self] in colorPicker.copy(color) }
             }
             let all = [pick] + colors
-            return PanelResults(Self.isBlank(q) ? all : Fuzzy.rank(q, all, limit: .max, name: \.title))
+            return PanelResults(search.filter(q, all, name: \.title))
         } onClose: { [unowned self] in
             panel.present(appsMode)
-        }
+        } onLeave: { search.clear() }
     }
 
     /// Asks the app to quit (it may still prompt to save), kills it, or quits and reopens it.

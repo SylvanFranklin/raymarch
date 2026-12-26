@@ -93,6 +93,7 @@ final class TaildropExtension: LauncherExtension {
     private static let sendModeName = "taildrop-send"
 
     private var sendMode: PanelMode {
+        let search = ModeSearch()
         let what = files.count == 1 ? files[0].lastPathComponent : files.isEmpty ? "the clipboard" : "\(files.count) files"
         return PanelMode(name: Self.sendModeName, placeholder: "send \(what) to…") { [unowned self] q in
             switch targets {
@@ -107,13 +108,13 @@ final class TaildropExtension: LauncherExtension {
                 if list.isEmpty {
                     return PanelResults([PanelItem(title: "No devices can receive files", symbol: "xmark.octagon", keepsOpen: true) {}])
                 }
-                let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? list : Fuzzy.rank(q, list, limit: .max, name: \.name)
+                let shown = search.filter(q, list, name: \.name)
                 return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
             }
         } onClose: { [unowned self] in
             panelDidClose()
             host.root("")
-        }
+        } onLeave: { search.clear() }
     }
 
     private func row(_ t: Taildrop.Target) -> PanelItem {
@@ -167,9 +168,6 @@ final class TaildropExtension: LauncherExtension {
         }]
     }
 
-    private var phones: [Taildrop.Target] = []
-    private var phoneFile = ""
-
     /// Sends to the configured phone, else to the only one in the tailnet. With several, asks once.
     private func sendToPhone(_ path: String) {
         if !phone.isEmpty { send(path, toPhone: phone); return }
@@ -184,9 +182,7 @@ final class TaildropExtension: LauncherExtension {
             let found = Taildrop.targets(fromListing: targets.stdout).filter { names.contains($0.name) }
             if found.count > 1 {
                 status("", false)
-                phones = found
-                phoneFile = path
-                host.show(phoneMode, "")
+                host.show(phoneMode(found, path: path), "")
             } else if let only = found.first {
                 send(path, toPhone: only.name)
             } else {
@@ -195,9 +191,10 @@ final class TaildropExtension: LauncherExtension {
         }
     }
 
-    private var phoneMode: PanelMode {
-        PanelMode(name: "taildrop-phone", placeholder: "which phone is yours?", search: { [unowned self] q in
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? phones : Fuzzy.rank(q, phones, limit: .max, name: \.name)
+    private func phoneMode(_ phones: [Taildrop.Target], path: String) -> PanelMode {
+        let catalog = SearchCatalog(phones, name: \.name)
+        return PanelMode(name: "taildrop-phone", placeholder: "which phone is yours?", search: { [unowned self] q in
+            let shown = catalog.search(q)
             return PanelResults(count: shown.count) { [unowned self] i in
                 let t = shown[i]
                 return PanelItem(title: t.name, symbol: "iphone",
@@ -205,7 +202,7 @@ final class TaildropExtension: LauncherExtension {
                     let problem = savePhone(t.name)
                     if let problem { NSLog("raymarch: could not save the phone: \(problem)") }
                     host.backToRoot()
-                    send(phoneFile, toPhone: t.name)
+                    send(path, toPhone: t.name)
                 }
             }
         }, onClose: host.backToRoot)

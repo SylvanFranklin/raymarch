@@ -82,14 +82,11 @@ extension AppDelegate {
 
     /// Lists a link group's links; typing filters them by title or address, Enter opens one.
     func showLinkGroup(_ id: String, _ group: LinkGroup) {
-        let links = group.links
+        let links = SearchCatalog(group.links) { "\($0.title) \(SavedLinks.name($0.url.absoluteString))" }
         extensionHost.show(PanelMode(name: "link-group-" + id, placeholder: "\(LinkGroup.commandID(id)) links", search: { q in
-            var shown = links
-            if !q.trimmingCharacters(in: .whitespaces).isEmpty {
-                shown = Fuzzy.rank(q, links, limit: .max, name: { "\($0.title) \(SavedLinks.name($0.url.absoluteString))" })
-            }
+            let shown = links.search(q)
             if shown.isEmpty {
-                return PanelResults([PanelItem(title: links.isEmpty ? "No links in this group" : "No link matches",
+                return PanelResults([PanelItem(title: links.items.isEmpty ? "No links in this group" : "No link matches",
                                                symbol: "link", keepsOpen: true) {}])
             }
             return PanelResults(count: shown.count) { Self.linkRow(id, shown[$0]) }

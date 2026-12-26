@@ -1,5 +1,5 @@
 import Foundation
-import RaymarchCore
+@testable import RaymarchCore
 import Testing
 @testable import Raymarch
 
@@ -42,6 +42,67 @@ private final class SearchHost {
         #expect(search.prepare(["Cafe\u{301}", "Café"]).rank("caf") == [1, 0])
         search.clear()
         #expect(search.prepare([]).rank("copy").isEmpty)
+    }
+
+    @Test func fixedChoicesKeepExactEmptyAndCurrentSelection() {
+        let h = SearchHost()
+        var selected = "New project"
+        let mode = ChoiceMenu(id: "demo", title: "Demo", choices: ["New project", "Project", "Café"],
+                              symbol: "text", selected: { selected }) { _ in }.mode(h.host)
+        #expect(mode.search("").first?.symbol == "checkmark")
+        #expect(mode.search(" \t ").isEmpty)
+        #expect(mode.search("proj").first?.title == "Project")
+        selected = "Project"
+        #expect(mode.search("proj").first?.symbol == "checkmark")
+        #expect(mode.search("cafe\u{301}").first?.hotkeyTarget == .command("demo/Café"))
+    }
+
+    @Test(.enabled(if: LuaCommands.interpreter != nil))
+    func staticScriptsSearchTitlesAndURLsWhileLiveScriptsKeepTheirOrder() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dir = root.appendingPathComponent("commands")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for output in ["items", "search"] {
+            try """
+            --[[raymarch
+            output = "\(output)"
+            ]]
+            return {
+              {title="Notes long", label="hiddenLabel", detail="hiddenDetail",
+               actions={{title="Other action",copy="hiddenCopy"}}},
+              {title="Notes", url="https://example.org/guide"},
+              {title="Café"}
+            }
+            """.write(to: dir.appendingPathComponent("\(output).lua"), atomically: true, encoding: .utf8)
+        }
+        let scripts = LuaCommands(configURL: root.appendingPathComponent("config.toml"), bundled: nil).scripts
+        let h = SearchHost()
+        let commands = ScriptCommands(host: h.host, current: { scripts[$0] }, dismiss: {}, paste: { nil })
+        for output in ["items", "search"] {
+            let id = "lua:" + output
+            let script = try #require(scripts[id])
+            commands.command(id, script).run()
+            let mode = try #require(h.mode)
+            let query = output == "search" ? "absent" : ""
+            #expect(mode.search(query).first?.busy == true)
+            try await h.waitForRefresh(mode.name)
+            #expect(mode.search(query).count == 3)
+            #expect(mode.search(query).first?.title == "Notes long")
+            if output == "items" {
+                // The URL counts toward the length tie-break, so "Notes long " is the shorter projection.
+                #expect(mode.search("notes").first?.title == "Notes long")
+                #expect(mode.search("notes guide").first?.title == "Notes")
+                #expect(mode.search("guide").first?.title == "Notes")
+                #expect(mode.search("cafe\u{301}").first?.title == "Café")
+                for excluded in ["  ", "hiddenLabel", "hiddenDetail", "hiddenCopy"] {
+                    #expect(mode.search(excluded).first?.title == "No matches")
+                }
+            } else {
+                #expect(mode.search("").isEmpty)
+            }
+            h.mode = nil
+        }
     }
 
     @Test func pdfReloadsReplaceTheIndexWithTheListing() async throws {

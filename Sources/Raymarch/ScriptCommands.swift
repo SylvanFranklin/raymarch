@@ -115,7 +115,7 @@ final class ScriptCommands {
         let mode = "script-items-" + UUID().uuidString
         var query: String?
         var task: Task<Void, Never>?
-        var rows: [ScriptItem]?
+        var rows: (items: [ScriptItem], index: SearchIndex?)?
         var error: String?
     }
 
@@ -135,17 +135,17 @@ final class ScriptCommands {
             if let error = state.error {
                 return PanelResults([PanelItem(title: error, symbol: "exclamationmark.triangle", keepsOpen: true) {}])
             }
-            guard var rows = state.rows else {
+            guard let rows = state.rows else {
                 return PanelResults([PanelItem(title: "Running \(script.name)…", keepsOpen: true, busy: true) {}])
             }
-            if !live && !text.isEmpty {
-                rows = Fuzzy.rank(text, rows, limit: .max, name: { $0.title + " " + ($0.url?.absoluteString ?? "") })
-            }
-            if rows.isEmpty {
+            let order = text.isEmpty ? nil : rows.index?.rank(text)
+            let count = order?.count ?? rows.items.count
+            if count == 0 {
                 return PanelResults([PanelItem(title: "No matches", keepsOpen: true) {}])
             }
-            return PanelResults(count: rows.count) { i in
-                let row = rows[i]
+            let items = rows.items
+            return PanelResults(count: count) { i in
+                let row = items[order?[i] ?? i]
                 let actions = row.actions ?? []
                 let primary = actions.first
                 let url = primary?.url ?? (primary == nil ? row.url : nil)
@@ -167,7 +167,15 @@ final class ScriptCommands {
             }
         }, onClose: host.backToRoot, showsDetail: live, staysOpen: live, onLeave: {
             state.task?.cancel()
+            state.rows = nil
         }), query)
+    }
+
+    /// Live searches already have the script's own ordering. Static results search title and URL only.
+    private nonisolated static func decode(_ text: String, live: Bool) async throws -> ([ScriptItem], SearchIndex?) {
+        let rows = try ScriptItem.decode(text)
+        let index = live ? nil : SearchIndex(names: rows.map { $0.title + " " + ($0.url?.absoluteString ?? "") })
+        return (rows, index)
     }
 
     private func loadItems(_ state: Search, _ id: String, _ script: ScriptCommand) {
@@ -187,8 +195,14 @@ final class ScriptCommands {
                 case .failure(let failure):
                     state.error = ScriptRunner.outputLines(failure.stderr).first ?? failure.message
                 case .success(let text):
-                    do { state.rows = try ScriptItem.decode(text) }
-                    catch { state.error = "Invalid results from \(script.name): \(error)" }
+                    do {
+                        let rows = try await Self.decode(text, live: script.output == .search)
+                        guard !Task.isCancelled, input == state.query else { continue }
+                        state.rows = rows
+                    } catch {
+                        guard !Task.isCancelled, input == state.query else { continue }
+                        state.error = "Invalid results from \(script.name): \(error)"
+                    }
                 }
                 host.refresh(state.mode)
                 return

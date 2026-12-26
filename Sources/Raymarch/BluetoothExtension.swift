@@ -46,7 +46,8 @@ final class BluetoothExtension: LauncherExtension {
     }
 
     private var listMode: PanelMode {
-        PanelMode(name: Self.listName, placeholder: "find a Bluetooth device") { [unowned self] query in
+        let search = ModeSearch()
+        return PanelMode(name: Self.listName, placeholder: "find a Bluetooth device") { [unowned self] query in
             guard enabled else { return PanelResults([message("Bluetooth devices are disabled", symbol: "xmark.circle")]) }
             var rows: [PanelItem] = []
             guard let snapshot else {
@@ -63,8 +64,7 @@ final class BluetoothExtension: LauncherExtension {
                 rows.append(message("No paired Bluetooth devices", symbol: Bluetooth.defaultSymbol))
             }
             if !snapshot.devices.isEmpty {
-                let devices = query.trimmingCharacters(in: .whitespaces).isEmpty
-                    ? snapshot.devices : Fuzzy.rank(query, snapshot.devices, limit: .max, name: \.name)
+                let devices = search.filter(query, snapshot.devices, name: \.name)
                 rows += devices.filter(\.connected).map(row)
                 rows += devices.filter { !$0.connected }.map(row)
             }
@@ -72,7 +72,7 @@ final class BluetoothExtension: LauncherExtension {
         } onClose: { [unowned self] in
             panelDidClose()
             host.root("")
-        }
+        } onLeave: { search.clear() }
     }
 
     private func message(_ title: String, symbol: String? = nil, busy: Bool = false) -> PanelItem {

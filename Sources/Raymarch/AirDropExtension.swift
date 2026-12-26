@@ -157,7 +157,8 @@ final class AirDropExtension: NSObject, LauncherExtension, NSSharingServiceDeleg
     }
 
     private var receiveMode: PanelMode {
-        PanelMode(name: Self.receiveModeName, placeholder: "airdrop inbox") { [unowned self] q in
+        let search = ModeSearch()
+        return PanelMode(name: Self.receiveModeName, placeholder: "airdrop inbox") { [unowned self] q in
             let text = q.trimmingCharacters(in: .whitespaces)
             var rows: [PanelItem] = []
             if let receiveProblem {
@@ -188,11 +189,11 @@ final class AirDropExtension: NSObject, LauncherExtension, NSSharingServiceDeleg
                 else { rows += files }
                 return PanelResults(rows)
             }
-            return PanelResults(rows + Fuzzy.rank(text, modes + [window] + files, limit: .max, name: \.title))
+            return PanelResults(rows + search.filter(text, modes + [window] + files, name: \.title))
         } onClose: { [unowned self] in
             stopQuery()
             host.root("")
-        }
+        } onLeave: { search.clear() }
     }
 
     private static let airdropApp = "/System/Library/CoreServices/Finder.app/Contents/Applications/AirDrop.app"

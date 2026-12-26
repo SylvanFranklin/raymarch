@@ -137,7 +137,8 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
     // MARK: The list
 
     private var listMode: PanelMode {
-        PanelMode(name: Self.listName, placeholder: placeholder) { [unowned self] q in
+        let search = ModeSearch()
+        return PanelMode(name: Self.listName, placeholder: placeholder) { [unowned self] q in
             switch state {
             case .scanning:
                 return PanelResults([PanelItem(title: "Scanning…", keepsOpen: true, busy: true) {}])
@@ -161,13 +162,13 @@ final class WiFiExtension: NSObject, LauncherExtension, CLLocationManagerDelegat
                 if list.isEmpty {
                     return PanelResults([PanelItem(title: "No networks in range", symbol: "wifi.slash", keepsOpen: true) {}])
                 }
-                let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? list : Fuzzy.rank(q, list, limit: .max, name: \.ssid)
+                let shown = search.filter(q, list, name: \.ssid)
                 return PanelResults(count: shown.count) { [unowned self] i in row(shown[i]) }
             }
         } onClose: { [unowned self] in
             stopWatching()
             host.root("")
-        }
+        } onLeave: { search.clear() }
     }
 
     private func row(_ n: WiFi.Network) -> PanelItem {

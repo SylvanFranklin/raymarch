@@ -89,7 +89,8 @@ struct PanelPrompt {
 
     private final class Listing {
         /// Files of the wanted kinds from Spotlight, the newest first; nil while it looks.
-        var found: [Found]?
+        var found: SearchCatalog<Found>?
+        var closed = false
         var folder = ""
         var entries: [(found: Found, isFolder: Bool)] = []
     }
@@ -179,15 +180,22 @@ struct PanelPrompt {
             guard let found = listing.found else {
                 return PanelResults([PanelItem(title: "Looking for \(kinds) files…", keepsOpen: true, busy: true) {}] + help)
             }
-            let typed = q.trimmingCharacters(in: .whitespaces)
-            let shown = typed.isEmpty ? found : Fuzzy.rank(typed, found, limit: .max, name: { $0.name })
+            let shown = found.search(q)
             return rows(shown.map { ($0, false) }, none: "No \(kinds) file found")
         } onClose: {
             if let cancel { cancel() } else { host.root("") }
+        } onLeave: {
+            listing.closed = true
+            listing.found = nil
+            listing.entries = []
         }
         if !types.isEmpty {
-            Task {
-                listing.found = await Task.detached(priority: .userInitiated) { Self.find(types) }.value
+            Task { [weak listing] in
+                let found = await Task.detached(priority: .userInitiated) {
+                    SearchCatalog(Self.find(types), name: \.name)
+                }.value
+                guard let listing, !listing.closed else { return }
+                listing.found = found
                 host.refresh(fileName)
             }
         }
