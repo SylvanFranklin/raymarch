@@ -7,13 +7,17 @@ import Testing
 private final class SearchHost {
     var mode: PanelMode? { willSet { mode?.onLeave?() } }
     var refreshes: [String] = []
+    var keys: [String] = []
+    var names: [String] = []
+    var counts: [String: Int] = [:]
     lazy var host = ExtensionHost(
         present: { [unowned self] new, _ in mode = new },
         show: { [unowned self] new, _ in mode = new },
         root: { [unowned self] _ in mode = nil },
         setQuery: { _ in }, refresh: { [unowned self] in refreshes.append($0) },
         paste: {}, symbol: { _, fallback in fallback }, iconPoints: { 24 }, warming: { false },
-        catalog: { ([], [], [:]) }, uses: { _ in 0 }, catalogRows: { _, _ in [] },
+        catalog: { [unowned self] in (keys, names, [:]) }, uses: { [unowned self] in counts[$0] ?? 0 },
+        catalogRows: { _, _ in [] },
         clearSecrets: {}, appearance: { Config.standard.appearance })
 
     func waitForRefresh(_ name: String) async throws {
@@ -55,6 +59,25 @@ private final class SearchHost {
         selected = "Project"
         #expect(mode.search("proj").first?.symbol == "checkmark")
         #expect(mode.search("cafe\u{301}").first?.hotkeyTarget == .command("demo/Café"))
+    }
+
+    @Test func usageReflectsCountAndCatalogChangesWhileOpen() {
+        let h = SearchHost()
+        h.keys = ["command:old", "app:other", "command:next"]
+        h.names = ["Run A", "Run B", "Run C"]
+        h.counts["command:next"] = 1
+        let ext = RaymarchExtension(host: h.host, reload: {})
+        let mode = ext.usageMode
+        #expect(mode.search("").count == 2)
+        #expect(mode.search("run").first?.title == "Run C")
+        h.counts["command:old"] = 2
+        #expect(mode.search("run").first?.title == "Run A")
+        #expect(mode.search("run").first?.kind?.label == "2 uses")
+        h.names[0] = "New title"
+        #expect(mode.search("run").count == 1)
+        #expect(mode.search("title").first?.title == "New title")
+        h.keys[2] = "app:next"
+        #expect(mode.search("run").isEmpty)
     }
 
     @Test(.enabled(if: LuaCommands.interpreter != nil))

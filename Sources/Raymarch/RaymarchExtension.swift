@@ -28,6 +28,7 @@ final class RaymarchExtension: LauncherExtension {
     /// The list an edit returns to, and what was typed in it.
     private var list = List.settings
     private var listQuery = ""
+    private var settingsRevision = 0
     private var selfModify = SelfModify()
     /// Why the last agent didn't start, shown in the prompt until something is typed.
     private var selfModifyError: String?
@@ -67,6 +68,7 @@ final class RaymarchExtension: LauncherExtension {
     }
 
     func apply(_ s: ExtensionSettings) throws {
+        settingsRevision += 1
         selfModify = SelfModify(dir: try s.path("self_modify_dir"), rex: try s.path("self_modify_rex"),
                                 command: try s.string("self_modify_command"), model: try s.string("self_modify_model"),
                                 effort: try s.string("self_modify_effort"),
@@ -102,22 +104,32 @@ final class RaymarchExtension: LauncherExtension {
 
     /// Every command and how many times it was run, the most used first.
     var usageMode: PanelMode {
-        PanelMode(name: "raymarch-usage", placeholder: "command usage", search: { [unowned self] q in
+        typealias Row = (key: String, name: String, uses: Int)
+        var previous: (keys: [String], names: [String], catalog: SearchCatalog<Row>)?
+        return PanelMode(name: "raymarch-usage", placeholder: "command usage", search: { [unowned self] q in
             let all = host.catalog()
-            var rows: [(id: String, name: String, uses: Int)] = []
-            for (key, name) in zip(all.keys, all.names) where key.hasPrefix("command:") {
-                rows.append((String(key.dropFirst("command:".count)), name, host.uses(key)))
+            let catalog: SearchCatalog<Row>
+            if let last = previous, last.keys == all.keys, last.names == all.names,
+               last.catalog.items.allSatisfy({ host.uses($0.key) == $0.uses }) {
+                catalog = last.catalog
+            } else {
+                var rows: [Row] = []
+                for (key, name) in zip(all.keys, all.names) where key.hasPrefix("command:") {
+                    rows.append((key, name, host.uses(key)))
+                }
+                rows.sort { a, b in a.uses != b.uses ? a.uses > b.uses : a.name < b.name }
+                catalog = SearchCatalog(rows, name: { $0.name })
+                previous = (all.keys, all.names, catalog)
             }
-            rows.sort { a, b in a.uses != b.uses ? a.uses > b.uses : a.name < b.name }
-            if !q.trimmingCharacters(in: .whitespaces).isEmpty { rows = Fuzzy.rank(q, rows, limit: .max, name: { $0.name }) }
-            let shown = rows
+            let shown = catalog.search(q)
             return PanelResults(count: shown.count) { [unowned self] i in
                 let r = shown[i]
+                let id = String(r.key.dropFirst("command:".count))
                 let label = r.uses == 0 ? "Not used" : r.uses == 1 ? "1 use" : "\(r.uses) uses"
-                return PanelItem(title: r.name, symbol: host.symbol(r.id, "command"),
+                return PanelItem(title: r.name, symbol: host.symbol(id, "command"),
                                  kind: ItemKind(label: label, standalone: true), keepsOpen: true) { [unowned self] in host.root(r.name) }
             }
-        }, onClose: host.backToRoot)
+        }, onClose: host.backToRoot, onLeave: { previous = nil })
     }
 
     /// Quits, then opens Raymarch again once this process has exited.
@@ -389,13 +401,22 @@ final class RaymarchExtension: LauncherExtension {
     }
 
     private func listMode(_ which: List) -> PanelMode {
-        PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
+        var previous: (revision: Int, modified: Date?, catalog: SearchCatalog<Setting>)?
+        return PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
             list = which
             listQuery = q
-            let all = settings().filter(which.contains)
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all : Fuzzy.rank(q, all, limit: .max, name: which.title)
+            // Also notice external edits with live_reload off. Parse the file only when it changes.
+            let modified = try? ConfigLocation.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let catalog: SearchCatalog<Setting>
+            if let last = previous, last.revision == settingsRevision, last.modified == modified {
+                catalog = last.catalog
+            } else {
+                catalog = SearchCatalog(settings().filter(which.contains), name: which.title)
+                previous = (settingsRevision, modified, catalog)
+            }
+            let shown = catalog.search(q)
             return PanelResults(count: shown.count) { [unowned self] i in row(shown[i], in: which) }
-        }, onClose: host.backToRoot, showsDetail: true, toggles: which == .extensions)
+        }, onClose: host.backToRoot, showsDetail: true, onLeave: { previous = nil }, toggles: which == .extensions)
     }
 
     /// A setting in the list: Enter flips a true/false one and opens the editor for any other.
