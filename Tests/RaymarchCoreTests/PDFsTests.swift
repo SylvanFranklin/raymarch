@@ -17,6 +17,8 @@ import Testing
         }
         #expect(Array(catalog.search("notes").prefix(2)) == [docs[1], docs[2]])
         #expect(catalog.index.matches("notes") { _, _ in } == .preferred)
+        #expect(catalog.index.matches("café") { _, _ in } == .preferred)
+        #expect(catalog.index.matches("👩‍💻") { _, _ in } == .preferred)
     }
 
     @Test func listsNewestFirstAndSkipsOthers() throws {

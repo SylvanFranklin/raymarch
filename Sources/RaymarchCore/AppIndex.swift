@@ -127,14 +127,6 @@ public enum Fuzzy {
         return or < 0x80
     }
 
-    /// For ASCII queries a non-ASCII grapheme can only contribute one gap. Preserve that
-    /// distance even for emoji and combining marks, without splitting the name on each search.
-    /// Normalize first because some characters (e.g. the Greek question mark) equal ASCII.
-    /// Swift reports LF for the CRLF grapheme's asciiValue, but it doesn't equal LF.
-    static func projectedBytes(_ text: String) -> [UInt8] {
-        text.precomposedStringWithCanonicalMapping.map { $0 == "\r\n" ? 0xFF : ($0.asciiValue ?? 0xFF) }
-    }
-
     /// Spaces can stand for separators or be skipped altogether. A missing bit for
     /// anything else rules out both ordered matching and the any-word-order fallback.
     static func requiredBytes(_ query: [UInt8]) -> UInt64 {
@@ -245,14 +237,48 @@ public struct SearchIndex: Sendable {
         #endif
     }
 
+    /// Preserve one byte per grapheme, so separators and gap penalties work unchanged in Blood.
+    /// ASCII is literal. Each index assigns 0x80...0xFE to distinct characters, keeping 0xFF
+    /// for gaps that may never compare equal to a query byte. If a query needs a character
+    /// outside this alphabet, Swift can still compare the original strings without collisions.
+    private struct Alphabet: Sendable {
+        private var codes: [Character: UInt8] = [:]
+
+        mutating func append(_ name: String, to bytes: inout [UInt8]) {
+            for ch in name.precomposedStringWithCanonicalMapping {
+                // CRLF is one grapheme and Swift reports its asciiValue as LF.
+                if ch == "\r\n" { bytes.append(0xFF) }
+                else if let ascii = ch.asciiValue { bytes.append(ascii) }
+                else if let code = codes[ch] { bytes.append(code) }
+                else if codes.count < 127 {
+                    let code = UInt8(128 + codes.count)
+                    codes[ch] = code
+                    bytes.append(code)
+                } else { bytes.append(0xFF) }
+            }
+        }
+
+        func encode(_ text: String) -> [UInt8]? {
+            var result: [UInt8] = []
+            for ch in text.precomposedStringWithCanonicalMapping {
+                guard let code = ch.asciiValue ?? codes[ch] else { return nil }
+                result.append(code)
+            }
+            // A Unicode query may normalize entirely to ASCII. Preserve character-based
+            // comparison with ASCII-only names (especially their CRLF graphemes).
+            return result.contains { $0 >= 128 } ? result : nil
+        }
+    }
+
+    private let alphabet: Alphabet
     public let count: Int
-    /// One byte per character for ASCII searches. Name i is bytes[starts[i]..<starts[i + 1]].
+    /// One byte per character for indexed searches. Name i is bytes[starts[i]..<starts[i + 1]].
     private let bytes: [UInt8]
     private let starts: [UInt64]
     /// Length of each name as written, the tie-break between equal scores.
     private let lengths: [Int]
     private let fitsPackedKeys: Bool
-    /// Lowercased names that aren't ASCII, matched by character instead; "" for the rest.
+    /// Non-ASCII names for the Swift fallback; "" for the rest.
     private let lowered: [String]
     /// A bit for each byte modulo 64. A missing bit rules out a match before fuzzy scoring.
     private let masks: [UInt64]
@@ -261,12 +287,13 @@ public struct SearchIndex: Sendable {
         count = names.count
         var bytes: [UInt8] = [], starts: [UInt64] = [0], lengths: [Int] = [], lowered: [String] = []
         var masks: [UInt64] = []
+        var alphabet = Alphabet()
         for name in names {
             let low = name.lowercased()
             let isASCII = low.utf8.allSatisfy { $0 < 0x80 }
             let start = bytes.count
             if isASCII { bytes.append(contentsOf: low.utf8) }
-            else { bytes.append(contentsOf: Fuzzy.projectedBytes(low)) }
+            else { alphabet.append(low, to: &bytes) }
             starts.append(UInt64(bytes.count))
             lengths.append(name.utf8.count)
             lowered.append(isASCII ? "" : low)
@@ -274,6 +301,7 @@ public struct SearchIndex: Sendable {
         }
         fitsPackedKeys = count <= 0x100_0000 && lengths.allSatisfy { $0 <= 0xFFFFF }
         self.masks = masks
+        self.alphabet = alphabet
         (self.bytes, self.starts, self.lengths, self.lowered) = (bytes, starts, lengths, lowered)
     }
 
@@ -341,15 +369,17 @@ public struct SearchIndex: Sendable {
             qASCII = q.allSatisfy { $0 < 0x80 }
         }
         guard !q.isEmpty, count > 0 else { return .swift }
-        // Keep the character matcher for non-ASCII queries and CRLF in a mixed string.
         let project = qASCII && !q.contains(13)
         let required = Fuzzy.requiredBytes(q)
+        let text = project ? "" : String(decoding: q, as: UTF8.self)
         #if RAYMARCH_BLOOD
         if project, backend == .blood,
            BloodSearch.matches(q, in: bytes, starts: starts, masks: masks, required: required,
                                anyWordOrder: Fuzzy.anyWordOrder, hit) { return .blood }
+        if !qASCII, backend == .blood, !q.contains(13), let encoded = alphabet.encode(text),
+           BloodSearch.matches(encoded, in: bytes, starts: starts, masks: masks, required: Fuzzy.requiredBytes(encoded),
+                               anyWordOrder: Fuzzy.anyWordOrder, hit) { return .blood }
         #endif
-        let text = project ? "" : String(decoding: q, as: UTF8.self)
         // A non-ASCII query can still equal ASCII by canonical equivalence (e.g. U+037E and ";").
         let equivalentASCII = !qASCII && text.precomposedStringWithCanonicalMapping.utf8.allSatisfy { $0 < 128 }
         bytes.withUnsafeBufferPointer { all in

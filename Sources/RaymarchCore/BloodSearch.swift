@@ -1,7 +1,7 @@
 #if RAYMARCH_BLOOD
 import RayBlood
 
-/// One synchronous call per prepared ASCII query. Swift owns every buffer.
+/// One synchronous call per packed query. Swift owns every buffer.
 enum BloodSearch {
     /// On failure deliver no hits, so the caller can safely repeat the search in Swift.
     static func matches(_ query: [UInt8], in names: [UInt8], starts: [UInt64], masks: [UInt64],

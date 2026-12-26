@@ -18,7 +18,8 @@ import Testing
             #expect(catalog.search(query, using: .blood).map(\.id) == expected.map(\.id))
         }
         #expect(catalog.index.matches("notes") { _, _ in } == .preferred)
-        #expect(catalog.index.matches("项目") { _, _ in } == .swift)
+        #expect(catalog.index.matches("项目") { _, _ in } == .preferred)
+        #expect(catalog.index.matches("🚀") { _, _ in } == .preferred)
     }
 
     @Test func readsHistory() throws {

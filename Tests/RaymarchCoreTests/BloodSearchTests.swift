@@ -60,9 +60,9 @@ import Testing
         }
     }
 
-    @Test func characterQueriesAndEmptyIndexesStayInSwift() {
+    @Test func unpackableQueriesAndEmptyIndexesStayInSwift() {
         let index = SearchIndex(names: ["Café", "a👩‍💻b", "a\r\nb"])
-        for query in ["café", "👩‍💻", "\r\n", " \t "] {
+        for query in ["missing 🐋", "\r\n", " \t "] {
             let backend = index.matches(query, using: .blood) { _, _ in }
             #expect(backend == .swift)
         }
@@ -76,6 +76,35 @@ import Testing
     }
 
     #if RAYMARCH_BLOOD
+    @Test func packedGraphemesKeepScoresAndCanonicalMatches() {
+        let names = ["Café", "Cafe\u{301}", "cafe", "abc👩‍💻é", "a\r\n👩‍💻b", "季報/研究", "研究 - 季報",
+                     "📜-👩‍💻", "Ångström", "👩‍💻 report", "a\u{37e}é", "A;É", "a\r\nÉ", "Γειά", "한글"]
+        let index = SearchIndex(names: names)
+        for query in [" café ", "CAFE\u{301}", "é", "👩‍💻", "a👩‍💻b", "👩‍💻 📜", "研究", "季報 研究",
+                      "研季", "Ång", "Åö", "a;é", "a\u{37e}é", "\né", "Γειά", "한"] {
+            let expected = names.indices.compactMap { i in
+                Fuzzy.score(query.trimmingCharacters(in: .whitespaces), names[i]).map { (i, $0) }
+            }
+            var hits: [(Int, Int)] = []
+            let actual = index.matches(query, using: .blood) { hits.append(($0, $1)) }
+            #expect(actual == .blood, "query \(query)")
+            #expect(hits.elementsEqual(expected, by: ==), "query \(query)")
+            #expect(index.rank(query, boost: [], using: .blood) == index.rank(query, boost: [], using: .swift))
+        }
+    }
+
+    @Test func moreGraphemesThanCodesUseTheCharacterFallbackWithoutAliasing() {
+        let names = (0..<256).map { "report " + String(UnicodeScalar(0x4E00 + $0)!) }
+        let index = SearchIndex(names: names)
+        for i in [0, 64, 126, 127, 128, 255] {
+            let query = String(names[i].suffix(1))
+            var hits: [Int] = []
+            let actual = index.matches(query, using: .blood) { j, _ in hits.append(j) }
+            #expect(actual == (i < 127 ? .blood : .swift))
+            #expect(hits == [i])
+        }
+    }
+
     @Test func scoresAndOrderMatchSwift() {
         // Reproducible mixed queries, including spaces, separators and bytes with colliding masks.
         var seed: UInt64 = 4466223

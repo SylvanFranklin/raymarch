@@ -334,9 +334,11 @@ code from [Sources/RayBlood](../Sources/RayBlood/) and link it into the launcher
 Put `blood` on your build machine's `PATH`. The app itself needs no Blood installation.
 The build sets the deployment target to macOS 13 to match Raymarch.
 
-Blood scores the packed index when the normalized query is ASCII. Swift handles
-other characters, carriage returns, usage boosts and tie-breaking. If a Blood call fails, Swift
-repeats the query. `--check` tests a prefix match and prints which engine ran.
+Blood scores a packed index with one byte per character. ASCII keeps its ordinary bytes.
+Each index also assigns codes to its first 127 distinct non-ASCII characters, including
+accented letters, ideographs and emoji. Swift handles queries containing other characters
+or carriage returns, and applies usage boosts and tie-breaking. If a Blood call fails,
+Swift repeats the query. `--check` tests a prefix match and prints which engine ran.
 
 The same index ranks app and command names, saved links, menu items, System Settings,
 agents, PDFs, transcript history, clipboard previews, actions and fuzzy pickers. PDF scans

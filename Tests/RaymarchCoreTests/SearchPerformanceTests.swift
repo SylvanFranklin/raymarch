@@ -14,8 +14,12 @@ import Testing
             PDFs.Doc(path: "/fixture/\(i % 7)/\(stems[i % stems.count]) \(i % 117).PDF",
                      modified: Date(timeIntervalSince1970: Double(i)))
         }
-        try check("PDFs", PDFs.catalog(docs), name: \.name, id: \.path,
+        let files = PDFs.catalog(docs)
+        try check("PDFs", files, name: \.name, id: \.path,
                   queries: ["r", "re", "rep", "report", "q rep", "notes meet", "a", "ch", "caf", "proj arch", "zzz"])
+
+        try check("PDFs Unicode", files, name: \.name, id: \.path,
+                  queries: ["café", "CAFE\u{301}", "👋", "👋 chapter"])
 
         let lines = ["Review the project archive before Friday.", "Meeting notes\nand follow-up items",
                      "Plan the next quarterly report", "Ideas for the café 👩‍💻", "研究 progress and updates"]
@@ -29,6 +33,8 @@ import Testing
         try #require(catalog.items.count == transcripts.count)
         try check("Transcripts", catalog, name: \.text, id: \.id,
                   queries: ["m", "me", "meet", "meeting", "notes", "follow up", "a", "itm 12", "progress", "zzzz"])
+        try check("Transcripts Unicode", catalog, name: \.text, id: \.id,
+                  queries: ["café", "👩‍💻", "研", "研究", "究 up"])
     }
 
     private func check<Row: Equatable>(_ label: String, _ catalog: SearchCatalog<Row>,
