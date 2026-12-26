@@ -336,6 +336,18 @@ Blood scores the packed index when the normalized query is ASCII. Swift handles
 other characters, carriage returns, usage boosts and tie-breaking. If a Blood call fails, Swift
 repeats the query. `--check` tests a prefix match and prints which engine ran.
 
+The same index ranks app and command names, saved links, menu items, System Settings,
+agents, PDFs, transcript history, clipboard previews, actions and fuzzy pickers. PDF scans
+index filenames without the extension. Transcript history indexes the original text while
+the mode is open. Password lists index titles and usernames. The site list also searches
+visited URLs, and the audit searches finding labels. The password indexes are discarded
+when the view closes or the vault changes.
+
+Most lists break equal scores by shorter UTF-8 length, then original order. Clipboard
+history keeps recency ties and the actions menu keeps menu order. Spotlight file queries,
+literal filters, symbol keyword lookup, semantic search and live script results keep their
+own matching rules.
+
 ```sh
 make test
 make bench-search
@@ -350,6 +362,16 @@ without starting the launcher. `make app` leaves the bundle in `.build` and the
 installed launcher running. Set `RAYMARCH_SEARCH=swift` to select Swift in that
 same binary. To build without Blood, use `make USE_BLOOD=0 build` or
 `make USE_BLOOD=0 test`. Direct SwiftPM builds and Intel Macs use Swift by default.
+
+For an isolated comparison using generated filenames and transcripts, build the native
+library with `make blood` and run the release test below. It verifies full result order
+before reporting median time per query for unprepared Swift, indexed Swift and Blood.
+
+```sh
+RAYMARCH_BENCH_SEARCH_MODES=1 swift test -c release \
+  -Xswiftc -DRAYMARCH_BLOOD -Xswiftc "-I$PWD/.build/blood" \
+  -Xlinker "$PWD/.build/blood/libRayBlood.a" --filter SearchPerformanceTests
+```
 
 ### Development commands
 
