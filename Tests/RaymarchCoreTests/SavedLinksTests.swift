@@ -61,6 +61,27 @@ import Testing
         #expect(links.matching("m").count == 2)
     }
 
+    @Test func bothLinkIndexesFollowAliasEditsAndMoves() {
+        let a = "https://www.example.test/abc", b = "https://example.test/xyz"
+        var links = SavedLinks(entries: [a, b], aliases: [a: "Café"])
+        #expect(links.matching("cafe\u{301}") == [a])
+        #expect(links.matching("café", aliases: false).isEmpty)
+        #expect(links.matching("example", aliases: false) == [a, b])
+        #expect(links.matching("example") == [b, a])
+        let before = links
+        links.setAlias("CAFÉ", for: b)
+        #expect(links.link(aliased: " café ") == b)
+        #expect(links.matching("café") == [b])
+        #expect(before.matching("café") == [a])
+        links.setAlias(nil, for: b)
+        #expect(links.matching("café").isEmpty)
+        links.add(b)
+        #expect(links.matching("example", limit: 1) == [b])
+        links.remove(b)
+        #expect(links.matching("example") == [a])
+        #expect(links.matching(" \t ").isEmpty)
+    }
+
     @Test func aliasedText() {
         #expect(SavedLinks.aliased(from: "gh github.com")?.alias == "gh")
         #expect(SavedLinks.aliased(from: "gh github.com")?.url.absoluteString == "https://github.com")

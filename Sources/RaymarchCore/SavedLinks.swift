@@ -6,12 +6,29 @@ public struct SavedLinks {
     public private(set) var entries: [String]
     /// The alias of each link that has one.
     public private(set) var aliases: [String: String]
+    private var addresses = SearchIndex(names: [])
+    private var withAliases: SearchIndex?
+    private var exactAliases: [String: String] = [:]
 
     public init(entries: [String] = [], aliases: [String: String] = [:]) {
         var unique: [String] = []
         for e in entries where !unique.contains(e) { unique.append(e) }
         self.entries = unique
         self.aliases = aliases.filter { unique.contains($0.key) && !$0.value.isEmpty }
+        reindex()
+    }
+
+    private mutating func reindex() {
+        let names = entries.map(Self.name)
+        addresses = SearchIndex(names: names)
+        exactAliases = [:]
+        guard !aliases.isEmpty else { withAliases = nil; return }
+        withAliases = SearchIndex(names: zip(entries, names).map { link, name in
+            guard let alias = aliases[link] else { return name }
+            let key = alias.lowercased()
+            if exactAliases[key] == nil { exactAliases[key] = link }
+            return alias + " " + name
+        })
     }
 
     public func contains(_ link: String) -> Bool { entries.contains(link) }
@@ -19,6 +36,7 @@ public struct SavedLinks {
     /// Saves a link, or moves a saved one to the front. An alias replaces the link's alias and is taken
     /// from any other link that has it; nil keeps the alias the link has.
     public mutating func add(_ link: String, alias: String? = nil) {
+        defer { reindex() }
         entries.removeAll { $0 == link }
         entries.insert(link, at: 0)
         guard let alias = alias?.trimmingCharacters(in: .whitespaces), !alias.isEmpty else { return }
@@ -30,6 +48,7 @@ public struct SavedLinks {
     /// link's alias. The order of the links stays.
     public mutating func setAlias(_ alias: String?, for link: String) {
         guard contains(link) else { return }
+        defer { reindex() }
         guard let alias = alias?.trimmingCharacters(in: .whitespaces), !alias.isEmpty else { aliases[link] = nil; return }
         aliases = aliases.filter { $0.value.lowercased() != alias.lowercased() }
         aliases[link] = alias
@@ -38,23 +57,22 @@ public struct SavedLinks {
     public mutating func remove(_ link: String) {
         entries.removeAll { $0 == link }
         aliases[link] = nil
+        reindex()
     }
 
     /// The link whose alias is the text, ignoring case.
     public func link(aliased text: String) -> String? {
         let q = text.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return nil }
-        return entries.first { aliases[$0]?.lowercased() == q }
+        return exactAliases[q]
     }
 
     /// The saved links matching the typed text, best first; none for empty text. With `aliases`, a
     /// link's alias matches too, and the link with exactly that alias is first.
     public func matching(_ query: String, limit: Int = 20, aliases useAliases: Bool = true) -> [String] {
-        guard useAliases else { return Fuzzy.rank(query, entries, limit: limit, name: Self.name) }
-        let ranked = Fuzzy.rank(query, entries, limit: limit) { link in
-            aliases[link].map { $0 + " " + Self.name(link) } ?? Self.name(link)
-        }
-        guard let exact = link(aliased: query) else { return ranked }
+        let index = useAliases ? withAliases ?? addresses : addresses
+        let ranked = index.rank(query).prefix(limit).map { entries[$0] }
+        guard useAliases, let exact = link(aliased: query) else { return ranked }
         return [exact] + ranked.filter { $0 != exact }
     }
 
