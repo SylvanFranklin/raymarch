@@ -289,11 +289,16 @@ public struct SearchIndex: Sendable {
         let boosted = boost.count == count
         // One sortable word per hit: inverted score, then length, then position in the list.
         var keys: [UInt64] = []
+        var overflow = false
         keys.reserveCapacity(count)
         matches(query, using: backend) { i, s in
-            let total = min(max(s + (boosted ? boost[i] : 0), 0), 0xFFFF)
+            let total = s + (boosted ? boost[i] : 0)
+            guard (0...0xFFFF).contains(total) else { overflow = true; return }
             keys.append(UInt64(0xFFFF - total) << 44 | UInt64(lengths[i]) << 24 | UInt64(i))
         }
+        // A long pasted query can collect thousands of word-start bonuses. Re-rank only that
+        // exceptional batch at full width, preserving the original scores instead of clipping them.
+        if overflow { return sortedHits(query, boost: boost, shorterFirst: true, using: backend) }
         keys.sort()
         return keys.map { Int($0 & 0xFF_FFFF) }
     }

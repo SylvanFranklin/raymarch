@@ -48,6 +48,18 @@ import Testing
         }
     }
 
+    @Test func largeSubsequenceBonusesDoNotTurnIntoLengthTies() {
+        let query = String(repeating: "a", count: 10_000)
+        let tail = String(repeating: "-a", count: 9_998)
+        let names = ["aa" + tail, "a-a" + tail]
+        let index = SearchIndex(names: names)
+        let expected = Fuzzy.rank(query, [0, 1], limit: 2, name: { names[$0] })
+        #expect(expected == [1, 0])
+        for backend in [SearchIndex.Backend.swift, .blood] {
+            #expect(index.rank(query, boost: [], using: backend) == expected)
+        }
+    }
+
     @Test func characterQueriesAndEmptyIndexesStayInSwift() {
         let index = SearchIndex(names: ["Café", "a👩‍💻b", "a\r\nb"])
         for query in ["café", "👩‍💻", "\r\n", " \t "] {
