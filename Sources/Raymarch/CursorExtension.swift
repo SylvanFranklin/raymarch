@@ -34,17 +34,27 @@ final class CursorExtension: LauncherExtension {
         return URL(string: "raymarch-cursor-fx://effects/" + slug + query)
     }
 
-    // Homebrew builds from source. Its app may be outside Launch Services' search
-    // paths until the user opens it for the first time.
+    // Respect the running copy and explicit installs in the user's Applications
+    // folder. Homebrew's libexec may be invisible to Launch Services until first use.
     static func application(in workspace: NSWorkspace) -> URL? {
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL {
             return running
         }
-        for root in ["/opt/homebrew", "/usr/local"] {
-            let path = root + "/opt/raymarch-cursor-fx/libexec/Raymarch Cursor FX.app"
-            if let app = Bundle(path: path), app.bundleIdentifier == bundleID { return app.bundleURL }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return installed(in: [home.appendingPathComponent("Applications"),
+                              URL(fileURLWithPath: "/opt/homebrew/opt/raymarch-cursor-fx/libexec"),
+                              URL(fileURLWithPath: "/usr/local/opt/raymarch-cursor-fx/libexec")])
+            ?? workspace.urlForApplication(withBundleIdentifier: bundleID)
+    }
+
+    static func installed(in folders: [URL]) -> URL? {
+        for folder in folders {
+            let url = folder.appendingPathComponent("Raymarch Cursor FX.app")
+            guard let app = Bundle(url: url), app.bundleIdentifier == bundleID,
+                  let exe = app.executableURL, FileManager.default.isExecutableFile(atPath: exe.path) else { continue }
+            return app.bundleURL
         }
-        return workspace.urlForApplication(withBundleIdentifier: bundleID)
+        return nil
     }
 
     private func select(_ name: String, toggle: Bool = false) {

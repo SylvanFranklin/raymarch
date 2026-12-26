@@ -51,6 +51,33 @@ import Testing
         #expect(Command.hotkey("cursor:effects/Whip", in: app.commands) == nil)
     }
 
+    @Test func cursorPrefersInstalledCopyAndSkipsUnrelatedOrIncompleteBundles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        func folder(_ name: String, id: String = CursorExtension.bundleID, executable: Bool = true) throws -> URL {
+            let location = root.appendingPathComponent(name, isDirectory: true)
+            let contents = location.appendingPathComponent("Raymarch Cursor FX.app/Contents")
+            try fm.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+            let info = ["CFBundleIdentifier": id, "CFBundleExecutable": "cursor", "CFBundlePackageType": "APPL"]
+            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            try data.write(to: contents.appendingPathComponent("Info.plist"))
+            if executable {
+                try fm.createSymbolicLink(atPath: contents.appendingPathComponent("MacOS/cursor").path,
+                                          withDestinationPath: "/usr/bin/true")
+            }
+            return location
+        }
+        let user = try folder("Applications"), brew = try folder("libexec")
+        let broken = try folder("incomplete", executable: false), other = try folder("other", id: "example.other")
+        func selected(_ places: [URL]) -> String? {
+            CursorExtension.installed(in: places)?.deletingLastPathComponent().lastPathComponent
+        }
+        #expect(selected([user, brew]) == "Applications")
+        #expect(selected([other, broken, brew]) == "libexec")
+        #expect(selected([other, broken]) == nil)
+    }
+
     @Test func directShortcutsMayToggleWhileMenuSelectionRemainsExplicit() throws {
         let app = AppDelegate()
         var actions: [String] = []

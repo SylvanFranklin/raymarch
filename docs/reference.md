@@ -58,6 +58,8 @@ The source of raymarch-vault is not public. The Homebrew formula installs a sign
 Cursor FX is off by default. Install it with the formula above, enable **cursor** in
 `raymarch:extensions`, then run **cursor:effects**. Selecting an effect starts the menu bar app
 in the background. The checkmark follows its selection. **None** removes the overlay.
+Raymarch uses the running companion first. When starting it, Raymarch looks for
+`~/Applications/Raymarch Cursor FX.app` before checking Homebrew and Launch Services.
 
 With Cursor FX 0.1.1 or later, pressing an effect’s shortcut turns it on or switches
 straight to it from another effect. Press the same shortcut again to turn it off.
