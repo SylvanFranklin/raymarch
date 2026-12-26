@@ -193,6 +193,88 @@ private final class SearchHost {
         #expect(mode.search("").first?.title.hasPrefix("No PDFs in ") == true)
     }
 
+    @Test func keePassListingsFollowTheOpenDatabaseAndPicker() async throws {
+        let h = SearchHost()
+        let ext = KeePassXCExtension(host: h.host)
+        func configure(_ file: String, key: String = "") throws {
+            let text = "[extensions.keepassxc]\ndatabase = \"\(file)\"\nkey_file = \"\(key)\""
+            try ext.apply(try #require(Config.parse(text).extensions["keepassxc"]))
+        }
+        try configure("/fixture/first.kdbx")
+        var reads = 0
+        let mode = ext.listingMode {
+            reads += 1
+            let rows = ["Mail long\nMail\nWeb/\nWeb/Café\nRecycle Bin/Old", "Calendar", "Current"]
+            guard reads <= rows.count else { return Subprocess.Output(code: 1, stdout: "", stderr: "Unexpected read") }
+            return Subprocess.Output(code: 0, stdout: rows[reads - 1], stderr: "Ignored diagnostic")
+        }
+        h.mode = mode
+        #expect(mode.search("").first?.busy == true)
+        try await h.waitForRefresh(mode.name)
+        #expect(mode.search("  ").count == 3)
+        #expect(mode.search("mail").first?.title == "Mail")
+        #expect(mode.search("cafe\u{301}").first?.title == "Web/Café")
+        #expect(mode.search("old").isEmpty)
+        #expect(mode.search("diagnostic").isEmpty)
+        try configure("/fixture/first.kdbx")
+        #expect(mode.search("mail").count == 2)
+        #expect(reads == 1)
+        try configure("/fixture/second.kdbx")
+        #expect(mode.search("mail").first?.busy == true)
+        try await h.waitForRefresh(mode.name)
+        #expect(mode.search("mail").isEmpty)
+        #expect(mode.search("cal").first?.title == "Calendar")
+        try configure("/fixture/second.kdbx", key: "/fixture/alternate.key")
+        #expect(mode.search("cal").first?.busy == true)
+        try await h.waitForRefresh(mode.name)
+        #expect(mode.search("cal").isEmpty)
+        #expect(mode.search("cur").first?.title == "Current")
+        #expect(reads == 3)
+        ext.disable()
+        #expect(mode.search("").isEmpty)
+        try configure("/fixture/third.kdbx")
+        #expect(mode.search("").isEmpty)
+        #expect(reads == 3)
+    }
+
+    @Test func keePassDiscardsLateListingsAndRetriesInPlace() async throws {
+        let h = SearchHost()
+        let ext = KeePassXCExtension(host: h.host)
+        defer { ext.disable() }
+        let config = try Config.parse("[extensions.keepassxc]\ndatabase = \"/fixture/test.kdbx\"")
+        try ext.apply(try #require(config.extensions["keepassxc"]))
+        var delayed: CheckedContinuation<Void, Never>?
+        let old = ext.listingMode {
+            await withCheckedContinuation { delayed = $0; h.refreshes.append("started") }
+            return Subprocess.Output(code: 0, stdout: "Stale", stderr: "")
+        }
+        h.mode = old
+        #expect(old.search("").first?.busy == true)
+        try await h.waitForRefresh("started")
+        var reads = 0
+        let current = ext.listingMode {
+            reads += 1
+            if reads == 1 { return Subprocess.Output(code: 1, stdout: "", stderr: "Unavailable") }
+            return Subprocess.Output(code: 0, stdout: "Fresh", stderr: "")
+        }
+        h.mode = current
+        #expect(current.search("").first?.busy == true)
+        delayed?.resume()
+        try await h.waitForRefresh(current.name)
+        #expect(old.search("").isEmpty)
+        let retry = try #require(current.search("").first)
+        #expect(retry.title == "Unavailable")
+        retry.action()
+        try await h.waitForRefresh(current.name)
+        #expect(current.search("").first?.busy == true)
+        try await h.waitForRefresh(current.name)
+        #expect(current.search("fresh").first?.title == "Fresh")
+        #expect(current.search("stale").isEmpty)
+        h.mode = nil
+        #expect(current.search("").isEmpty)
+        #expect(reads == 2)
+    }
+
     @Test func historyLivesOnlyInTheOpenMode() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -18,14 +18,19 @@ final class KeePassXCExtension: LauncherExtension {
     private var pasteOther = true
     private var clearAfter = 30.0
 
-    private enum State {
-        case idle
-        case loading
-        case loaded(SearchCatalog<String>)
-        case failed(String)
+    /// Only the open picker owns its decrypted listing and the index prepared from it.
+    private final class Listing {
+        enum State { case idle, loading, loaded(SearchCatalog<String>), failed(String), closed }
+        var state = State.idle
+        var task: Task<Void, Never>?
+
+        func reset(_ next: State) {
+            task?.cancel()
+            task = nil
+            state = next
+        }
     }
-    private var state = State.idle
-    private var listing: Task<Void, Never>?
+    private weak var listing: Listing?
     private var enabled = false
 
     init(host: ExtensionHost) { self.host = host }
@@ -34,7 +39,7 @@ final class KeePassXCExtension: LauncherExtension {
         let db = try s.path("database")
         guard !db.isEmpty else { throw ConfigError("set extensions.keepassxc.database to your .kdbx file") }
         let key = try s.path("key_file")
-        if db != database || key != keyFile { clearListing() }
+        if db != database || key != keyFile { listing?.reset(.idle) }
         database = db
         keyFile = key
         paste = try s.bool("paste")
@@ -51,36 +56,45 @@ final class KeePassXCExtension: LauncherExtension {
     private var name: String { (database as NSString).lastPathComponent }
 
     private func open() {
-        guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode, ""); return }
-        guard saved != nil else { askForPassword(); return }
+        if Self.cli != nil, saved == nil { askForPassword(); return }
         host.present(mode, "")
     }
 
     func disable() {
         enabled = false
-        clearListing()
-    }
-
-    /// The decrypted listing and the search index have the same lifetime as the open picker.
-    private func clearListing() {
-        listing?.cancel()
+        listing?.reset(.closed)
         listing = nil
-        state = .idle
     }
 
     private var mode: PanelMode {
-        var closed = false
+        listingMode { [unowned self] in
+            guard Self.cli != nil else {
+                return Subprocess.Output(code: -1, stdout: "", stderr: "keepassxc-cli not found: brew install --cask keepassxc")
+            }
+            guard let password = saved else { return nil }
+            return await run("ls", ["-R", "-f", database], password: password)
+        }
+    }
+
+    /// Read at presentation time so toggling the picker closed never starts a new listing.
+    func listingMode(_ read: @escaping @MainActor () async -> Subprocess.Output?) -> PanelMode {
+        let list = Listing()
         return PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
-            guard enabled, !closed else { return .empty }
-            if case .idle = state { load() }
-            switch state {
+            guard enabled else { return .empty }
+            if case .idle = list.state {
+                listing = list
+                load(list, read)
+            }
+            switch list.state {
+            case .closed: return .empty
             case .idle, .loading:
                 return PanelResults([PanelItem(title: "Unlocking \(name)…", keepsOpen: true, busy: true) {}])
             case .failed(let message):
                 return PanelResults([PanelItem(title: message, symbol: "xmark.octagon",
                                                kind: ItemKind(label: "Retry", standalone: true), keepsOpen: true) { [unowned self] in
-                    state = .idle
-                    open()
+                    guard list === listing, case .failed = list.state else { return }
+                    list.reset(.idle)
+                    host.refresh(Self.modeName)
                 }])
             case .loaded(let entries):
                 let shown = entries.search(q)
@@ -96,8 +110,8 @@ final class KeePassXCExtension: LauncherExtension {
                 }
             }
         }, onClose: host.backToRoot, onLeave: { [weak self] in
-            closed = true
-            self?.clearListing()
+            list.reset(.closed)
+            if self?.listing === list { self?.listing = nil }
         })
     }
 
@@ -115,18 +129,18 @@ final class KeePassXCExtension: LauncherExtension {
         return await Subprocess.capture(cli, [command] + key + args, input: Data((password + "\n").utf8))
     }
 
-    private func load() {
-        guard let password = saved else { state = .failed("Unlock \(name)"); return }
-        state = .loading
-        listing = Task { [weak self] in
+    private func load(_ list: Listing, _ read: @escaping @MainActor () async -> Subprocess.Output?) {
+        list.state = .loading
+        list.task = Task { [weak self, weak list] in
             guard let self, !Task.isCancelled else { return }
-            let r = await run("ls", ["-R", "-f", database], password: password)
-            guard !Task.isCancelled else { return }
-            listing = nil
+            let reply = await read()
+            guard !Task.isCancelled, let list, list === listing else { return }
+            list.task = nil
+            guard let r = reply else { askForPassword(); return }
             if r.code == 0 {
-                state = .loaded(SearchCatalog(KeePassXC.entries(fromListing: r.stdout)) { $0 })
+                list.state = .loaded(SearchCatalog(KeePassXC.entries(fromListing: r.stdout)) { $0 })
             } else {
-                state = .failed(failure(r))
+                list.state = .failed(failure(r))
                 // A wrong master password asks again at once, so the next typing goes into the password field.
                 if KeePassXC.isWrongPassword(r.stderr) { askForPassword("Wrong master password. Try again."); return }
             }
@@ -167,7 +181,6 @@ final class KeePassXCExtension: LauncherExtension {
         PanelPrompt(host: host).ask("Unlock \(name)", info,
                                     [.secret("Master password")], button: "Unlock") { [unowned self] typed in
             Keychain.save(typed[0], service: Self.keychainService, account: database)
-            state = .idle
             host.show(mode, "")
         }
     }

@@ -341,7 +341,8 @@ agents, PDFs, transcript history, clipboard previews, actions and fuzzy pickers.
 index filenames without the extension. Transcript history indexes the original text while
 the mode is open. Password lists index titles and usernames. The site list also searches
 visited URLs, and the audit searches finding labels. The password indexes are discarded
-when the view closes or the vault changes.
+when the view closes or the vault changes. KeePassXC reads entry paths from its CLI
+each time the picker opens and discards the listing and index on exit.
 
 Most lists break equal scores by shorter UTF-8 length, then original order. Clipboard
 history keeps recency ties and the actions menu keeps menu order. Spotlight file queries,
