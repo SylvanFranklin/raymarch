@@ -78,6 +78,38 @@ private final class SearchHost {
         #expect(mode.search("title").first?.title == "New title")
         h.keys[2] = "app:next"
         #expect(mode.search("run").isEmpty)
+        h.keys = ["command:first", "command:last"]
+        h.names = ["Café", "Café"]
+        #expect(mode.search("caf")[0].title.utf8.count == 5)
+        h.names[0] = "Cafe\u{301}"
+        #expect(mode.search("caf")[0].title.utf8.count == 5)
+        #expect(mode.search("caf")[1].title.utf8.count == 6)
+    }
+
+    @Test func settingsIndexAndValuesFollowFileEdits() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("config.toml")
+        func write(_ command: String, _ key: String, _ stamp: TimeInterval) throws {
+            let text = "[hotkeys.commands]\n\"fixture:\(command)\" = \"cmd+shift+\(key)\""
+            try Data(text.utf8).write(to: file, options: .atomic)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: stamp)], ofItemAtPath: file.path)
+        }
+        let h = SearchHost()
+        let ext = RaymarchExtension(host: h.host, reload: {})
+        try write("zzoldzz", "a", 100)
+        let keys = ext.listMode(.keybinds, at: file)
+        #expect(keys.search("zzoldzz").first?.title == "hotkeys.commands.fixture:zzoldzz")
+        #expect(keys.search("zznewzz").isEmpty)
+        try write("zznewzz", "b", 200)
+        #expect(keys.search("zzoldzz").isEmpty)
+        let previous = try #require(keys.search("zznewzz").first?.kind?.label)
+        try write("zznewzz", "c", 300)
+        #expect(keys.search("zznewzz").first?.kind?.label != previous)
+        let extensions = ext.listMode(.extensions, at: file)
+        #expect(extensions.search("pdf").first?.title == "pdf")
     }
 
     @Test(.enabled(if: LuaCommands.interpreter != nil))

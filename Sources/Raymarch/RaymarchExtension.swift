@@ -49,7 +49,7 @@ final class RaymarchExtension: LauncherExtension {
     private static let builtFrom = SourceCheckout.main(of: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().path)
 
-    private enum List: String {
+    enum List: String {
         case settings, keybinds, extensions
 
         func contains(_ s: Setting) -> Bool {
@@ -109,7 +109,7 @@ final class RaymarchExtension: LauncherExtension {
         return PanelMode(name: "raymarch-usage", placeholder: "command usage", search: { [unowned self] q in
             let all = host.catalog()
             let catalog: SearchCatalog<Row>
-            if let last = previous, last.keys == all.keys, last.names == all.names,
+            if let last = previous, last.keys == all.keys, ModeSearch.sameLabels(last.names, all.names),
                last.catalog.items.allSatisfy({ host.uses($0.key) == $0.uses }) {
                 catalog = last.catalog
             } else {
@@ -382,8 +382,8 @@ final class RaymarchExtension: LauncherExtension {
         ])
     }
 
-    private func settings() -> [Setting] {
-        let text = (try? String(contentsOf: ConfigLocation.url, encoding: .utf8)) ?? ""
+    private func settings(at url: URL = ConfigLocation.url) -> [Setting] {
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         do { return try SettingsCatalog.list(user: text) } catch {
             NSLog("raymarch: settings: \(error)")
             return (try? SettingsCatalog.list(user: "")) ?? []
@@ -400,18 +400,18 @@ final class RaymarchExtension: LauncherExtension {
         }) { [unowned self] in host.present(listMode(which), "") }
     }
 
-    private func listMode(_ which: List) -> PanelMode {
+    func listMode(_ which: List, at url: URL = ConfigLocation.url) -> PanelMode {
         var previous: (revision: Int, modified: Date?, catalog: SearchCatalog<Setting>)?
         return PanelMode(name: which.rawValue, placeholder: "search \(which.rawValue)", search: { [unowned self] q in
             list = which
             listQuery = q
             // Also notice external edits with live_reload off. Parse the file only when it changes.
-            let modified = try? ConfigLocation.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let modified = try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
             let catalog: SearchCatalog<Setting>
             if let last = previous, last.revision == settingsRevision, last.modified == modified {
                 catalog = last.catalog
             } else {
-                catalog = SearchCatalog(settings().filter(which.contains), name: which.title)
+                catalog = SearchCatalog(settings(at: url).filter(which.contains), name: which.title)
                 previous = (settingsRevision, modified, catalog)
             }
             let shown = catalog.search(q)

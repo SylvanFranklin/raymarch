@@ -7,9 +7,13 @@ final class ModeSearch {
     private var labels: [String] = []
     private var index = SearchIndex(names: [])
 
+    /// String equality ignores canonical spelling, but UTF-8 length breaks score ties.
+    static func sameLabels(_ a: [String], _ b: [String]) -> Bool {
+        a.elementsEqual(b, by: { $0.utf8.elementsEqual($1.utf8) })
+    }
+
     func prepare(_ names: [String]) -> SearchIndex {
-        // String equality ignores canonical spelling, but UTF-8 length breaks score ties.
-        if !labels.elementsEqual(names, by: { $0.utf8.elementsEqual($1.utf8) }) {
+        if !Self.sameLabels(labels, names) {
             labels = names
             index = SearchIndex(names: names)
         }
