@@ -12,8 +12,7 @@ final class PDFExtension: LauncherExtension {
     private var folders: [String] = []
     private var excluded: Set<String> = []
     private var app = "", placeholder = ""
-    private var docs: [PDFs.Doc] = []
-    private var loaded = false
+    private var catalog: SearchCatalog<PDFs.Doc>?
     /// Counts changes of the settings, so a listing of the old folders that ends late is dropped.
     private var generation = 0
     private var listing = false
@@ -53,8 +52,7 @@ final class PDFExtension: LauncherExtension {
     private func reset() {
         generation += 1
         watcher = nil
-        docs = []
-        loaded = false
+        catalog = nil
         listing = false
         stale = false
         listedAt = .distantPast
@@ -112,17 +110,21 @@ final class PDFExtension: LauncherExtension {
         listing = true
         stale = false
         let folders = folders, excluded = excluded, generation = generation
+        let previous = catalog?.items
         Task.detached(priority: .utility) {
             let found = PDFs.list(in: folders, excluding: excluded)
+            // Compare the actual spelling too. Canonically equal filenames can differ in UTF-8 length.
+            let unchanged = previous?.elementsEqual(found) {
+                $0.modified == $1.modified && $0.path.utf8.elementsEqual($1.path.utf8)
+            } ?? false
+            let replacement = unchanged ? nil : PDFs.catalog(found)
             await MainActor.run { [weak self] in
                 guard let self, self.generation == generation else { return }
                 self.listing = false
                 self.listedAt = Date()
                 // The first listing always redraws: an empty one must replace the "Listing PDFs…" row too.
-                let first = !self.loaded
-                self.loaded = true
-                if first || found != self.docs {
-                    self.docs = found
+                if let replacement {
+                    self.catalog = replacement
                     self.host.refresh(Self.modeName)
                 }
                 if self.stale { self.load() }
@@ -132,14 +134,14 @@ final class PDFExtension: LauncherExtension {
 
     private var mode: PanelMode {
         PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
-            if !loaded {
+            guard let catalog else {
                 return PanelResults([PanelItem(title: "Listing PDFs…", keepsOpen: true, busy: true) {}])
             }
-            if docs.isEmpty {
+            if catalog.items.isEmpty {
                 let places = folders.map { FileSearch.folder(of: $0 + "/x", home: home) }.joined(separator: ", ")
                 return PanelResults([PanelItem(title: "No PDFs in \(places)", keepsOpen: true) {}])
             }
-            let shown = PDFs.search(docs, q)
+            let shown = catalog.search(q)
             return PanelResults(count: shown.count) { [unowned self] i in
                 let doc = shown[i]
                 return PanelItem(title: doc.name, iconPath: doc.path,

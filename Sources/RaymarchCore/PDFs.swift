@@ -53,8 +53,13 @@ public enum PDFs {
         return order.compactMap { $0 > 0 && $0 <= docs.count ? docs[$0 - 1] : nil }
     }
 
-    /// The PDFs matching what is typed, best first; all of them, in the order given, when nothing is typed.
+    /// Build once per listing, off the panel thread. Only the stem is searchable, never the directory.
+    package static func catalog(_ docs: [Doc]) -> SearchCatalog<Doc> {
+        SearchCatalog(docs, name: \.name)
+    }
+
+    /// One-shot search. The launcher keeps the catalog for the whole listing.
     public static func search(_ docs: [Doc], _ query: String) -> [Doc] {
-        query.trimmingCharacters(in: .whitespaces).isEmpty ? docs : Fuzzy.rank(query, docs, limit: .max, name: \.name)
+        query.trimmingCharacters(in: .whitespaces).isEmpty ? docs : Array(catalog(docs).search(query))
     }
 }

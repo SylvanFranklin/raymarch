@@ -3,6 +3,24 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct TranscriptsTests {
+    @Test func historySearchUsesOriginalTextAndStableTies() throws {
+        let texts = ["First\nnotes", "Notes long", "Notes", "Notes", "👋 café", "项目", "first:notes",
+                     "first\r\nnotes", "Notes on 🚀\n\n" + String(repeating: "word ", count: 500) + "ending"]
+        let entries = texts.enumerated().map { Transcript(id: "opaque\($0.offset)", date: .distantPast, duration: 10, text: $0.element) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let catalog = Transcripts.catalog(try encoder.encode(entries))
+        #expect(catalog.items.map(\.text) == texts)
+        for query in ["", "\t ", "notes", "note first", "first notes", "a", "F\n", "\r\n", "cafe\u{301}", "项目", "🚀", "ending", "opaque"] {
+            let expected = query.trimmingCharacters(in: .whitespaces).isEmpty ? entries
+                : Fuzzy.rank(query, entries, limit: .max, name: \.text)
+            #expect(catalog.search(query, using: .swift).map(\.id) == expected.map(\.id))
+            #expect(catalog.search(query, using: .blood).map(\.id) == expected.map(\.id))
+        }
+        #expect(catalog.index.matches("notes") { _, _ in } == .preferred)
+        #expect(catalog.index.matches("项目") { _, _ in } == .swift)
+    }
+
     @Test func readsHistory() throws {
         let data = Data(#"[{"date":"2026-12-05T18:10:45Z","duration":4.2,"id":"a","text":"Hello there."},{"date":"2026-12-04T09:00:00Z","duration":61,"id":"b","text":"Older"}]"#.utf8)
         let h = Transcripts.history(data)

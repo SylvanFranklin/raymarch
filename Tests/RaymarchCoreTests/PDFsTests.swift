@@ -3,6 +3,22 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct PDFsTests {
+    @Test func indexRanksOnlyStemsAndKeepsListingOrderForIdenticalNames() {
+        let docs = ["A/Current Notes.PDF", "B/Notes.pdf", "Z/Notes.PDF", "A/Café.pdf",
+                    "B/👩‍💻-notes.pdf", "B/cafe\u{301}.pdf", "Z/Invoice_2025.pdf", "A/New.pdf"]
+            .map { PDFs.Doc(path: "/onlyfolder/" + $0, modified: .distantPast) }
+        let catalog = PDFs.catalog(docs)
+        for q in ["", "  \t", "pdf", "onlyfolder", "NOT", "n t", "notes current", "🧑", "👩‍💻", "café", "invoice 20"] {
+            let expected = q.trimmingCharacters(in: .whitespaces).isEmpty ? docs
+                : Fuzzy.rank(q, docs, limit: .max, name: \.name)
+            #expect(Array(catalog.search(q, using: .swift)) == expected)
+            #expect(Array(catalog.search(q, using: .blood)) == expected)
+            #expect(PDFs.search(docs, q) == expected)
+        }
+        #expect(Array(catalog.search("notes").prefix(2)) == [docs[1], docs[2]])
+        #expect(catalog.index.matches("notes") { _, _ in } == .preferred)
+    }
+
     @Test func listsNewestFirstAndSkipsOthers() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("raymarch-pdfs-\(UUID().uuidString)").resolvingSymlinksInPath()

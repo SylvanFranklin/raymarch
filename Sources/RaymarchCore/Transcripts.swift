@@ -22,6 +22,11 @@ public enum Transcripts {
         (try? decoder.decode([Transcript].self, from: data)) ?? []
     }
 
+    /// Keep the original newlines and spacing for scoring. Only row titles collapse newlines.
+    package static func catalog(_ data: Data) -> SearchCatalog<Transcript> {
+        SearchCatalog(history(data), name: \.text)
+    }
+
     /// What `raymarch-transcribe record` prints when stopped: one object on its last line.
     public static func recorded(_ data: Data) -> Transcript? {
         let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")

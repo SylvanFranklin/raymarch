@@ -76,12 +76,13 @@ final class TranscribeExtension: LauncherExtension {
     /// When a record command last opened transcribe:models instead; a held hotkey repeats.
     private var refusedAt: CFTimeInterval = 0
 
-    private enum History { case loading, loaded([Transcript]), failed(String) }
-    private var history = History.loading
+    /// Only an open history mode owns its transcripts. A recording can ask that mode to reload.
+    private weak var history: History?
 
     init(host: ExtensionHost) { self.host = host }
 
     func apply(_ s: ExtensionSettings) throws {
+        let previousCLI = cli
         cli = try s.path("cli")
         paste = try s.bool("paste")
         sounds = try s.bool("sounds")
@@ -107,6 +108,7 @@ final class TranscribeExtension: LauncherExtension {
         if server != nil, vocabularyChanged { sendVocabulary() }   // no restart: the models stay loaded
         sendFillers()
         startServer()
+        if previousCLI != cli, let history { loadHistory(history, executable) }
     }
 
     private static func key(_ name: String) throws -> KeyCombo? {
@@ -121,6 +123,8 @@ final class TranscribeExtension: LauncherExtension {
     }
 
     func disable() {
+        history?.close()
+        history = nil
         stopServer()
         recording = .idle
         halo.hide(now: true)
@@ -132,7 +136,7 @@ final class TranscribeExtension: LauncherExtension {
     var commands: [Command] {
         [Command(id: "record", keepsOpen: keepOpen, release: { [unowned self] in release() }) { [unowned self] in toggle() },
          Command(id: "record_send", keepsOpen: keepOpen, release: { [unowned self] in release() }) { [unowned self] in toggle(submit: true) },
-         Command(id: "history") { [unowned self] in openHistory() },
+         Command(id: "history") { [unowned self] in host.present(historyMode(executable), "") },
          Command(id: "paste_last") { [unowned self] in pasteLast() },
          Command(id: "models") { [unowned self] in host.present(modelsMode, "") }]
     }
@@ -146,7 +150,7 @@ final class TranscribeExtension: LauncherExtension {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private static let missing = "raymarch-transcribe not found: brew install sylvanfranklin/raymarch/raymarch-transcribe, or set extensions.transcribe.cli"
+    private nonisolated static let missing = "raymarch-transcribe not found: brew install sylvanfranklin/raymarch/raymarch-transcribe, or set extensions.transcribe.cli"
 
     // MARK: Recording
 
@@ -451,7 +455,7 @@ final class TranscribeExtension: LauncherExtension {
                 NSLog("raymarch: transcribe heard nothing")
                 return
             }
-            if case .loaded = history { history = .loading }
+            if let history { loadHistory(history, executable) }
             if copyOnly {
                 copyOnly = false
                 recording = .idle
@@ -572,17 +576,38 @@ final class TranscribeExtension: LauncherExtension {
 
     // MARK: History
 
-    private func openHistory() {
-        history = .loading
-        host.present(mode, "")
-        guard let exe = executable else { history = .failed(Self.missing); host.refresh(Self.modeName); return }
-        Task { [weak self] in
-            let reply = await Subprocess.run(exe, ["history", "--json"], errors: true)
-            guard let self else { return }
-            history = reply.ok ? .loaded(Transcripts.history(reply.data))
-                : .failed(String(decoding: reply.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    private final class History {
+        enum State: Sendable { case idle, loading, loaded(SearchCatalog<Transcript>), failed(String), closed }
+        var state = State.idle
+        var task: Task<Void, Never>?
+
+        func close() {
+            task?.cancel()
+            task = nil
+            state = .closed
+        }
+    }
+
+    private func loadHistory(_ list: History, _ exe: String?) {
+        list.task?.cancel()
+        list.state = .loading
+        list.task = Task { [weak self, weak list] in
+            guard !Task.isCancelled else { return }
+            let state = await Self.readHistory(exe)
+            guard !Task.isCancelled, let self, let list, list === history else { return }
+            list.state = state
+            list.task = nil
             host.refresh(Self.modeName)
         }
+    }
+
+    // Decode and prepare potentially long transcripts outside the main actor.
+    private nonisolated static func readHistory(_ exe: String?) async -> History.State {
+        guard let exe else { return .failed(Self.missing) }
+        let reply = await Subprocess.run(exe, ["history", "--json"], errors: true)
+        guard !Task.isCancelled else { return .closed }
+        return reply.ok ? .loaded(Transcripts.catalog(reply.data))
+            : .failed(String(decoding: reply.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private static let dateFormat: DateFormatter = {
@@ -593,17 +618,23 @@ final class TranscribeExtension: LauncherExtension {
         return f
     }()
 
-    private var mode: PanelMode {
-        PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
-            switch history {
-            case .loading:
+    func historyMode(_ exe: String?) -> PanelMode {
+        let list = History()
+        return PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
+            // Presenting the same mode can just toggle it closed, so start only on actual presentation.
+            if case .idle = list.state {
+                history = list
+                loadHistory(list, exe)
+            }
+            switch list.state {
+            case .closed: return .empty
+            case .idle, .loading:
                 return PanelResults([PanelItem(title: "Loading transcriptions…", keepsOpen: true, busy: true) {}])
             case .failed(let message):
                 return PanelResults([PanelItem(title: message.isEmpty ? "raymarch-transcribe failed" : message,
                                                symbol: "xmark.octagon", keepsOpen: true) {}])
-            case .loaded(let all):
-                let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? all
-                    : Fuzzy.rank(q, all, limit: .max, name: { $0.text })
+            case .loaded(let catalog):
+                let shown = catalog.search(q)
                 let symbol = host.symbol(Self.qualified("history"), "text.quote")
                 return PanelResults(count: shown.count) { [unowned self] i in
                     let t = shown[i]
@@ -619,7 +650,10 @@ final class TranscribeExtension: LauncherExtension {
                     }
                 }
             }
-        }, onClose: host.backToRoot, showsDetail: true)
+        }, onClose: host.backToRoot, showsDetail: true, onLeave: { [weak self] in
+            list.close()
+            if self?.history === list { self?.history = nil }
+        })
     }
 }
 
