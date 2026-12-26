@@ -55,11 +55,12 @@ import Testing
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
-        func folder(_ name: String, id: String = CursorExtension.bundleID, executable: Bool = true) throws -> URL {
+        func folder(_ name: String, id: String? = nil, executable: Bool = true) throws -> URL {
             let location = root.appendingPathComponent(name, isDirectory: true)
             let contents = location.appendingPathComponent("Raymarch Cursor FX.app/Contents")
             try fm.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
-            let info = ["CFBundleIdentifier": id, "CFBundleExecutable": "cursor", "CFBundlePackageType": "APPL"]
+            let info = ["CFBundleIdentifier": id ?? CursorExtension.bundleID,
+                        "CFBundleExecutable": "cursor", "CFBundlePackageType": "APPL"]
             let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             try data.write(to: contents.appendingPathComponent("Info.plist"))
             if executable {
