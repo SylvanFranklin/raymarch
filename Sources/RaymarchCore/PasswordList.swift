@@ -6,7 +6,13 @@ public enum PasswordList {
     public static func search<Entry>(_ query: String, entries: [Entry], title: (Entry) -> String,
                                      username: (Entry) -> String) -> [Entry] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return entries }
-        return Fuzzy.rank(query, entries, limit: .max, name: { title($0) + " " + username($0) })
+        let index = index(entries: entries, title: title, username: username)
+        return index.rank(query).map { entries[$0] }
+    }
+
+    /// The index stores only the projected title and username. It never retains the entries.
+    package static func index<Entry>(entries: [Entry], title: (Entry) -> String, username: (Entry) -> String) -> SearchIndex {
+        SearchIndex(names: entries.map { title($0) + " " + username($0) })
     }
 
     public static func entryTitle(_ title: String, url: String, username: String) -> String {

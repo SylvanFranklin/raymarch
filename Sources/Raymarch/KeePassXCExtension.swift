@@ -21,25 +21,27 @@ final class KeePassXCExtension: LauncherExtension {
     private enum State {
         case idle
         case loading
-        case loaded([String])
+        case loaded(SearchCatalog<String>)
         case failed(String)
     }
     private var state = State.idle
-    /// The database file's modification date when the list was read; a newer file is read again.
-    private var listedAt: Date?
+    private var listing: Task<Void, Never>?
+    private var enabled = false
 
     init(host: ExtensionHost) { self.host = host }
 
     func apply(_ s: ExtensionSettings) throws {
         let db = try s.path("database")
         guard !db.isEmpty else { throw ConfigError("set extensions.keepassxc.database to your .kdbx file") }
-        if db != database { state = .idle; listedAt = nil }
+        let key = try s.path("key_file")
+        if db != database || key != keyFile { clearListing() }
         database = db
-        keyFile = try s.path("key_file")
+        keyFile = key
         paste = try s.bool("paste")
         pasteOther = try s.bool("paste_other")
         clearAfter = try s.double("clear_after")
         placeholder = try s.string("placeholder")
+        enabled = true
     }
 
     var commands: [Command] {
@@ -51,21 +53,26 @@ final class KeePassXCExtension: LauncherExtension {
     private func open() {
         guard Self.cli != nil else { state = .failed("keepassxc-cli not found: brew install --cask keepassxc"); host.present(mode, ""); return }
         guard saved != nil else { askForPassword(); return }
-        if case .loading = state {} else if stale { load() }
         host.present(mode, "")
     }
 
-    private var stale: Bool {
-        if case .loaded = state { return modified != listedAt }
-        return true
+    func disable() {
+        enabled = false
+        clearListing()
     }
 
-    private var modified: Date? {
-        try? FileManager.default.attributesOfItem(atPath: database)[.modificationDate] as? Date
+    /// The decrypted listing and the search index have the same lifetime as the open picker.
+    private func clearListing() {
+        listing?.cancel()
+        listing = nil
+        state = .idle
     }
 
     private var mode: PanelMode {
-        PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
+        var closed = false
+        return PanelMode(name: Self.modeName, placeholder: placeholder, search: { [unowned self] q in
+            guard enabled, !closed else { return .empty }
+            if case .idle = state { load() }
             switch state {
             case .idle, .loading:
                 return PanelResults([PanelItem(title: "Unlocking \(name)…", keepsOpen: true, busy: true) {}])
@@ -76,7 +83,7 @@ final class KeePassXCExtension: LauncherExtension {
                     open()
                 }])
             case .loaded(let entries):
-                let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? entries : Fuzzy.rank(q, entries, limit: .max, name: { $0 })
+                let shown = entries.search(q)
                 let symbol = host.symbol(Self.qualified("search"), "key")
                 return PanelResults(count: shown.count) { [unowned self] i in
                     let entry = shown[i]
@@ -88,7 +95,10 @@ final class KeePassXCExtension: LauncherExtension {
                     return item
                 }
             }
-        }, onClose: host.backToRoot)
+        }, onClose: host.backToRoot, onLeave: { [weak self] in
+            closed = true
+            self?.clearListing()
+        })
     }
 
     // MARK: keepassxc-cli
@@ -106,15 +116,15 @@ final class KeePassXCExtension: LauncherExtension {
     }
 
     private func load() {
-        guard let password = saved else { state = .idle; return }
+        guard let password = saved else { state = .failed("Unlock \(name)"); return }
         state = .loading
-        let stamp = modified
-        Task { [weak self] in
-            guard let self else { return }
+        listing = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             let r = await run("ls", ["-R", "-f", database], password: password)
+            guard !Task.isCancelled else { return }
+            listing = nil
             if r.code == 0 {
-                state = .loaded(KeePassXC.entries(fromListing: r.stdout))
-                listedAt = stamp
+                state = .loaded(SearchCatalog(KeePassXC.entries(fromListing: r.stdout)) { $0 })
             } else {
                 state = .failed(failure(r))
                 // A wrong master password asks again at once, so the next typing goes into the password field.
@@ -158,7 +168,6 @@ final class KeePassXCExtension: LauncherExtension {
                                     [.secret("Master password")], button: "Unlock") { [unowned self] typed in
             Keychain.save(typed[0], service: Self.keychainService, account: database)
             state = .idle
-            load()
             host.show(mode, "")
         }
     }

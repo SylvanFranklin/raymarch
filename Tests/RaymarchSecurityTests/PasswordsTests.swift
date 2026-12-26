@@ -42,7 +42,7 @@ private final class FakeVault: VaultConnection {
         DispatchQueue.main.async { MainActor.assumeIsolated { self.received?(data) } }
     }
 
-    private func emitState() {
+    func emitState() {
         var state = VaultPlugin.Line()
         state.event = "state"
         state.entries = entries
@@ -79,7 +79,7 @@ private final class FakeVault: VaultConnection {
 
 @MainActor
 private final class PasswordHarness {
-    var mode: PanelMode?
+    var mode: PanelMode? { willSet { mode?.onLeave?() } }
     let fake: FakeVault
     var program: String?
     lazy var host = ExtensionHost(
@@ -144,6 +144,54 @@ private final class PasswordHarness {
 
 @Suite @MainActor
 struct PasswordsSecurityTests {
+    @Test func searchCachesFollowVaultUpdatesWithoutMatchingSecretFields() async throws {
+        var first = FakeVault.entry("Mail", "sensitivePayload", modified: 1)
+        first.username = "Renée"
+        first.notes = "unindexedNote"
+        first.visits = [.init(url: "https://example.org/first", last: 1, count: 1)]
+        let second = FakeVault.entry("Calendar", "anotherPayload", modified: 2)
+        let h = PasswordHarness([first, second])
+        try h.configure()
+        defer { h.passwords.disable() }
+        try h.run("search")
+        try await h.wait("prompt") { h.mode?.secret == true }
+        try h.type("test")
+        try await h.wait("search") { h.mode?.name == "passwords" }
+        #expect(h.rows("  ").map(\.title) == ["Mail", "Calendar"])
+        #expect(h.rows("rene\u{301}e").first?.title == "Mail")
+        #expect(h.rows("sensitivePayload").isEmpty)
+        #expect(h.rows("unindexedNote").isEmpty)
+        #expect(h.rows("example.org").isEmpty)
+        h.fake.entries[0].title = "Messages"
+        h.fake.entries.reverse()
+        h.fake.emitState()
+        try await h.wait("updated search") { h.rows("messages").first?.title == "Messages" }
+        #expect(h.rows("mail").isEmpty)
+        #expect(h.rows("Calendar").first?.title == "Calendar")
+
+        let closed = try #require(h.mode)
+        try h.run("sites")
+        #expect(closed.search("messages").isEmpty)
+        #expect(h.rows("first").first?.title == "example.org/first")
+        #expect(h.rows("sensitivePayload").first?.title == "No site matches")
+        h.fake.entries[1].visits[0].url = "https://example.org/updated"
+        h.fake.emitState()
+        try await h.wait("updated visits") { h.rows("updated").first?.title == "example.org/updated" }
+        #expect(h.rows("first").first?.title == "No site matches")
+
+        try h.run("audit")
+        #expect(h.rows("messages").first?.title == "example · me")
+        #expect(h.rows("sensitivePayload").first?.title == "Nothing matches")
+        #expect(h.rows("unindexedNote").first?.title == "Nothing matches")
+        h.fake.entries[1].title = "Inbox"
+        h.fake.emitState()
+        try await h.wait("updated audit") { h.rows("inbox").first?.title == "example · me" }
+        #expect(h.rows("messages").first?.title == "Nothing matches")
+        let audit = try #require(h.mode)
+        try h.run("lock")
+        #expect(audit.search("inbox").isEmpty)
+    }
+
     @Test func auditContextActionsConfirmDismissAndRestoreWithoutDeletingPasswords() async throws {
         let h = PasswordHarness([FakeVault.entry("Old Bank", "old-password-12!", modified: 1), FakeVault.entry("New Bank", "new-password-34!", modified: 2)])
         try h.configure()

@@ -51,7 +51,11 @@ final class PasswordsExtension: LauncherExtension {
     private var problem: String?
 
     /// The open vault; nil while it is locked.
-    private var vault: VaultPlugin.State?
+    private var vault: VaultPlugin.State? {
+        didSet { activeSearch?.clear() }
+    }
+    /// The mode owns its projections. A sync or a lock invalidates them even with the same entry count.
+    private weak var activeSearch: Search?
     /// The state that came before the reply that says the vault is open.
     private var arrived: VaultPlugin.State?
     /// auto_lock_after: seconds of inactivity until the vault locks; 0 = never.
@@ -188,7 +192,11 @@ final class PasswordsExtension: LauncherExtension {
         switch line.event {
         case "state":
             guard let state = line.state else { return }
-            if vault == nil { arrived = state } else { vault = state; host.refresh(Self.searchName) }
+            if vault == nil { arrived = state }
+            else {
+                vault = state
+                for name in [Self.searchName, Self.auditName, Self.sitesName] { host.refresh(name) }
+            }
         case "sync":
             syncing = line.syncing == true
             if !syncing {
@@ -319,6 +327,34 @@ final class PasswordsExtension: LauncherExtension {
 
     // MARK: Search
 
+    private struct Site {
+        let visit: VaultPlugin.Visit
+        let title, username: String
+    }
+
+    private final class Search {
+        private var index: SearchIndex?
+        var sites: [Site]?
+        private(set) var closed = false
+
+        func filter<Row>(_ query: String, _ rows: [Row], prepare: () -> SearchIndex) -> [Row] {
+            guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return rows }
+            let prepared = index ?? prepare()
+            index = prepared
+            return prepared.rank(query).map { rows[$0] }
+        }
+
+        func clear() {
+            index = nil
+            sites = nil
+        }
+
+        func close() {
+            closed = true
+            clear()
+        }
+    }
+
     private enum Field { case password, username }
     private var field = Field.password
 
@@ -336,7 +372,10 @@ final class PasswordsExtension: LauncherExtension {
     }
 
     private var searchMode: PanelMode {
-        PanelMode(name: Self.searchName, placeholder: placeholder, search: { [unowned self] q in
+        let search = Search()
+        return PanelMode(name: Self.searchName, placeholder: placeholder, search: { [unowned self] q in
+            guard !search.closed else { return .empty }
+            activeSearch = search
             guard vault != nil else {
                 return PanelResults([PanelItem(title: "The vault is locked", symbol: "lock",
                                                kind: ItemKind(label: "Unlock", standalone: true), keepsOpen: true) { [unowned self] in
@@ -351,7 +390,9 @@ final class PasswordsExtension: LauncherExtension {
                     PanelItem(title: "Import from Apple Passwords", symbol: "apple.logo", keepsOpen: true) { [unowned self] in importApplePasswords() },
                 ])
             }
-            let shown = PasswordList.search(q, entries: entries, title: \.title, username: \.username)
+            let shown = search.filter(q, entries) {
+                PasswordList.index(entries: entries, title: \.title, username: \.username)
+            }
             let wanted = field
             // A row shows what Enter pastes.
             let symbol = wanted == .password ? "key" : "person"
@@ -376,7 +417,7 @@ final class PasswordsExtension: LauncherExtension {
                 item.extraActions = auditActions(e) { [unowned self] in host.refresh(Self.searchName) }
                 return item
             }
-        }, onClose: host.backToRoot)
+        }, onClose: host.backToRoot, onLeave: search.close)
     }
 
     private func fill(_ text: String, paste: Bool) {
@@ -764,11 +805,19 @@ final class PasswordsExtension: LauncherExtension {
     /// Lists what to clean up: copies, old passwords of a login, reused, empty, weak and unused entries.
     /// Enter on one shows its entries.
     private func showAudit(_ query: String = "") {
-        guard unlockSaved(), let vault else { ready { [unowned self] in showAudit() }; return }
-        let found = vault.findings
+        guard unlockSaved() else { ready { [unowned self] in showAudit() }; return }
+        let search = Search()
         host.show(PanelMode(name: Self.auditName, placeholder: "passwords to clean up", search: { [unowned self] q in
-            let shown = q.trimmingCharacters(in: .whitespaces).isEmpty ? found
-                : Fuzzy.rank(q, found, limit: .max, name: { "\($0.title) \($0.subject) " + $0.entries.compactMap(vault.entry).map { $0.title + " " + $0.username }.joined(separator: " ") })
+            guard !search.closed, let vault else { return .empty }
+            activeSearch = search
+            let found = vault.findings
+            let shown = search.filter(q, found) {
+                let labels = Swift.Dictionary(vault.entries.map { ($0.id, $0.title + " " + $0.username) },
+                                              uniquingKeysWith: { first, _ in first })
+                return SearchIndex(names: found.map { finding in
+                    "\(finding.title) \(finding.subject) " + finding.entries.compactMap { labels[$0] }.joined(separator: " ")
+                })
+            }
             if shown.isEmpty {
                 return PanelResults([PanelItem(title: found.isEmpty ? "Nothing to clean up" : "Nothing matches",
                                                symbol: "checkmark.circle", keepsOpen: true) {}])
@@ -786,7 +835,7 @@ final class PasswordsExtension: LauncherExtension {
                 }
                 return item
             }
-        }, onClose: host.backToRoot), query)
+        }, onClose: host.backToRoot, onLeave: search.close), query)
     }
 
     /// The entries of one finding beside their details, the one filled or changed last first. Enter shows
@@ -951,20 +1000,24 @@ final class PasswordsExtension: LauncherExtension {
     /// The pages where the extension filled a login, the last used first. Enter opens the page.
     private func showSites() {
         guard unlockSaved() else { ready { [unowned self] in showSites() }; return }
-        var rows: [(visit: VaultPlugin.Visit, entry: Entry)] = entries.flatMap { e in e.visits.map { ($0, e) } }
-        rows.sort { a, b in a.visit.last != b.visit.last ? a.visit.last > b.visit.last : a.visit.url < b.visit.url }
+        let search = Search()
         let dates = RelativeDateTimeFormatter()
-        host.show(PanelMode(name: Self.sitesName, placeholder: "sites where a password was filled", search: { q in
-            var shown = rows
-            if !q.trimmingCharacters(in: .whitespaces).isEmpty {
-                shown = Fuzzy.rank(q, rows, limit: .max, name: { "\($0.visit.url) \($0.entry.title) \($0.entry.username)" })
+        host.show(PanelMode(name: Self.sitesName, placeholder: "sites where a password was filled", search: { [unowned self] q in
+            guard !search.closed, let vault else { return .empty }
+            activeSearch = search
+            let rows = search.sites ?? vault.entries.flatMap { e in
+                e.visits.map { Site(visit: $0, title: e.title, username: e.username) }
+            }.sorted { a, b in a.visit.last != b.visit.last ? a.visit.last > b.visit.last : a.visit.url < b.visit.url }
+            search.sites = rows
+            let shown = search.filter(q, rows) {
+                SearchIndex(names: rows.map { "\($0.visit.url) \($0.title) \($0.username)" })
             }
             if shown.isEmpty {
                 return PanelResults([PanelItem(title: rows.isEmpty ? "The browser extension filled no login yet" : "No site matches",
                                                symbol: "link", keepsOpen: true) {}])
             }
             return PanelResults(count: shown.count) { i in
-                let (v, e) = shown[i]
+                let e = shown[i], v = e.visit
                 let name = !e.title.isEmpty ? e.title : e.username
                 let when = dates.localizedString(for: Date(timeIntervalSince1970: Double(v.last) / 1000), relativeTo: Date())
                 let title = PasswordList.siteTitle(v.url)
@@ -973,7 +1026,7 @@ final class PasswordsExtension: LauncherExtension {
                     if let url = URL(string: v.url) { NSWorkspace.shared.open(url) }
                 }
             }
-        }, onClose: host.backToRoot), "")
+        }, onClose: host.backToRoot, onLeave: search.close), "")
     }
 
     // MARK: Sync
