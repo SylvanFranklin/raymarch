@@ -121,8 +121,9 @@ extension AppDelegate {
             let history = ClipboardHistory(limit: 200, entries: (0..<200).map {
                 ClipEntry(text: "Folder \($0) — 👩‍💻 notes about the project, changes, and café plans", date: .distantPast)
             })
+            var search = ClipboardHistory.Search()
             await time("clipboard search, 200 mixed entries") {
-                precondition(history.search("the", limit: 12).count == 12)
+                precondition(search.results("the", in: history, limit: 12).count == 12)
             }
             panel.preview(appsMode, query: rootQuery)
             await time("keystroke to frame, 13 queries in turn") {

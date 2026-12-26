@@ -26,6 +26,24 @@ private final class SearchHost {
 }
 
 @Suite @MainActor struct SearchModeTests {
+    @Test func menusKeepCurrentActionsAndCorrectTieRules() {
+        let search = ModeSearch()
+        let actions = ["Copy Username", "Copy", "Copy Password"]
+        #expect(ActionSearch.matching("copy", in: search.prepare(actions)) == [0, 1, 2])
+        #expect(ActionSearch.matching("copy", in: search.prepare(["Edit", "Copy", "Remove"])) == [1])
+        var invoked = 0
+        for value in [1, 2] {
+            let rows = [PanelItem(title: "Open") { invoked = value }]
+            search.filter("op", rows, name: \.title).first?.action()
+            #expect(invoked == value)
+        }
+        // Swift strings compare canonically, but a different spelling changes the length tie.
+        #expect(search.prepare(["Café", "Café"]).rank("caf") == [0, 1])
+        #expect(search.prepare(["Cafe\u{301}", "Café"]).rank("caf") == [1, 0])
+        search.clear()
+        #expect(search.prepare([]).rank("copy").isEmpty)
+    }
+
     @Test func pdfReloadsReplaceTheIndexWithTheListing() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

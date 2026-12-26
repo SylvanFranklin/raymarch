@@ -29,10 +29,10 @@ public struct ClipEntry: Codable, Hashable, Sendable {
     /// A single-line version of the text for display and matching; made once, not on every search.
     /// "Image (W×H)" for an image.
     public let preview: String
-    /// `preview` lowercased, for matching.
-    let matchText: String
-    fileprivate let matchBytes: [UInt8]
-    fileprivate let mask: UInt64
+    /// Images match the typed "x", even though the display uses a multiplication sign.
+    fileprivate var matchText: String {
+        image.map { "image \($0.width)x\($0.height)" } ?? preview
+    }
 
     public init(text: String, date: Date, source: String? = nil, sourcePath: String? = nil) {
         self.text = text
@@ -42,9 +42,6 @@ public struct ClipEntry: Codable, Hashable, Sendable {
         self.sourcePath = sourcePath
         let collapsed = text.prefix(1000).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         preview = String(collapsed.prefix(300))
-        matchText = preview.lowercased()
-        matchBytes = matchText.utf8.allSatisfy { $0 < 128 } ? Array(matchText.utf8) : Fuzzy.projectedBytes(matchText)
-        mask = Fuzzy.requiredBytes(matchBytes)
     }
 
     public init(image: ClipImage, date: Date, source: String? = nil, sourcePath: String? = nil) {
@@ -54,9 +51,6 @@ public struct ClipEntry: Codable, Hashable, Sendable {
         self.source = source
         self.sourcePath = sourcePath
         preview = "Image (\(image.width)×\(image.height))"
-        matchText = "image \(image.width)x\(image.height)"
-        matchBytes = Array(matchText.utf8)
-        mask = Fuzzy.requiredBytes(matchBytes)
     }
 
     /// What makes two entries the same copy: the text, or the image's content.
@@ -137,7 +131,12 @@ public struct ClipEntry: Codable, Hashable, Sendable {
 
 /// Copied text and images, newest first, without duplicates.
 public struct ClipboardHistory: Sendable {
-    public private(set) var entries: [ClipEntry]
+    // A token, not a count or date. Two copies of a history can change independently.
+    private final class Revision: Sendable {}
+    private var revision = Revision()
+    public private(set) var entries: [ClipEntry] {
+        didSet { revision = Revision() }
+    }
     public var limit: Int {
         didSet {
             limit = max(1, limit)
@@ -193,28 +192,28 @@ public struct ClipboardHistory: Sendable {
 
     /// An empty query lists the most recent entries; otherwise fuzzy matches, best first, ties by recency.
     public func search(_ query: String, limit: Int) -> [ClipEntry] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return Array(entries.prefix(limit)) }
-        let lower = q.lowercased(), bytes = Array(lower.utf8)
-        // Rank small indices, not whole entries with strings, images and source metadata.
-        var hits: [(index: Int, score: Int)] = []
-        hits.reserveCapacity(entries.count)
-        bytes.withUnsafeBufferPointer { query in
-            let ascii = Fuzzy.isASCII(query), required = Fuzzy.requiredBytes(bytes)
-            for i in entries.indices {
-                let score: Int?
-                if ascii {
-                    guard entries[i].mask & required == required else { continue }
-                    score = entries[i].matchBytes.withUnsafeBufferPointer { Fuzzy.score(ascii: query, $0) }
-                } else {
-                    score = Fuzzy.score(characters: lower, entries[i].matchText)
-                }
-                if let score { hits.append((i, score)) }
+        var search = Search()
+        return search.results(query, in: self, limit: limit)
+    }
+
+    /// Kept by a single open panel, never by the monitor or a snapshot queued for persistence.
+    package struct Search {
+        private var revision: Revision?
+        private var index: SearchIndex?
+        package init() {}
+
+        package mutating func results(_ query: String, in history: ClipboardHistory, limit: Int,
+                                      using backend: SearchIndex.Backend = .preferred) -> [ClipEntry] {
+            if revision !== history.revision {
+                revision = history.revision
+                index = nil
             }
+            let entries = history.entries
+            guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return Array(entries.prefix(limit)) }
+            let prepared = index ?? SearchIndex(names: entries.map(\.matchText))
+            index = prepared
+            return prepared.rankByScore(query, using: backend).prefix(limit).map { entries[$0] }
         }
-        // Stable sort keeps the original (newest first) order within each tier.
-        hits.sort { $0.score > $1.score }
-        return hits.prefix(limit).map { entries[$0.index] }
     }
 
     private mutating func trim() {

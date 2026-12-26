@@ -139,6 +139,40 @@ import Testing
         }
     }
 
+    @Test func preparedSearchTracksCopiesReorderingAndRemovalWithoutSearchingOtherFields() {
+        let first = ClipEntry(text: "note with more words", date: date, source: "sourceOnly")
+        let second = ClipEntry(text: "note", date: date)
+        let long = ClipEntry(text: String(repeating: "x", count: 300) + "outside", date: date)
+        let picture = ClipEntry(image: image, date: date)
+        let original = ClipboardHistory(limit: 4, entries: [first, second, long, picture])
+        for backend in [SearchIndex.Backend.swift, .blood] {
+            var search = ClipboardHistory.Search()
+            var history = original
+            func rows(_ query: String, limit: Int = 4) -> [ClipEntry] {
+                search.results(query, in: history, limit: limit, using: backend)
+            }
+            #expect(rows("note") == [first, second])
+            #expect(rows("note", limit: 1) == [first])
+            #expect(rows("sourceOnly").isEmpty)
+            #expect(rows("outside").isEmpty)
+            #expect(rows("12x8") == [picture])
+            #expect(rows("12×8").isEmpty)
+            history.add(second)
+            #expect(rows("note") == [second, first])
+            history.add("café", at: date)
+            #expect(rows("12x8").isEmpty)
+            #expect(rows("cafe\u{301}").first?.text == "café")
+            history.remove(first)
+            #expect(rows("note") == [second])
+            history.limit = 1
+            #expect(rows("note").isEmpty)
+            history.clear()
+            #expect(rows("café").isEmpty)
+            history = original
+            #expect(rows("note") == [first, second])
+        }
+    }
+
     @Test func searchRanksMatchesAndKeepsRecencyForTies() {
         let entries = [
             ClipEntry(text: "x note", date: date + 4),

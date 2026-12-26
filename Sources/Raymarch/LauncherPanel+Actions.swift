@@ -170,7 +170,8 @@ extension LauncherPanel {
     var shownEntries: [MenuEntry] {
         let all = menuEntries()
         guard config.appearance.actionsSearch, !menuQuery.isEmpty else { return all }
-        return ActionSearch.matching(menuQuery, in: all.map(\.title)).map { all[$0] }
+        let index = menuSearch.prepare(all.map(\.title))
+        return ActionSearch.matching(menuQuery, in: index).map { all[$0] }
     }
 
     /// The footer changes on every selection. Skip building shortcuts and actions that

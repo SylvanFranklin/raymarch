@@ -83,8 +83,9 @@ final class ClipboardExtension: LauncherExtension {
 
     /// Entries beside a detail pane: the text, or the image, above where and when it was copied.
     var mode: PanelMode {
-        PanelMode(name: "clipboard", placeholder: placeholder, search: { [unowned self] q in
-            let found = monitor.history.search(q, limit: .max)
+        var search = ClipboardHistory.Search()
+        return PanelMode(name: "clipboard", placeholder: placeholder, search: { [unowned self] q in
+            let found = search.results(q, in: monitor.history, limit: .max)
             let points = (host.iconPoints)()
             return PanelResults(count: found.count) { [unowned self] i in
                 let entry = found[i]
@@ -97,7 +98,7 @@ final class ClipboardExtension: LauncherExtension {
                     if paste { host.paste() }
                 }
             }
-        }, onClose: host.backToRoot, showsDetail: true)
+        }, onClose: host.backToRoot, showsDetail: true, onLeave: { search = ClipboardHistory.Search() })
     }
 
     private static let copiedFormat: DateFormatter = {
