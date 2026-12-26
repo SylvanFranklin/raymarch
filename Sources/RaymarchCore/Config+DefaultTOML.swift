@@ -264,6 +264,7 @@ extension Config {
     "wifi:join" = "wifi"
     "bluetooth:devices" = "antenna.radiowaves.left.and.right"
     "downloads:show_last" = "arrow.down.doc"
+    "hemogram:open" = "drop"
     "downloads:show_last_media" = "photo.on.rectangle"
 
     # Extensions: optional features, each under [extensions.<name>].
@@ -292,6 +293,15 @@ extension Config {
     # Install it separately with brew install sylvanfranklin/raymarch/raymarch-cursor-fx.
     [extensions.cursor]
     enabled = false
+
+    # Hemogram: hemogram:open audits the memory of the running apps, with islands around the launcher.
+    # Needs a build with Blood and the extensions/hemogram submodule. Enter on an app opens it, and the quit
+    # and force_quit keybinds work on it.
+    [extensions.hemogram]
+    enabled = false
+    refresh = 1.5        # seconds between samples while it is open
+    background = 60      # seconds between samples while it is closed, to find apps that grow; 0 = none
+    drift = true         # the islands drift slowly; Reduce Motion in macOS also stops it
 
     # Raymarch itself: raymarch:restart quits Raymarch and opens it again. raymarch:self_update has
     # Homebrew upgrade Raymarch and installed companions in the background, then restarts Raymarch if one

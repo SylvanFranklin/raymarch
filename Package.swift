@@ -1,5 +1,9 @@
 // swift-tools-version:5.9
+import Foundation
 import PackageDescription
+
+// The Makefile sets this when extensions/hemogram is checked out and Blood is in use.
+let hemogram = ProcessInfo.processInfo.environment["RAYMARCH_HEMOGRAM"] == "1"
 
 let package = Package(
     name: "Raymarch",
@@ -14,10 +18,10 @@ let package = Package(
         .target(name: "RaymarchCore", dependencies: ["RayLua"], swiftSettings: [
             .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
         ]),
-        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore"], swiftSettings: [
+        .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore"] + (hemogram ? ["Hemogram"] : []), swiftSettings: [
             .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
         ]),
         .testTarget(name: "RaymarchCoreTests", dependencies: ["RaymarchCore"]),
         .testTarget(name: "RaymarchSecurityTests", dependencies: ["Raymarch", "RaymarchCore"]),
-    ]
+    ] + (hemogram ? [.target(name: "Hemogram", path: "extensions/hemogram/Sources")] : [])
 )

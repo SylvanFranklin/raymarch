@@ -121,4 +121,6 @@ struct ExtensionHost {
     let clearSecrets: () -> Void
     /// The launcher's look under [appearance], for an extension that draws outside the launcher.
     let appearance: () -> Config.Appearance
+    /// The open launcher's window, for an extension that puts windows around it.
+    var window: () -> NSWindow? = { nil }
 }

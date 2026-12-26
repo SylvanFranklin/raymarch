@@ -19,6 +19,7 @@ public enum CommandDescriptions {
         "macos:caffeinate": "Keep the Mac awake: prevent sleep and stop the display from turning off or dimming, like coffee. Run again to let it sleep",
         "macos:procs": "Find running processes by name or PID, sorted by CPU use. See memory use and terminate or force kill a process",
         "macos:ports": "Find which process uses a listening TCP or UDP port. Search by port number and terminate or force kill its owner",
+        "hemogram:open": "Audit the memory use of running apps: a pie chart, CPU cores, memory pressure, leaks and a diagnosis. Activity monitor, system monitor, btop, RAM",
 
         "transcribe:record": "Dictate: record speech from the microphone and type the text; voice to text, speech recognition",
         "transcribe:record_send": "Dictate a message: record speech, type the text and press return to send it",
