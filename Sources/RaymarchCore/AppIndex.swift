@@ -65,7 +65,8 @@ public enum AppIndex {
     }
 
     public static func search(_ query: String, in entries: [AppEntry], limit: Int) -> [AppEntry] {
-        Fuzzy.rank(query, entries, limit: limit, name: \.name)
+        let index = SearchIndex(names: entries.map(\.name))
+        return index.rank(query).prefix(limit).map { entries[$0] }
     }
 }
 
@@ -250,6 +251,7 @@ public struct SearchIndex: Sendable {
     private let starts: [UInt64]
     /// Length of each name as written, the tie-break between equal scores.
     private let lengths: [Int]
+    private let fitsPackedKeys: Bool
     /// Lowercased names that aren't ASCII, matched by character instead; "" for the rest.
     private let lowered: [String]
     /// A bit for each byte modulo 64. A missing bit rules out a match before fuzzy scoring.
@@ -266,10 +268,11 @@ public struct SearchIndex: Sendable {
             if isASCII { bytes.append(contentsOf: low.utf8) }
             else { bytes.append(contentsOf: Fuzzy.projectedBytes(low)) }
             starts.append(UInt64(bytes.count))
-            lengths.append(min(name.utf8.count, 0xFFFFF))
+            lengths.append(name.utf8.count)
             lowered.append(isASCII ? "" : low)
             masks.append(bytes[start...].reduce(0) { $0 | (1 &<< $1) })
         }
+        fitsPackedKeys = count <= 0x100_0000 && lengths.allSatisfy { $0 <= 0xFFFFF }
         self.masks = masks
         (self.bytes, self.starts, self.lengths, self.lowered) = (bytes, starts, lengths, lowered)
     }
@@ -281,6 +284,8 @@ public struct SearchIndex: Sendable {
     }
 
     package func rank(_ query: String, boost: [Int], using backend: Backend) -> [Int] {
+        // Transcripts have no length limit. Never truncate their tie-break or a large list's indices.
+        guard fitsPackedKeys else { return sortedHits(query, boost: boost, shorterFirst: true, using: backend) }
         let boosted = boost.count == count
         // One sortable word per hit: inverted score, then length, then position in the list.
         var keys: [UInt64] = []
@@ -291,6 +296,25 @@ public struct SearchIndex: Sendable {
         }
         keys.sort()
         return keys.map { Int($0 & 0xFF_FFFF) }
+    }
+
+    /// Actions and clipboard entries keep their original order for equal scores, regardless of length.
+    package func rankByScore(_ query: String, using backend: Backend = .preferred) -> [Int] {
+        sortedHits(query, boost: [], shorterFirst: false, using: backend)
+    }
+
+    private func sortedHits(_ query: String, boost: [Int], shorterFirst: Bool, using backend: Backend) -> [Int] {
+        var hits: [(index: Int, score: Int)] = []
+        hits.reserveCapacity(count)
+        matches(query, using: backend) { i, score in
+            hits.append((i, score + (boost.count == count ? boost[i] : 0)))
+        }
+        // Both matchers emit in input order and Swift's sort is stable.
+        hits.sort { a, b in
+            if a.score != b.score { return a.score > b.score }
+            return shorterFirst && lengths[a.index] < lengths[b.index]
+        }
+        return hits.map(\.index)
     }
 
     /// Calls `hit` in list order. Return the backend that ran so checks can distinguish a fallback.
@@ -321,14 +345,20 @@ public struct SearchIndex: Sendable {
                                anyWordOrder: Fuzzy.anyWordOrder, hit) { return .blood }
         #endif
         let text = project ? "" : String(decoding: q, as: UTF8.self)
+        // A non-ASCII query can still equal ASCII by canonical equivalence (e.g. U+037E and ";").
+        let equivalentASCII = !qASCII && text.precomposedStringWithCanonicalMapping.utf8.allSatisfy { $0 < 128 }
         bytes.withUnsafeBufferPointer { all in
             q.withUnsafeBufferPointer { qb in
                 for i in 0..<count {
                     let s: Int?
-                    if project || lowered[i].isEmpty {
-                        if !qASCII || masks[i] & required != required { continue }
+                    if project || (qASCII && lowered[i].isEmpty) {
+                        if masks[i] & required != required { continue }
                         let range = Int(starts[i])..<Int(starts[i + 1])
                         s = Fuzzy.score(ascii: qb, UnsafeBufferPointer(rebasing: all[range]))
+                    } else if lowered[i].isEmpty {
+                        guard equivalentASCII else { continue }
+                        let range = Int(starts[i])..<Int(starts[i + 1])
+                        s = Fuzzy.score(characters: text, String(decoding: all[range], as: UTF8.self))
                     } else {
                         s = Fuzzy.score(characters: text, lowered[i])
                     }

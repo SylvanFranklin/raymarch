@@ -2,6 +2,52 @@ import Testing
 @testable import RaymarchCore
 
 @Suite struct BloodSearchTests {
+    @Test func catalogsPrepareOnceAndResultsRetainTheRightRows() {
+        var projected = 0
+        func prepare(_ names: [String]) -> SearchCatalog<String> {
+            SearchCatalog(names) { projected += 1; return $0 }
+        }
+        var catalog = prepare(["Report draft", "Report", "Notes"])
+        let first = catalog.search("rep")
+        for _ in 0..<10 {
+            for query in ["r", "re", "rep", "report", "rt", "draft report", ""] {
+                #expect(!catalog.search(query).isEmpty)
+            }
+        }
+        #expect(projected == 3)
+        #expect(Array(catalog.search(" \t ")) == catalog.items)
+        #expect(catalog.search(" \t ", trimBlank: false).isEmpty)
+        #expect(Array(catalog.search("", trimBlank: false)) == catalog.items)
+        catalog = prepare(["Notes", "New report", "Other"])
+        #expect(Array(catalog.search("rep")) == ["New report"])
+        #expect(Array(first) == ["Report", "Report draft"])
+        #expect(projected == 6)
+    }
+
+    @Test func bothTieRulesMatchPlainSwiftIncludingCanonicalQueries() {
+        let names = ["x; long", "x;", "x\u{37e}", "x;", "x\r\ny", "x👩‍💻y", "x y", "é", "e\u{301}", "x\u{1fef}", "x`"]
+        let index = SearchIndex(names: names)
+        for query in ["x", " X ", ";", "\u{37e}", "`", "\u{1fef}", "e\u{301}", "xy", "y x", "\r\n", "👩‍💻", "no"] {
+            let short = Fuzzy.rank(query, Array(names.indices), limit: .max, name: { names[$0] })
+            let scores = names.indices.compactMap { i in
+                Fuzzy.score(query.trimmingCharacters(in: .whitespaces), names[i]).map { (i, $0) }
+            }.sorted { $0.1 > $1.1 }.map(\.0)
+            for backend in [SearchIndex.Backend.swift, .blood] {
+                #expect(index.rank(query, boost: [], using: backend) == short)
+                #expect(index.rankByScore(query, using: backend) == scores)
+            }
+        }
+    }
+
+    @Test func veryLongTextUsesFullUTF8LengthForTies() {
+        let text = "transcript " + String(repeating: "x", count: 1 << 20)
+        let index = SearchIndex(names: [text + "a", text, text])
+        for backend in [SearchIndex.Backend.swift, .blood] {
+            #expect(index.rank("transcript", boost: [], using: backend) == [1, 2, 0])
+            #expect(index.rankByScore("transcript", using: backend) == [0, 1, 2])
+        }
+    }
+
     @Test func characterQueriesAndEmptyIndexesStayInSwift() {
         let index = SearchIndex(names: ["Café", "a👩‍💻b", "a\r\nb"])
         for query in ["café", "👩‍💻", "\r\n", " \t "] {
