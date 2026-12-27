@@ -63,3 +63,38 @@ test "keyboard navigation wraps, keeps the cursor visible, and resets on edits" 
         assert total(p) == 0 && p.selected == 0
     }
 }
+
+test "fallback searches preserve configuration order, filter disabled commands and avoid duplicates" {
+    provide { std.sys.MemFs } {
+        let c = Config {
+            disabled: ["links:search"]
+            fallbacks: ["links:search", "symbols:emoji", "files:search", "symbols:emoji", "raymarch:quit"]
+        }
+        let p = Page { items: builtins(c), query: "xxxxzzzz" }
+        prepare(mut p.items, c, History {}, 0)
+        filter_page(mut p, c, "/home")
+        assert total(p) == 2 && is_fallback(p, 0) && is_fallback(p, 1)
+        assert result_at(p, 0).id == "symbols:emoji" && result_at(p, 1).id == "files:search"
+        p.query = "files"
+        filter_page(mut p, c, "/home")
+        assert total(p) == 2 && !is_fallback(p, 0) && is_fallback(p, 1)
+        assert result_at(p, 0).id == "files:search"
+    }
+}
+
+test "links use the host for matching and stay behind commands except on exact aliases" {
+    provide { std.sys.MemFs } {
+        let c = Config {}
+        let p = Page { items: builtins(c), query: "files" }
+        p.items.push(link_item("https://www.files.example.org", "https://www.files.example.org", "fs"))
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).id == "files:search"
+        assert result_at(p, total(p) - 1).kind == .Link
+        p.query = "fs"
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).kind == .Link
+        p.query = "project docs  example.org/docs"
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).aliases[0] == "project docs"
+    }
+}

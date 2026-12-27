@@ -54,6 +54,7 @@ priv struct Colors {
 
 priv struct Config {
     hotkey: str = "alt+space"
+    keys: Keymap = standard_keys()
     app_dirs: Vec<str> = []
     depth: u64 = 2
     expanded: bool = true
@@ -79,6 +80,7 @@ priv struct Config {
     aliases: Map<str, Vec<str>> = Map.new()
     hidden_apps: Vec<str> = []
     disabled: Vec<str> = []
+    fallbacks: Vec<str> = []
 }
 
 priv fn table(v: toml.Value, key: str) -> toml.Value fails { Problem } {
@@ -202,7 +204,9 @@ priv fn parse_config(text: str, paths: Locations) -> Config fails { Problem } {
     let c = Config {}
     let search = table(root, "search")?
     c.hotkey = setting(root, "hotkey", c.hotkey)?
+    if root.get("keybinds").is_some() { c.keys = read_keys(table(root, "keybinds")?)? }
     c.app_dirs = app_roots(search, paths.app_dirs, std.os.linux())?
+    c.fallbacks = strings(search, "fallbacks", [])?
     c.depth = number(search, "max_depth", 2, 16)?
     c.expanded = flag(search, "expanded", true)?
     c.ranked = flag(search, "rank_by_usage", true)?

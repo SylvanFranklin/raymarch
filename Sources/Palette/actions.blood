@@ -11,6 +11,8 @@ priv enum Msg {
     Activate
     Actions
     Back
+    Clear
+    Bury
     Copy
     Save
     Reload
@@ -66,19 +68,6 @@ priv fn commit_choice(mut s: State, message: str) needs { std.sys.Fs, std.sys.Cl
     s.page.message = message.clone()
 }
 
-priv fn shortcut_rows() -> Vec<Item> {
-    let rows: Vec<Item> = []
-    let mod_key = if std.os.macos() { "Command" } else { "Ctrl" }
-    for line in ["Next result|Down or Tab", "Previous result|Up or Shift + Tab",
-                 "Run or open|Enter", "Go back or close|Esc", "Actions|$mod_key + K",
-                 "Copy result|$mod_key + Shift + C", "Save or remove link|$mod_key + D",
-                 "Reload|$mod_key + R", "Quit|$mod_key + Q"] {
-        let keys = line.split("|")
-        rows.push(indexed(Item { kind: .Help, title: keys[0].clone(), detail: keys[1].clone(), value: keys[1].clone() }))
-    }
-    rows
-}
-
 priv fn browse(mut s: State, path: str) needs { std.sys.Fs } {
     let .Ok(entries) = try std.sys.Fs.list(path) else {
         s.page.message = "Cannot read $path"
@@ -124,10 +113,11 @@ priv fn action_page(s: State, row: Item) -> Page {
 
 priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
     let p = Page { mode: .Menu, title: row.title.clone() }
+    if is_fallback(s.page, s.page.selected) { p.query = s.page.query.trim().clone() }
     match row.id {
         "raymarch:quit" => return .Quit
         "raymarch:reload" => { refresh(mut s, ""); return .None }
-        "raymarch:keybinds" => p.items = shortcut_rows()
+        "raymarch:keybinds" => p.items = s.config.keys.help.clone()
         "raymarch:settings" => {
             let path = s.paths.config.clone()
             if !(std.sys.Fs.exists(path) ?? true) {
@@ -220,6 +210,7 @@ priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clo
             commit_choice(mut s, if row.pinned { "Unpinned" } else { "Pinned" })
         }
         "bury" => {
+            if s.page.mode != .Root || !can_pin(row) || row.id == "raymarch:dredge" { return .None }
             toggle(mut s.history.hidden, row.id)
             commit_choice(mut s, "Hidden from search")
         }
@@ -256,6 +247,11 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
             }
         }
         .Back => return back(mut s)
+        .Clear => {
+            s.page.query = ""
+            filter_page(mut s.page, s.config, s.paths.home)
+        }
+        .Bury => return perform(mut s, "bury")
         .Quit => return .Quit
         .Reload => { refresh(mut s, ""); return .None }
         .Actions => {

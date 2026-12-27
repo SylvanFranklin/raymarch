@@ -34,7 +34,10 @@ priv fn app_item(id: str, path: str, move entry: DesktopEntry) -> Item {
 
 priv fn link_item(title: str, url: str, alias: str) -> Item {
     let row = Item { kind: .Link, title: title.clone(), detail: url.clone(), value: url.clone() }
-    row.search = std.text.lower("${title} ${url}")
+    let target = std.text.lower(url)
+    let address = if (try target.find("://")) is .Ok(i) { target[i + 3..target.len()].clone() } else { target.clone() }
+    let host = if address.starts_with("www.") { address[4..address.len()].clone() } else { address }
+    row.search = if title == url { host } else { "${std.text.lower(title)} $host" }
     if !alias.is_empty() { row.aliases.push(std.text.lower(alias)) }
     row
 }

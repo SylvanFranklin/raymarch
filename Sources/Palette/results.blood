@@ -8,6 +8,7 @@ priv struct Hit {
     index: u64
     score: i64
     len: u64
+    fallback: bool = false
 }
 
 // Each page owns its search index. Filtering and moving the selection only
@@ -31,6 +32,16 @@ priv fn total(p: Page) -> u64 { p.lead.len() + p.hits.len() }
 priv fn result_at(p: Page, n: u64) -> view Item {
     if n < p.lead.len() { return p.lead[n] }
     p.items[p.hits[n - p.lead.len()].index]
+}
+
+priv fn is_fallback(p: Page, n: u64) -> bool {
+    n >= p.lead.len() && n < total(p) && p.hits[n - p.lead.len()].fallback
+}
+
+priv fn can_search(row: Item) -> bool {
+    if row.kind == .Group { return true }
+    row.kind == .Command && (row.id == "files:search" || row.id == "links:search"
+        || row.id == "symbols:emoji" || row.id == "symbols:unicode")
 }
 
 priv fn select_row(mut p: Page, n: u64) {
@@ -110,6 +121,8 @@ priv fn filter_page(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
     if root { lead_rows(mut p, c, home) }
     let show_files = !empty && c.file_limit > 0 && std.text.grapheme_count(q) >= c.min_length
     let tail: Vec<Hit> = []
+    let links: Vec<Hit> = []
+    let fallbacks: Vec<Hit> = []
     for i in 0..p.items.len() {
         let row = p.items[i]
         if root && row.hidden { continue }
@@ -117,15 +130,37 @@ priv fn filter_page(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
         if file && !show_files { continue }
         if root && row.kind == .Link && (empty || (!p.lead.is_empty() && row.value == p.lead[0].value)) { continue }
         let score = if empty { row.boost } else { rank(row, q, c.any_order) }
-        if !empty && score == 0 { continue }
+        if !empty && score == 0 {
+            if root && !c.fallbacks.is_empty() && can_search(row) && c.fallbacks.contains(row.id) {
+                fallbacks.push(Hit { index: i, score: 0, len: 0, fallback: true })
+            }
+            continue
+        }
         if row.pinned { score += 950 }
         let hit = Hit { index: i, score, len: if empty { 0 } else { row.title.len() } }
-        if file { tail.push(hit) } else { p.hits.push(hit) }
+        if file { tail.push(hit) }
+        else if root && row.kind == .Link && score < 10000 { links.push(hit) }
+        else { p.hits.push(hit) }
     }
     if !empty || root { p.hits.sort_by(order) }
+    if !links.is_empty() {
+        links.sort_by(order)
+        for i in 0..std.num.min(20u64, links.len()) { p.hits.push(links[i]) }
+    }
     if !tail.is_empty() {
         tail.sort_by(order)
         for i in 0..std.num.min(c.file_limit, tail.len()) { p.hits.push(tail[i]) }
+    }
+    if !fallbacks.is_empty() {
+        for id in c.fallbacks {
+            for i in 0..fallbacks.len() {
+                if p.items[fallbacks[i].index].id == id {
+                    let .Ok(hit) = try fallbacks.swap_remove(i) else { break }
+                    p.hits.push(hit)
+                    break
+                }
+            }
+        }
     }
 }
 

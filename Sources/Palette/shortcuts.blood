@@ -43,7 +43,9 @@ priv fn mac_key(key: str) -> Option<u32> {
     }
 }
 
-priv fn shortcut(text: str) -> Option<Shortcut> {
+priv struct Chord { key: str, mods: ui.Mods }
+
+priv fn chord(text: str) -> Option<Chord> {
     let parts = std.text.ascii_lower_str(text).split("+")
     if parts.is_empty() { return .None }
     let mods = ui.Mods {}
@@ -57,8 +59,15 @@ priv fn shortcut(text: str) -> Option<Shortcut> {
             _ => return .None
         }
     }
-    let .Some(code) = mac_key(parts[last].trim()) else { return .None }
-    .Some(Shortcut { code, mods })
+    let key = parts[last].trim()
+    if key.is_empty() { return .None }
+    .Some(Chord { key, mods })
+}
+
+priv fn shortcut(text: str) -> Option<Shortcut> {
+    let .Some(parsed) = chord(text) else { return .None }
+    let .Some(code) = mac_key(parsed.key) else { return .None }
+    .Some(Shortcut { code, mods: parsed.mods })
 }
 
 priv fn register(mut sh: ui.Window, text: str) needs { ui.WindowHost, std.sys.Stdio } {

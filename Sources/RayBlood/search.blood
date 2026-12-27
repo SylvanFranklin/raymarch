@@ -78,6 +78,7 @@ priv fn compare(query: [u8], name: [u8], any_order: bool, grouped: bool) -> i64 
         }
         let j = i + 1
         while j < query.len() && query[j] != ' ' { j += 1 }
+        if i == 0 && j == query.len() { return 0 }
         let part = ordered(query[i..j], name, grouped)
         if part == 0 { return 0 }
         worst = std.num.min(worst, part)

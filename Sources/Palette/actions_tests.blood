@@ -23,3 +23,22 @@ test "actions and link groups keep a stack and return intents without opening a 
         }
     }
 }
+
+test "activating a fallback passes the typed query into the menu" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let c = Config { fallbacks: ["links:search"] }
+            let h = History {}
+            toggle_link(mut h, "https://example.org", "work")
+            let s = State { paths: fixtures(), config: c, history: h, page: Page { items: builtins(c) } }
+            let _ = handle(mut s, .Edit("example.org"))
+            assert is_fallback(s.page, 1)
+            select_row(mut s.page, 1)
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Menu && s.page.query == "example.org"
+            assert total(s.page) == 1 && chosen(s.page).value == "https://example.org"
+            let _ = handle(mut s, .Back)
+            assert s.page.selected == 1 && s.page.query == "example.org"
+        }
+    }
+}

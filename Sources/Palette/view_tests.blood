@@ -40,3 +40,29 @@ test "panel placement respects both screen origins and keeps the panel on a shor
     let (_, clamped) = panel_origin(ui.Rect.new(0.0, 0.0, 800.0, 500.0), true, 137.0)
     assert clamped == 26.0
 }
+
+test "custom keybinds use the platform modifier and choose back before clear before close" {
+    let .Ok(c) = try parse_config("""
+        [keybinds]
+        actions = ["cmd+j"]
+        back = ["escape"]
+        clear = ["escape"]
+        """, fixtures()) else { assert false; return }
+    let page = Page { query: "app" }
+    let panel = Panel { state: State { paths: fixtures(), config: c, history: History {}, page } }
+    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    focus(mut scene, mut panel)
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    scene.input(mut panel, .Key { key: .Char('j'), mods: ui.Mods { cmd: true } })
+    scene.input(mut panel, .Key { key: .Escape })
+    assert panel.messages[0] is .Actions && panel.messages[1] is .Clear
+    panel.state.page.mode = .Menu
+    scene.invalidate()
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    scene.input(mut panel, .Key { key: .Escape })
+    assert panel.messages[2] is .Back
+    assert (try parse_config("keybinds.next=['bad+key']", fixtures())).is_err()
+}

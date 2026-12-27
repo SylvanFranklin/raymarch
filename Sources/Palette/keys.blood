@@ -1,0 +1,132 @@
+namespace palette
+
+priv struct Binding {
+    key: ui.KeyIn
+    mods: ui.Mods
+    msg: Msg
+    submenu: bool = false
+}
+
+priv struct Keymap {
+    bindings: Vec<Binding> = []
+    help: Vec<Item> = []
+    select: str = ""
+    actions: str = ""
+    back: str = ""
+    close: str = ""
+}
+
+priv fn input_key(name: str) -> Option<ui.KeyIn> {
+    if name.len() == 1 { return .Some(.Char(name.byte(0).to_u32())) }
+    if name.starts_with("f") {
+        let n = std.num.parse_u64(name[1..name.len()]) ?? 0
+        if n >= 1 && n <= 12 { return .Some(.F(n.to_u8())) }
+    }
+    match name {
+        "return" | "enter" => .Some(.Enter)
+        "esc" | "escape" => .Some(.Escape)
+        "space" => .Some(.Space)
+        "tab" => .Some(.Tab)
+        "backspace" | "delete" => .Some(.Backspace)
+        "forwarddelete" => .Some(.Delete)
+        "up" => .Some(.Up)
+        "down" => .Some(.Down)
+        "left" => .Some(.Left)
+        "right" => .Some(.Right)
+        "pageup" => .Some(.PageUp)
+        "pagedown" => .Some(.PageDown)
+        "home" => .Some(.Home)
+        "end" => .Some(.End)
+        _ => .None
+    }
+}
+
+priv fn key_label(key: str, mods: ui.Mods) -> str {
+    let mac = std.os.macos()
+    let label = ""
+    if mods.ctrl { label.push(if mac { "⌃ " } else { "Ctrl " }) }
+    if mods.cmd { label.push(if mac { "⌘ " } else { "Ctrl " }) }
+    if mods.opt { label.push(if mac { "⌥ " } else { "Alt " }) }
+    if mods.shift { label.push(if mac { "⇧ " } else { "Shift " }) }
+    label.push(match key {
+        "return" | "enter" => "↵"
+        "escape" | "esc" => "Esc"
+        "up" => "↑"
+        "down" => "↓"
+        "tab" => "Tab"
+        "pageup" => "PgUp"
+        "pagedown" => "PgDn"
+        _ => std.text.upper(key)
+    })
+    label
+}
+
+priv fn bind(mut map: Keymap, table: toml.Value, id: str, title: str, msg: Msg, move defaults: Vec<str>)
+    fails { Problem } {
+    let labels = ""
+    let primary = ""
+    for value in strings(table, id, move defaults)? {
+        let .Some(parsed) = chord(value) else { fail Problem { message: "Unknown shortcut $value for $id" } }
+        let .Some(key) = input_key(parsed.key) else { fail Problem { message: "Unknown key $value for $id" } }
+        let mods = parsed.mods
+        // Linux translates physical Control to the UI's primary modifier.
+        if std.os.linux() && mods.ctrl { mods.ctrl = false; mods.cmd = true }
+        let label = key_label(parsed.key, mods)
+        if !labels.is_empty() { labels.push(" / ") }
+        labels.push(label)
+        if primary.is_empty() { primary = label.clone() }
+        map.bindings.push(Binding { key, mods, msg: msg.clone(), submenu: id == "back" })
+    }
+    if labels.is_empty() { return }
+    match id {
+        "actions" => map.actions = primary
+        "launch" => map.select = primary
+        "back" => map.back = primary
+        "close" => map.close = primary
+        _ => {}
+    }
+    map.help.push(indexed(Item { kind: .Help, title: title.clone(), detail: labels.clone(), value: labels }))
+}
+
+priv fn read_keys(t: toml.Value) -> Keymap fails { Problem } {
+    let map = Keymap {}
+    bind(mut map, t, "back", "Back from submenu", .Back, [])?
+    bind(mut map, t, "clear", "Clear query", .Clear, [])?
+    bind(mut map, t, "next", "Next result", .Next, ["down", "tab", "ctrl+n"])?
+    bind(mut map, t, "previous", "Previous result", .Previous, ["up", "shift+tab", "ctrl+p"])?
+    bind(mut map, t, "page_down", "Next page", .PageDown, ["pagedown"])?
+    bind(mut map, t, "page_up", "Previous page", .PageUp, ["pageup"])?
+    bind(mut map, t, "launch", "Run or open", .Activate, ["return"])?
+    bind(mut map, t, "close", "Go back or close", .Back, ["escape"])?
+    bind(mut map, t, "actions", "Actions", .Actions, ["cmd+k"])?
+    bind(mut map, t, "copy_result", "Copy result", .Copy, ["cmd+shift+c"])?
+    bind(mut map, t, "save_link", "Save or remove link", .Save, ["cmd+d"])?
+    bind(mut map, t, "bury", "Bury", .Bury, ["cmd+b"])?
+    bind(mut map, t, "reload", "Reload", .Reload, ["cmd+r"])?
+    bind(mut map, t, "quit_launcher", "Quit Raymarch", .Quit, ["cmd+q"])?
+    map
+}
+
+priv fn standard_keys() -> Keymap { read_keys(.Table([])) ?? Keymap {} }
+
+priv fn enabled(binding: Binding, page: Page) -> bool {
+    if binding.submenu && page.mode == .Root { return false }
+    if binding.msg is .Clear && page.query.is_empty() { return false }
+    true
+}
+
+// First active binding wins. Escape can be back in a submenu, clear when
+// there is text, and close when there is none, without duplicate UI keys.
+priv fn attach_keys(mut v: ui.View<Msg>, keys: Keymap, page: Page) {
+    for i in 0..keys.bindings.len() {
+        let binding = keys.bindings[i]
+        if !enabled(binding, page) { continue }
+        let used = for j in 0..i {
+            let prior = keys.bindings[j]
+            if prior.key == binding.key && prior.mods == binding.mods && enabled(prior, page) {
+                break true
+            }
+        } else { false }
+        if !used { v.on_key(binding.key, binding.mods, binding.msg.clone()) }
+    }
+}

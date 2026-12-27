@@ -40,34 +40,15 @@ priv fn eye(mut v: ui.View<Msg>, rgb: u32) {
     }
 }
 
-priv fn field(mut v: ui.View<Msg>, page: Page, colors: Colors) {
+priv fn field(mut v: ui.View<Msg>, page: Page, config: Config) {
+    let colors = config.colors
     let style = v.style(ui.Style {
         bg: .Some(color_of(colors.bg)), color: .Some(color_of(colors.fg))
         border_w: 0.0, border: .Some(color_of(colors.bg))
     })
     let spec = ui.FieldSpec { h: .Fixed(42.0), style, font: .Some(ui.Font.sized(20.0, ui.FACE_REGULAR)) }
     v.field("query", page.title, page.query, spec) { move q => .Edit(move q) }
-    let plain = ui.Mods {}
-    let cmd = ui.Mods { cmd: true }
-    v.on_key(.Down, plain, .Next)
-    v.on_key(.Up, plain, .Previous)
-    v.on_key(.PageDown, plain, .PageDown)
-    v.on_key(.PageUp, plain, .PageUp)
-    v.on_key(.Tab, plain, .Next)
-    v.on_key(.Tab, ui.Mods { shift: true }, .Previous)
-    v.on_key(.Enter, plain, .Activate)
-    v.on_key(.Escape, plain, .Back)
-    v.on_key(.Char('n'), ui.Mods { ctrl: true }, .Next)
-    v.on_key(.Char('p'), ui.Mods { ctrl: true }, .Previous)
-    if std.os.linux() {
-        v.on_key(.Char('n'), cmd, .Next)
-        v.on_key(.Char('p'), cmd, .Previous)
-    }
-    v.on_key(.Char('k'), cmd, .Actions)
-    v.on_key(.Char('d'), cmd, .Save)
-    v.on_key(.Char('c'), ui.Mods { cmd: true, shift: true }, .Copy)
-    v.on_key(.Char('r'), cmd, .Reload)
-    v.on_key(.Char('q'), cmd, .Quit)
+    attach_keys(mut v, config.keys, page)
 }
 
 priv fn mark(row: Item) -> str {
@@ -133,7 +114,8 @@ priv fn draw_row(mut v: ui.View<Msg>, row: Item, i: u64, p: Page, config: Config
     let dim = label(mut v, if active { c.fg } else { c.muted }, 13.0, ui.FACE_REGULAR)
     let symbol = label(mut v, c.accent, 18.0, ui.FACE_MEDIUM)
     let title = fit(mut v, row.title, ui.Font.sized(16.0, ui.FACE_MEDIUM), 380.0)
-    let detail = fit(mut v, subtitle(row, p.mode), ui.Font.sized(13.0, ui.FACE_REGULAR), 245.0)
+    let caption = if is_fallback(p, i) { "Search here" } else { subtitle(row, p.mode) }
+    let detail = fit(mut v, caption, ui.Font.sized(13.0, ui.FACE_REGULAR), 245.0)
     v.row_ix(i, ui.Box {
         h: .Fixed(39.0), align: .Center, gap: 10.0, style: cell, pad: ui.Insets.xy(12.0, 0.0)
     }) { mut v =>
@@ -173,7 +155,7 @@ priv fn hint(mut v: ui.View<Msg>, id: str, text: str, key: str, c: Colors, msg: 
     v.row(id, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
         v.on_click(msg.clone())
         v.text("label", text, color)
-        v.col("keycap", ui.Box { w: .Hug, style: keycap }) { mut v => v.text("key", key, keycap) }
+        if !key.is_empty() { v.col("keycap", ui.Box { w: .Hug, style: keycap }) { mut v => v.text("key", key, keycap) } }
     }
 }
 
@@ -193,7 +175,7 @@ priv fn draw_panel(s: State, slots: Vec<GlyphSlot>, mut v: ui.View<Msg>) {
     let name = fit(mut v, status, ui.Font.sized(13.0, ui.FACE_SEMIBOLD), 242.0)
     v.col("panel", ui.Box { h: .Fill, style: bg }) { mut v =>
         v.row("header", ui.Box { h: .Fixed(62.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-            field(mut v, p, c)
+            field(mut v, p, s.config)
             if s.config.eye { eye(mut v, c.accent) }
         }
         divider(mut v, "top", c)
@@ -213,11 +195,15 @@ priv fn draw_panel(s: State, slots: Vec<GlyphSlot>, mut v: ui.View<Msg>) {
             v.text("mode", name, accent)
             if count != 0 { v.text("count", "${p.selected + 1} / $count", dim) }
             v.space()
-            if p.mode != .Root { hint(mut v, "close", "Back", "Esc", c, .Back) }
+            let keys = s.config.keys
+            if p.mode != .Root {
+                let back = if keys.back.is_empty() { keys.close.clone() } else { keys.back.clone() }
+                hint(mut v, "close", "Back", back, c, .Back)
+            }
             if count != 0 {
-                hint(mut v, "enter", "Select", "↵", c, .Activate)
+                hint(mut v, "enter", "Select", keys.select, c, .Activate)
                 if p.mode != .Actions {
-                    hint(mut v, "actions", "Actions", if std.os.macos() { "⌘ K" } else { "Ctrl K" }, c, .Actions)
+                    hint(mut v, "actions", "Actions", keys.actions, c, .Actions)
                 }
             }
         }

@@ -107,6 +107,7 @@ Use Ctrl on Linux and Command on macOS for the shortcuts marked **Mod**.
 | Mod-K | Filter the action menu, pin, bury, copy or open a containing folder |
 | Mod-Shift-C | Copy the selected result or path |
 | Mod-D | Save or remove the selected link |
+| Mod-B | Bury the selected app or command |
 | Mod-R | Reload settings and rebuild the index |
 | Mod-Q | Quit the portable launcher |
 
@@ -144,6 +145,12 @@ rank_by_usage = true
 keep_query = false
 link_aliases = true
 max_depth = 2
+fallbacks = ["files:search", "symbols:emoji"]
+
+[keybinds]
+next = ["down", "tab", "ctrl+n"]
+previous = ["up", "shift+tab", "ctrl+p"]
+actions = ["cmd+k"]
 
 [appearance]
 placeholder = "Search apps and commands"
@@ -172,6 +179,14 @@ max_results = 8
 ```
 
 - `work:search` opens the link group. Selecting **Sign off** copies the snippet.
+- `search.fallbacks` lists searchable commands to append when they do not
+  already match. For example, select the emoji fallback after typing
+  `sunflower` to open the picker with that query.
+- `[keybinds]` accepts arrays of shortcuts for `next`, `previous`, `page_up`,
+  `page_down`, `launch`, `actions`, `copy_result`, `save_link`, `bury`, `reload`,
+  `quit_launcher`, `back`, `clear` and `close`. On Linux, `cmd` maps to Ctrl.
+  For Escape to go back in a submenu, clear a nonempty root query, and
+  otherwise hide the launcher, set `back`, `clear` and `close` to `["escape"]`.
 - Linux scans `applications` under `XDG_DATA_HOME` and `XDG_DATA_DIRS`.
   User desktop files mask system entries by desktop ID. macOS scans app
   bundles in the system and user Applications directories and includes Finder.
