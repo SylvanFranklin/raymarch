@@ -1,0 +1,61 @@
+namespace palette
+
+test "native hidden panel receives host text, keyboard activation and FD wakeups" {
+    provide { std.sys.Host, std.os.Libc, ui.WindowHost, ui.WaylandHost, Desktop, GlyphHost } {
+        // Opt in because a live desktop and working graphics driver are required.
+        if (std.sys.Env.var("RAYMARCH_TEST_UI") ?? "") != "1" { return }
+        let sh = ui.Window.open_layer(WIDTH, HEIGHT, "Raymarch UI test", .Dark,
+            .FloatingPanel { start_hidden: true, focus: .Activating }, ui.WaylandOptions {})
+        defer sh.close()
+        assert sh.is_open()
+        let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+        defer scene.close()
+        let cfg = Config { files: false, hotkey: "" }
+        let paths = fixtures()
+        let p = Page { items: builtins(cfg), title: "Search" }
+        let panel = Panel { state: State { paths, config: cfg, history: History {}, page: p } }
+        filter_page(mut panel.state.page, panel.state.config, "/tmp")
+        place(mut sh, 137)
+        paint(mut sh, mut scene, panel, false)
+        focus(mut scene, mut panel)
+        paint(mut sh, mut scene, panel, false)
+        assert scene.focused() == find_field()
+        let chars: Vec<i32> = ['7', '+', '8']
+        for ch in chars {
+            let ev = ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0, a: ch, b: ch, t_ns: 1 }
+            assert sh.route_event(ev, mut scene, mut panel)
+            assert dispatch_messages(mut panel, sh) is .None
+            scene.invalidate()
+            paint(mut sh, mut scene, panel, false)
+        }
+        assert panel.state.page.query == "7+8"
+        assert chosen(panel.state.page).value == "15"
+        let enter = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 36, t_ns: 2 }
+        assert sh.route_event(enter, mut scene, mut panel)
+        assert panel.messages.len() == 1 && panel.messages[0] is .Activate
+        let .Copy { text, .. } = handle(mut panel.state, .Activate) else { assert false; return }
+        assert text == "15"
+        let dir = std.r#test.TempDir.new_in("/tmp", "ray")?
+        defer dir.close_quiet()
+        let path = dir.join("test.sock")?
+        let listener = std.os.unix_listen_with_mode(path, 8, 384)?
+        defer { let _ = try std.os.close(move listener) }
+        std.os.set_nonblocking(listener)?
+        let .Some(watch) = sh.watch_fd(listener.borrow().raw_fd(), WAKE) else { assert false; return }
+        defer watch.close()
+        let events = Vec.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+        for msg in ["sHello world", "t", "q"] {
+            assert send_request(path, msg)
+            let awake = false
+            for _ in 0..12 {
+                let buf = events.items.slice_mut(0, 32)
+                let n = sh.poll_window(100, mut buf, mut scene, ui.OutlineText {})
+                for i in 0..n { if events[i].kind == WAKE { awake = true } }
+                if awake { break }
+            }
+            assert awake
+            assert receive(listener) == msg
+            assert watch.rearm()
+        }
+    }
+}

@@ -3,7 +3,7 @@ BLOOD ?= blood
 OUT ?= .build/raymarch
 ARGS ?=
 
-.PHONY: build setup run test check snapshot
+.PHONY: build setup run test test-window check snapshot
 build:
 	@mkdir -p "$(dir $(OUT))"
 	$(BLOOD) build -o "$(OUT)"
@@ -16,6 +16,9 @@ run:
 
 test:
 	$(BLOOD) test
+
+test-window:
+	RAYMARCH_TEST_UI=1 BLOOD_NO_VERDICT_CACHE=1 $(BLOOD) test -k "native hidden panel"
 
 check: build
 	$(BLOOD) check

@@ -29,6 +29,11 @@ For development, `blood run -- --show` works from the repository root.
 `make build` writes `.build/raymarch`. The optional `make setup`, `make test`,
 `make check`, `make run` and `make snapshot` targets use the same workspace.
 
+With a desktop session and working renderer, run `make test-window` or
+`RAYMARCH_TEST_UI=1 BLOOD_NO_VERDICT_CACHE=1 blood test -k "native hidden panel"`.
+This checks the native window, input and local control socket in a hidden
+panel without registering a shortcut, opening results or writing the clipboard.
+
 The first launch stays running when you dismiss the palette. This keeps the
 keyboard shortcut and Linux clipboard available. From a second terminal,
 `./raymarch --toggle` shows or hides the existing window, `./raymarch --show "files"`
