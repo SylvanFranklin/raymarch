@@ -13,6 +13,7 @@ priv enum Msg {
     Back
     Clear
     Bury
+    SetAlias
     Copy
     Save
     Reload
@@ -102,6 +103,12 @@ priv fn action_page(s: State, row: Item) -> Page {
     if row.kind == .Link {
         let title = if saved(s.history, row.value) { "Remove saved link" } else { "Save link" }
         action(mut p, title, "save", row.value)
+    }
+    if can_alias(s, row) {
+        action(mut p, if row.kind == .Link { "Set alias" } else { "Set aliases" }, "alias", row.title)
+        if row.kind != .Link && s.history.aliases.contains(row.id) {
+            action(mut p, "Use configured aliases", "reset-alias", row.title)
+        }
     }
     if can_pin(row) && s.page.mode == .Root {
         action(mut p, if row.pinned { "Unpin" } else { "Pin to top" }, "pin", row.title)
@@ -205,6 +212,11 @@ priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clo
         "open" => return .Open { kind: .Path, path: row.value.clone(), id: "" }
         "parent" => return .Open { kind: .Path, path: std.path.parent(row.value) ?? "/", id: "" }
         "copy" => return .Copy { text: row.value.clone(), id: "" }
+        "alias" => edit_alias(mut s, row)
+        "reset-alias" => {
+            let _ = s.history.aliases.remove(row.id)
+            commit_choice(mut s, "Configured aliases restored")
+        }
         "pin" => {
             toggle(mut s.history.pins, row.id)
             commit_choice(mut s, if row.pinned { "Unpinned" } else { "Pinned" })
@@ -252,9 +264,11 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
             filter_page(mut s.page, s.config, s.paths.home)
         }
         .Bury => return perform(mut s, "bury")
+        .SetAlias => return perform(mut s, "alias")
         .Quit => return .Quit
         .Reload => { refresh(mut s, ""); return .None }
         .Actions => {
+            if s.page.mode == .Alias { return .None }
             if s.page.mode == .Actions { return back(mut s) }
             if total(s.page) > 0 {
                 let actions = action_page(s, chosen(s.page))
@@ -275,6 +289,7 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
 
 priv fn choose(mut s: State) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
     if total(s.page) == 0 { return .None }
+    if s.page.mode == .Alias { apply_alias(mut s); return .None }
     if s.page.mode == .Actions {
         let op = chosen(s.page).id
         let _ = back(mut s)

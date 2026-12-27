@@ -86,7 +86,9 @@ priv fn prepare(mut rows: Vec<Item>, c: Config, h: History, now: i64) {
     for i in 0..h.usage.len() { usage.insert(h.usage[i].id.clone(), i) }
     for row in mut rows {
         let key = if row.kind == .App { "app:${row.search}" } else { row.id.clone() }
-        if c.aliases.get_view(key) is .Some(names) {
+        if h.aliases.get_view(row.id) is .Some(edited) {
+            row.aliases = edited.to_owned()
+        } else if c.aliases.get_view(key) is .Some(names) {
             for a in names {
                 let alias = std.text.lower(a.trim())
                 if !alias.is_empty() { row.aliases.push(alias) }

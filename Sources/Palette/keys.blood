@@ -101,6 +101,7 @@ priv fn read_keys(t: toml.Value) -> Keymap fails { Problem } {
     bind(mut map, t, "actions", "Actions", .Actions, ["cmd+k"])?
     bind(mut map, t, "copy_result", "Copy result", .Copy, ["cmd+shift+c"])?
     bind(mut map, t, "save_link", "Save or remove link", .Save, ["cmd+d"])?
+    bind(mut map, t, "set_alias", "Edit aliases", .SetAlias, ["cmd+e"])?
     bind(mut map, t, "bury", "Bury", .Bury, ["cmd+b"])?
     bind(mut map, t, "reload", "Reload", .Reload, ["cmd+r"])?
     bind(mut map, t, "quit_launcher", "Quit Raymarch", .Quit, ["cmd+q"])?

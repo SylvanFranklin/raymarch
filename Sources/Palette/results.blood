@@ -1,7 +1,7 @@
 namespace palette
 
 @derive(Copy, Eq)
-priv enum Mode { Root, Menu, Folder, Files, Usage, Actions, Symbols }
+priv enum Mode { Root, Menu, Folder, Files, Usage, Actions, Symbols, Alias }
 
 @derive(Copy)
 priv struct Hit {
@@ -114,6 +114,10 @@ priv fn filter_page(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
     p.message = ""
     p.selected = 0
     p.offset = 0
+    if p.mode == .Alias {
+        p.hits.push(Hit { index: 0, score: 0, len: 0 })
+        return
+    }
     let q = std.text.lower(p.query.trim())
     let empty = q.is_empty()
     let root = p.mode == .Root

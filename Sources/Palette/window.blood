@@ -182,6 +182,7 @@ priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs
             }
             if !sh.route_event(ev, mut scene, mut panel) { return 0 }
             if !panel.messages.is_empty() {
+                let previous = panel.state.page.mode
                 let effect = dispatch_messages(mut panel, sh)
                 if effect is .Quit { return 0 }
                 if effect is .Hide {
@@ -189,6 +190,10 @@ priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs
                     visible = false
                 }
                 scene.invalidate()
+                if previous != .Alias && panel.state.page.mode == .Alias {
+                    paint(mut sh, mut scene, panel, false)
+                    focus(mut scene, mut panel)
+                }
             }
         }
     }

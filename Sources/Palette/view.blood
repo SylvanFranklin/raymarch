@@ -201,8 +201,9 @@ priv fn draw_panel(s: State, slots: Vec<GlyphSlot>, mut v: ui.View<Msg>) {
                 hint(mut v, "close", "Back", back, c, .Back)
             }
             if count != 0 {
-                hint(mut v, "enter", "Select", keys.select, c, .Activate)
-                if p.mode != .Actions {
+                let selection = if p.mode == .Alias { "Save" } else { "Select" }
+                hint(mut v, "enter", selection, keys.select, c, .Activate)
+                if p.mode != .Actions && p.mode != .Alias {
                     hint(mut v, "actions", "Actions", keys.actions, c, .Actions)
                 }
             }

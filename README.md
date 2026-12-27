@@ -107,6 +107,7 @@ Use Ctrl on Linux and Command on macOS for the shortcuts marked **Mod**.
 | Mod-K | Filter the action menu, pin, bury, copy or open a containing folder |
 | Mod-Shift-C | Copy the selected result or path |
 | Mod-D | Save or remove the selected link |
+| Mod-E | Edit aliases for the current app, command or web link |
 | Mod-B | Bury the selected app or command |
 | Mod-R | Reload settings and rebuild the index |
 | Mod-Q | Quit the portable launcher |
@@ -183,7 +184,7 @@ max_results = 8
   already match. For example, select the emoji fallback after typing
   `sunflower` to open the picker with that query.
 - `[keybinds]` accepts arrays of shortcuts for `next`, `previous`, `page_up`,
-  `page_down`, `launch`, `actions`, `copy_result`, `save_link`, `bury`, `reload`,
+  `page_down`, `launch`, `actions`, `copy_result`, `save_link`, `set_alias`, `bury`, `reload`,
   `quit_launcher`, `back`, `clear` and `close`. On Linux, `cmd` maps to Ctrl.
   For Escape to go back in a submenu, clear a nonempty root query, and
   otherwise hide the launcher, set `back`, `clear` and `close` to `["escape"]`.
@@ -201,10 +202,13 @@ max_results = 8
 - `[commands] disabled` and `[buried] commands` accept command IDs.
   `[buried] apps` takes app names. Theme keys include `background`,
   `foreground`, `dimmed`, `selection`, `border` and `accent`.
-- Usage, pins, hidden items and bookmarks go in
+- Usage, alias edits, pins, hidden items and bookmarks go in
   `$XDG_DATA_HOME/raymarch/portable.json` (normally under `~/.local/share`).
   A new profile starts with supported web links from a neighboring
   `links.json`. The original links and usage files are left untouched.
+  Mod-E takes a comma-separated list for apps and commands or one alias for
+  a link. Choose **Use configured aliases** in Actions to remove a local
+  override and use the TOML entries again.
 
 ## Scope of this branch
 

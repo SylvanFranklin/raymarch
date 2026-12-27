@@ -20,6 +20,7 @@ priv struct History {
     links: Vec<Bookmark> = []
     pins: Vec<str> = []
     hidden: Vec<str> = []
+    aliases: Map<str, Vec<str>> = Map.new()
 }
 
 // Same three-day half-life and bounded match bonus as UsageStats.
@@ -51,13 +52,19 @@ priv fn toggle_link(mut h: History, url: str, alias: str) {
         h.links.retain { link => link.url != url }
         return
     }
-    if !alias.is_empty() {
-        let folded = std.text.lower(alias)
-        for link in mut h.links {
-            if std.text.lower(link.alias) == folded { link.alias = "" }
-        }
+    set_link_alias(mut h, url, alias)
+}
+
+priv fn set_link_alias(mut h: History, url: str, alias: str) {
+    let folded = std.text.lower(alias)
+    let present = false
+    for link in mut h.links {
+        if link.url == url {
+            link.alias = alias.clone()
+            present = true
+        } else if !alias.is_empty() && std.text.lower(link.alias) == folded { link.alias = "" }
     }
-    h.links.push(Bookmark { url: url.clone(), alias: alias.clone() })
+    if !present { h.links.push(Bookmark { url: url.clone(), alias: alias.clone() }) }
 }
 
 priv fn toggle(mut ids: Vec<str>, id: str) {

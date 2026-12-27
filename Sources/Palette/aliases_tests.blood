@@ -1,0 +1,48 @@
+namespace palette
+
+test "aliases persist in the portable profile and never edit a shared TOML file" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let paths = fixtures()
+            let config = """
+                [aliases.commands]
+                "symbols:emoji" = "smile"
+                "links:search" = ["web", "sites"]
+                """
+            assert (try std.sys.write_text(paths.config, config)).is_ok()
+            let s = load_state(paths, "smile")?
+            assert chosen(s.page).id == "symbols:emoji"
+            let _ = handle(mut s, .SetAlias)
+            assert s.page.mode == .Alias && s.page.query == "smile"
+            let _ = handle(mut s, .Edit("face, Web, FACE"))
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Root
+            let fresh = load_state(paths, "web")?
+            let entry = chosen(fresh.page)
+            assert entry.id == "symbols:emoji" && entry.aliases.len() == 2
+            assert chosen(load_state(paths, "sites")?.page).id == "links:search"
+            assert (std.sys.Fs.read_text(paths.config) ?? "") == config
+            let _ = perform(mut fresh, "reset-alias")
+            assert chosen(load_state(paths, "smile")?.page).id == "symbols:emoji"
+        }
+    }
+}
+
+test "setting a link alias saves a URL once and editing it never removes the link" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let paths = fixtures()
+            let s = load_state(paths, "https://www.example.org")?
+            let _ = handle(mut s, .SetAlias)
+            let _ = handle(mut s, .Edit("Project docs"))
+            let _ = handle(mut s, .Activate)
+            let again = load_state(paths, "project docs")?
+            assert chosen(again.page).value == "https://www.example.org"
+            let _ = handle(mut again, .SetAlias)
+            assert again.page.query == "Project docs"
+            let _ = handle(mut again, .Edit(""))
+            let _ = handle(mut again, .Activate)
+            assert again.history.links.len() == 1 && again.history.links[0].alias.is_empty()
+        }
+    }
+}

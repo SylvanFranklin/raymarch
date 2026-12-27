@@ -1,0 +1,58 @@
+namespace palette
+
+priv fn can_alias(s: State, row: Item) -> bool {
+    (s.page.mode == .Root && can_pin(row)) || (row.kind == .Link && s.config.link_aliases)
+}
+
+priv fn edit_alias(mut s: State, row: Item) needs { std.sys.Fs } {
+    if !can_alias(s, row) { return }
+    let link = row.kind == .Link
+    let text = std.text.join(row.aliases, ", ")
+    if link {
+        for bookmark in s.history.links {
+            if bookmark.url == row.value { text = bookmark.alias.clone(); break }
+        }
+    }
+    let prompt = if link { "Link alias" } else { "Aliases separated by commas" }
+    let p = Page { mode: .Alias, title: prompt, query: text }
+    let label = if link && !saved(s.history, row.value) { "Save link with alias" } else { "Update aliases" }
+    action(mut p, label, "apply", row.title)
+    push_page(mut s, move p)
+}
+
+priv fn alias_list(input: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for piece in input.split(",") {
+        let name = std.text.lower(piece.trim())
+        if !name.is_empty() && !names.contains(name) { names.push(name) }
+    }
+    names
+}
+
+// One local override per item. Empty overrides intentionally mask aliases
+// from a shared TOML file. "Use configured aliases" removes the override.
+priv fn set_aliases(mut h: History, rows: Vec<Item>, target: str, names: Vec<str>) {
+    for item in rows {
+        if item.id == target || item.aliases.is_empty() || !can_pin(item) { continue }
+        let kept = item.aliases.clone()
+        kept.retain { alias => !names.contains(alias) }
+        if kept.len() != item.aliases.len() { h.aliases.insert(item.id.clone(), kept) }
+    }
+    h.aliases.insert(target.clone(), names.clone())
+}
+
+priv fn apply_alias(mut s: State) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    if s.stack.is_empty() { return }
+    let value = s.page.query.trim()
+    if value.len() > 512 { s.page.message = "Alias too long"; return }
+    let parent = s.stack[s.stack.len() - 1]
+    if total(parent) == 0 { return }
+    let target = chosen(parent)
+    if target.kind == .Link {
+        set_link_alias(mut s.history, target.value, value)
+    } else {
+        let names = alias_list(value)
+        set_aliases(mut s.history, parent.items, target.id, names)
+    }
+    commit_choice(mut s, if value.is_empty() { "Aliases cleared" } else { "Aliases saved" })
+}
