@@ -295,8 +295,8 @@ extension Config {
     enabled = false
 
     # Hemogram: hemogram:open audits the memory of the running apps, with islands around the launcher.
-    # Needs a build with Blood and the extensions/hemogram submodule. Enter on an app opens it, and the quit
-    # and force_quit keybinds work on it.
+    # The Homebrew app has it; a build needs Blood and the extensions/hemogram submodule. Enter on an app
+    # opens it, and the quit and force_quit keybinds work on it.
     [extensions.hemogram]
     enabled = false
     refresh = 1.5        # seconds between samples while it is open

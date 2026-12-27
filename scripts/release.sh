@@ -16,6 +16,12 @@ REPO=${REPO:-SylvanFranklin/raymarch}
   exit 1
 }
 
+# Without this checkout the build has no hemogram command, and nothing says so.
+[ -e extensions/hemogram/.git ] || {
+  echo "release: run git submodule update --init -- extensions/hemogram first" >&2
+  exit 1
+}
+
 OUT=.build/release-app
 EMPTY=$(mktemp -d)
 BUILD=$(XDG_CONFIG_HOME="$EMPTY" SIGN_IDENTITY=self scripts/bundle.sh "$OUT")

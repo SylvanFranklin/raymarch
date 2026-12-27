@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <title>Raymarch: Hemogram</title>
+  <rect width="128" height="128" rx="27" fill="#DC143C"/>
+  <g stroke="#17251C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M64 60V116"/>
+    <ellipse cx="64" cy="79" rx="35" ry="9"/>
+    <ellipse cx="64" cy="102" rx="20" ry="6"/>
+    <path d="M64 11C58 21 46 31 46 42a18 18 0 0 0 36 0C82 31 70 21 64 11Z" fill="#F3F0DC"/>
+    <path d="M55 43a9 9 0 0 0 9 9"/>
+  </g>
+</svg>

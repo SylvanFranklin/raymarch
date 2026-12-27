@@ -54,9 +54,11 @@ Press `⌥Space` and run **Copy Slug**.
 | <a href="https://github.com/SylvanFranklin/raymarch-transcribe"><img src="assets/icons/transcribe.svg" width="64" alt=""></a> | [Raymarch: Transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | Dictate on device with `transcribe:record`. |
 | <a href="https://github.com/SylvanFranklin/raymarch-cursor-fx"><img src="assets/icons/cursor.svg" width="64" alt=""></a> | [Raymarch: Cursor](https://github.com/SylvanFranklin/raymarch-cursor-fx) | Choose Tentacle or another effect with `cursor:effects`. |
 | <img src="assets/icons/vault.svg" width="64" alt=""> | [Raymarch: Vault](docs/reference.md#raymarch-vault) | Find a saved login with `passwords:search`. |
+| <img src="assets/icons/hemogram.svg" width="64" alt=""> | [Raymarch: Hemogram](docs/reference.md#raymarch-hemogram) | Audit apps, memory, core clocks and the battery with `hemogram:open`. |
 
 See the [installation and shortcut guide](docs/reference.md#raymarch-cursor-fx).
-For development, `git submodule update --init --recursive` checks out the pinned
-repositories. Each companion keeps its own Git history. Vault source is private.
+Hemogram is part of the Homebrew app. For development,
+`git submodule update --init extensions/transcribe extensions/cursor-fx` checks out the pinned
+repositories. Each companion keeps its own Git history. Vault and Hemogram source is private.
 
 [MIT](LICENSE)

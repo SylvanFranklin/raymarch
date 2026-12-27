@@ -10,7 +10,6 @@
 | Caffeinate | `macos:caffeinate` | Keep the Mac and its display awake. It stays on through a restart of Raymarch, until you run it again or click the cup in the menu bar. |
 | Spotify | `spotify:play_pause` | Toggle playback. |
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
-| Hemogram | `hemogram:open` | Audit the memory of running apps, with charts and a diagnosis in islands around the launcher. Turn on `[extensions.hemogram]`. Needs Blood and `git submodule update --init extensions/hemogram` before the build. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
 | App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Review its files before removal. For a Homebrew cask, Raymarch also runs `brew uninstall --zap --force`. |
 | Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |
@@ -18,14 +17,26 @@
 
 ## Plugins
 
-Each companion is a separate program with its own releases. Install one with Homebrew, then turn on
-its extension in `raymarch:extensions`. Raymarch works without any of them.
+Each companion is a separate program with its own releases, except Hemogram, which is part of the
+Homebrew app. Install one with Homebrew, then turn on its extension in `raymarch:extensions`.
+Raymarch works without any of them.
 
 | Plugin | Install | Extension | Use |
 | --- | --- | --- | --- |
 | Raymarch: Vault | `brew install sylvanfranklin/raymarch/raymarch-vault` | `[extensions.passwords]` | A password manager. It syncs across your tailnet and fills logins in Chromium browsers. |
 | [Raymarch: Transcribe](https://github.com/SylvanFranklin/raymarch-transcribe) | `brew install sylvanfranklin/raymarch/raymarch-transcribe` | `[extensions.transcribe]` | Dictation on device. The first model download is about 820 MB. |
 | [Raymarch: Cursor](https://github.com/SylvanFranklin/raymarch-cursor-fx) | `brew install sylvanfranklin/raymarch/raymarch-cursor-fx` | `[extensions.cursor]` | Six click-through cursor effects for macOS 14 and later. |
+| Raymarch: Hemogram | In the Homebrew app | `[extensions.hemogram]` | An audit of running apps, memory, core clocks and the battery. |
+
+<a id="raymarch-hemogram"></a>
+
+### Raymarch: Hemogram
+
+The Homebrew app includes Hemogram. Turn on **hemogram** in `raymarch:extensions`, then run
+`hemogram:open`. The launcher lists the running apps by memory. Islands around it show the memory,
+CPU cores, core clocks, battery and a diagnosis. Smaller screens show fewer islands.
+
+The source of Hemogram is not public, so a build from a clone of this repository does not have the command.
 
 <a id="raymarch-vault"></a>
 
