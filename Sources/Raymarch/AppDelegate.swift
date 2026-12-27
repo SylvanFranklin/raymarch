@@ -101,6 +101,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watchConfig()
         reloadLua()
         rescan()
+        Caffeinate.onFailure = { [unowned self] message in
+            // At a restart, or by hotkey, there is no launcher to show it in.
+            if panel.isVisible { panel.showStatus(message) } else {
+                Task {
+                    do { try await ScriptCommands.notify("Caffeinate is off", output: message) }
+                    catch { NSLog("raymarch: \(error)") }
+                }
+            }
+        }
+        if !CommandLine.arguments.contains(where: ["--snapshot", "--bench"].contains) { Caffeinate.restore() }
         if CommandLine.arguments.contains("--show") { panel.present(startMode) }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             snapshot(to: CommandLine.arguments[i + 1])

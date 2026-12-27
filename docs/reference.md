@@ -7,6 +7,7 @@
 | Symbols | `symbols:emoji`, `symbols:unicode` | Find a character by name or code point. Press `Return` to paste or `⌘C` to copy. |
 | Clipboard | `clipboard:history`, `clipboard:typewrite` | Paste an earlier copy or type the clipboard as keystrokes. |
 | macOS | `macos:procs`, `macos:ports` | Find a process by CPU use or see which process owns a port. |
+| Caffeinate | `macos:caffeinate` | Keep the Mac and its display awake. It stays on through a restart of Raymarch, until you run it again or click the cup in the menu bar. |
 | Spotify | `spotify:play_pause` | Toggle playback. |
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
