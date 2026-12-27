@@ -10,6 +10,10 @@ Type an app name, an alias, a file, a URL or a calculation. Press Enter to open
 the selection or copy the answer. The same Blood code handles search, settings,
 history, the window, input, drawing and desktop integration on both platforms.
 
+**Experimental and untested on physical Linux desktops.** Linux testing so
+far has used virtual machines. See [Install on Linux](#install-on-linux)
+for the X11 and Wayland setup.
+
 ## Build and run
 
 Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
@@ -40,8 +44,8 @@ keyboard shortcut and Linux clipboard available. From a second terminal,
 opens with a selected query, and `./raymarch --quit` ends the session. Use
 `--background` in your desktop's startup applications to start hidden.
 
-- **Linux** — Bind an absolute path such as `/home/me/bin/raymarch --toggle`
-  to a desktop shortcut. For Sway, use `bindsym Mod1+space exec /home/me/bin/raymarch --toggle`.
+- **Linux** — Bind an absolute path such as `/home/me/.local/bin/raymarch --toggle`
+  to a desktop shortcut. For Sway, use `bindsym Mod1+space exec /home/me/.local/bin/raymarch --toggle`.
   On Wayland the launcher uses layer-shell when available. Other compositors
   manage placement and focus as a regular window.
 - **macOS** — Option-Space toggles the running launcher. If another app owns
@@ -52,12 +56,16 @@ To try this branch with empty settings and history, set `XDG_CONFIG_HOME`
 and `XDG_DATA_HOME` to absolute temporary directories for the launcher
 and any control commands.
 
-## Linux dependencies
+## Install on Linux
+
+Start in the root of a `port/linux-blood` checkout. No submodules are required.
+
+### Linux dependencies
 
 The Linux window uses Blood's [UI package](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/ui),
 Clang 19 or newer, wgpu-native v29 and a Vulkan driver. GIO reads desktop
 entries and opens apps, files and web links. Pango and Cairo draw emoji.
-These packages worked on Debian 13 with X11 and Wayland.
+The following package names are for Debian 13.
 
 ```sh
 sudo apt-get update
@@ -65,6 +73,17 @@ sudo apt-get install git ca-certificates curl unzip clang lld pkg-config \
   libglib2.0-dev libpango1.0-dev libcairo2-dev libwayland-dev libxkbcommon-dev \
   libxcb1-dev libxcb-randr0-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
   libvulkan1 mesa-vulkan-drivers fonts-dejavu-core fonts-noto-color-emoji
+```
+
+If you need Blood, download the [official installer](https://github.com/anomalyco/blood/blob/v0.0.25/tools/install/install.sh)
+and install the version pinned by this checkout.
+
+```sh
+mkdir -p .build
+curl -fL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh \
+  -o .build/install-blood.sh && sh .build/install-blood.sh --version 0.0.25
+export PATH="$HOME/.blood/bin:$PATH"
+blood --version
 ```
 
 If your distribution lacks wgpu-native v29, the following installs the
@@ -93,6 +112,22 @@ graphics headers, in which case opening a window or saving a snapshot fails.
   sudo ldconfig
 )
 ```
+
+### Install the launcher
+
+Build the launcher, check the app index and install it for your user.
+
+```sh
+blood pkg fetch
+blood build --release -o ./raymarch
+./raymarch --check
+mkdir -p "$HOME/.local/bin"
+install -m 755 ./raymarch "$HOME/.local/bin/raymarch"
+"$HOME/.local/bin/raymarch" --show
+```
+
+Escape hides the palette. Bind `/home/me/.local/bin/raymarch --toggle` to a
+desktop shortcut, replacing `/home/me` with your home directory. Ctrl-Q quits.
 
 ## Using the palette
 
