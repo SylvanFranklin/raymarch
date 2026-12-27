@@ -8,7 +8,8 @@
 
 ## Install
 
-Choose one build. Both open with `⌥Space` and run the same Lua commands.
+On macOS, both builds open with `⌥Space` and run the same Lua commands.
+For the experimental Blood port, see [Linux](#linux).
 
 ### Blood · Apple silicon
 
@@ -29,6 +30,45 @@ git clone https://github.com/SylvanFranklin/raymarch.git
 cd raymarch
 make USE_BLOOD=0 install
 ```
+
+### Linux
+
+**Experimental and untested on physical Linux desktops.** We’ve checked
+X11 and Wayland in Linux virtual machines. The Blood port omits Lua
+commands and macOS plugins.
+
+Clone the `port/linux-blood` branch from either mirror.
+
+**GitHub**
+
+```sh
+git clone --branch port/linux-blood --single-branch https://github.com/SylvanFranklin/raymarch.git raymarch-linux
+cd raymarch-linux
+```
+
+**Tangled**
+
+```sh
+git clone --branch port/linux-blood --single-branch https://knot1.tangled.sh/sylvan.tngl.sh/raymarch raymarch-linux
+cd raymarch-linux
+```
+
+Follow the Linux dependency instructions on [GitHub](https://github.com/SylvanFranklin/raymarch/tree/port/linux-blood#linux-dependencies)
+or [Tangled](https://tangled.org/sylvan.tngl.sh/raymarch/tree/port/linux-blood#linux-dependencies).
+They cover Blood 0.0.25, Clang 19+, wgpu-native v29, Vulkan and the Debian 13
+packages. Then build and launch Raymarch from the checkout.
+
+```sh
+blood pkg fetch
+blood build --release -o ./raymarch
+./raymarch --check
+mkdir -p "$HOME/.local/bin"
+install -m 755 ./raymarch "$HOME/.local/bin/raymarch"
+"$HOME/.local/bin/raymarch" --show
+```
+
+Bind `/home/me/.local/bin/raymarch --toggle` to a desktop shortcut, replacing
+`/home/me` with your home directory. Escape hides the palette. Ctrl-Q quits.
 
 ## Write a Lua command
 
