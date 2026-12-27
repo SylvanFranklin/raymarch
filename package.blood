@@ -1,0 +1,4 @@
+Package {
+    name: "raymarch"
+    entry: "palette.main"
+}

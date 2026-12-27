@@ -1,0 +1,225 @@
+namespace palette
+
+priv const WIDTH: f32 = 750.0
+priv const HEIGHT: f32 = 474.0
+
+priv struct Panel {
+    state: State
+    messages: Vec<Msg> = []
+    slots: Vec<GlyphSlot> = []
+}
+
+priv fn find_field() -> ui.Id { ui.key("panel").child("header").child("query") }
+
+impl ui.App<Msg> for Panel {
+    fn draw(p: Panel, mut v: ui.View<Msg>) { draw_panel(p.state, p.slots, mut v) }
+
+    fn on(mut p: Panel, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if msg is .Focus { cmds.focus(find_field()); return }
+        if msg is .Click || msg is .Back || msg is .Activate || msg is .Actions { cmds.focus(find_field()) }
+        if msg is .Edit(text) { p.state.page.query = text.clone() }
+        p.messages.push(msg.clone())
+    }
+}
+
+priv fn color_of(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+priv fn label(mut v: ui.View<Msg>, rgb: u32, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color_of(rgb)), font: ui.Font.sized(size, face) })
+}
+
+priv fn eye(mut v: ui.View<Msg>, rgb: u32) {
+    let stroke = ui.canvas.StrokeStyle { width: 1.6, ink: color_of(rgb) }
+    v.canvas("eye", ui.Size { w: 36.0, h: 32.0 }) { mut c, _ =>
+        let left = ui.canvas.Pt.new(2.0, 16.0)
+        let right = ui.canvas.Pt.new(34.0, 16.0)
+        c.quad_bezier(left, ui.canvas.Pt.new(18.0, -2.0), right, stroke)
+        c.quad_bezier(left, ui.canvas.Pt.new(18.0, 34.0), right, stroke)
+        c.arc(ui.canvas.Pt.new(18.0, 16.0), 6.0, 0.0, 6.283185, stroke)
+        c.arc(ui.canvas.Pt.new(18.0, 16.0), 1.6, 0.0, 6.283185, ui.canvas.StrokeStyle { width: 3.2, ink: stroke.ink })
+    }
+}
+
+priv fn field(mut v: ui.View<Msg>, page: Page, colors: Colors) {
+    let style = v.style(ui.Style {
+        bg: .Some(color_of(colors.bg)), color: .Some(color_of(colors.fg))
+        border_w: 0.0, border: .Some(color_of(colors.bg))
+    })
+    let spec = ui.FieldSpec { h: .Fixed(42.0), style, font: .Some(ui.Font.sized(20.0, ui.FACE_REGULAR)) }
+    v.field("query", page.title, page.query, spec) { move q => .Edit(move q) }
+    let plain = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    v.on_key(.Down, plain, .Next)
+    v.on_key(.Up, plain, .Previous)
+    v.on_key(.PageDown, plain, .PageDown)
+    v.on_key(.PageUp, plain, .PageUp)
+    v.on_key(.Tab, plain, .Next)
+    v.on_key(.Tab, ui.Mods { shift: true }, .Previous)
+    v.on_key(.Enter, plain, .Activate)
+    v.on_key(.Escape, plain, .Back)
+    v.on_key(.Char('n'), ui.Mods { ctrl: true }, .Next)
+    v.on_key(.Char('p'), ui.Mods { ctrl: true }, .Previous)
+    if std.os.linux() {
+        v.on_key(.Char('n'), cmd, .Next)
+        v.on_key(.Char('p'), cmd, .Previous)
+    }
+    v.on_key(.Char('k'), cmd, .Actions)
+    v.on_key(.Char('d'), cmd, .Save)
+    v.on_key(.Char('c'), ui.Mods { cmd: true, shift: true }, .Copy)
+    v.on_key(.Char('r'), cmd, .Reload)
+    v.on_key(.Char('q'), cmd, .Quit)
+}
+
+priv fn mark(row: Item) -> str {
+    match row.kind {
+        .App => if row.title.is_empty() { "•" } else { row.title[0..std.text.next_grapheme(row.title, 0)].clone() }
+        .Group | .Link => "↗"
+        .File => "≡"
+        .Folder => "▸"
+        .Snippet => "¶"
+        .Answer => "="
+        .Help => "?"
+        .Action => "→"
+        .Symbol => row.value.clone()
+        .Command => match row.id {
+            "raymarch:usage" => "▥"
+            "raymarch:reload" => "↻"
+            "raymarch:quit" => "×"
+            "raymarch:settings" => "⚙"
+            "symbols:emoji" => "☺"
+            "symbols:unicode" => "Ω"
+            "files:search" => "≡"
+            "links:search" => "↗"
+            "raymarch:keybinds" => "↵"
+            _ => "↑"
+        }
+    }
+}
+
+priv fn subtitle(row: Item, mode: Mode) -> str {
+    if mode == .Usage { return row.detail.clone() }
+    match row.kind {
+        .App => "Application"
+        .File => "File"
+        .Folder => "Folder"
+        .Answer => "Copy result"
+        .Link => if row.title == row.value { "Open link" } else { row.value.clone() }
+        _ => row.detail.clone()
+    }
+}
+
+priv fn fit(mut v: ui.View<Msg>, input: str, font: ui.Font, width: f32) -> str {
+    let safe = field_text(input[0..input.floor_char_boundary(std.num.min(input.len(), 512))])
+    if safe.len() == input.len() && v.measure_text(safe, font) <= width { return safe }
+    let end: u64 = 0
+    while end < safe.len() {
+        let next = std.text.next_grapheme(safe, end)
+        if v.measure_text(safe[0..next], font) > width - 16.0 { break }
+        end = next
+    }
+    "${safe[0..end]}…"
+}
+
+priv fn draw_row(mut v: ui.View<Msg>, row: Item, i: u64, p: Page, config: Config, slots: Vec<GlyphSlot>) {
+    let c = config.colors
+    let active = i == p.selected
+    let bg = color_of(c.selection)
+    let cell = v.style(ui.Style {
+        bg: if active { .Some(bg) } else { .None }
+        hover_bg: .Some(if active { bg } else { bg.scale_alpha(0.45) })
+        radius: 7.0, clip_children: true
+    })
+    let ink = label(mut v, c.fg, 16.0, ui.FACE_MEDIUM)
+    let dim = label(mut v, if active { c.fg } else { c.muted }, 13.0, ui.FACE_REGULAR)
+    let symbol = label(mut v, c.accent, 18.0, ui.FACE_MEDIUM)
+    let title = fit(mut v, row.title, ui.Font.sized(16.0, ui.FACE_MEDIUM), 380.0)
+    let detail = fit(mut v, subtitle(row, p.mode), ui.Font.sized(13.0, ui.FACE_REGULAR), 245.0)
+    v.row_ix(i, ui.Box {
+        h: .Fixed(39.0), align: .Center, gap: 10.0, style: cell, pad: ui.Insets.xy(12.0, 0.0)
+    }) { mut v =>
+        v.on_click(.Click(i))
+        let size = ui.Size { w: 24.0, h: 24.0 }
+        let j = i - p.offset
+        if std.os.macos() && (row.kind == .Symbol || (row.kind == .App && config.show_icons)) {
+            let icon = ui.IconSpec {
+                kind: if row.kind == .App { .File } else { .Emoji }
+                tint: .Native { alpha: 1.0 }
+            }
+            v.icon("icon", row.value, size, icon)
+        } else if j < slots.len() && !slots[j].image.is_none()
+            && ((row.kind == .Symbol && !slots[j].app && slots[j].text == row.value) ||
+                (row.kind == .App && config.show_icons && slots[j].app && slots[j].text == row.icon)) {
+            v.image("icon", size, slots[j].image)
+        } else if config.show_icons || row.kind == .Symbol {
+            v.text_box("icon", mark(row), .Fixed(24.0), .Hug, symbol)
+        }
+        v.text("name", title, ink)
+        if row.pinned { v.text("pinned", "★", dim) }
+        v.space()
+        v.text("detail", detail, dim)
+    }
+}
+
+priv fn divider(mut v: ui.View<Msg>, key: str, c: Colors) {
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(color_of(c.border)) }) })
+}
+
+priv fn hint(mut v: ui.View<Msg>, id: str, text: str, key: str, c: Colors, msg: Msg) {
+    let color = label(mut v, c.muted, 13.0, ui.FACE_MEDIUM)
+    let keycap = v.style(ui.Style {
+        color: .Some(color_of(c.fg)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+        pad: ui.Insets.xy(5.0, 2.0), border_w: 1.0, border: .Some(color_of(c.border)), radius: 4.0
+    })
+    v.row(id, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.on_click(msg.clone())
+        v.text("label", text, color)
+        v.col("keycap", ui.Box { w: .Hug, style: keycap }) { mut v => v.text("key", key, keycap) }
+    }
+}
+
+priv fn draw_panel(s: State, slots: Vec<GlyphSlot>, mut v: ui.View<Msg>) {
+    let p = s.page
+    let c = s.config.colors
+    let bg = v.style(ui.Style {
+        bg: .Some(color_of(c.bg)), radius: 12.0, clip_children: true
+        border_w: 1.0, border: .Some(color_of(c.border))
+    })
+    let dim = label(mut v, c.muted, 13.0, ui.FACE_MEDIUM)
+    let accent = label(mut v, c.accent, 13.0, ui.FACE_SEMIBOLD)
+    let count = total(p)
+    let end = std.num.min(count, p.offset + VISIBLE)
+    let status = if !p.message.is_empty() { p.message.clone() }
+                 else if p.mode == .Root { "Raymarch" } else { p.title.clone() }
+    let name = fit(mut v, status, ui.Font.sized(13.0, ui.FACE_SEMIBOLD), 242.0)
+    v.col("panel", ui.Box { h: .Fill, style: bg }) { mut v =>
+        v.row("header", ui.Box { h: .Fixed(62.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+            field(mut v, p, c)
+            if s.config.eye { eye(mut v, c.accent) }
+        }
+        divider(mut v, "top", c)
+        v.col("list", ui.Box { h: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
+            if count == 0 {
+                v.space()
+                v.row("empty", ui.Box { justify: .Center }) { mut v =>
+                    let message = if p.query.is_empty() { p.title.clone() } else { "No matches" }
+                    v.text("message", message, dim)
+                }
+                v.space()
+            }
+            for i in p.offset..end { draw_row(mut v, result_at(p, i), i, p, s.config, slots) }
+        }
+        divider(mut v, "bottom", c)
+        v.row("footer", ui.Box { h: .Fixed(43.0), align: .Center, gap: 14.0, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            v.text("mode", name, accent)
+            if count != 0 { v.text("count", "${p.selected + 1} / $count", dim) }
+            v.space()
+            if p.mode != .Root { hint(mut v, "close", "Back", "Esc", c, .Back) }
+            if count != 0 {
+                hint(mut v, "enter", "Select", "↵", c, .Activate)
+                if p.mode != .Actions {
+                    hint(mut v, "actions", "Actions", if std.os.macos() { "⌘ K" } else { "Ctrl K" }, c, .Actions)
+                }
+            }
+        }
+    }
+}

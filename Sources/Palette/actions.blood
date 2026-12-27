@@ -1,0 +1,288 @@
+namespace palette
+
+priv enum Msg {
+    Focus
+    Edit(str)
+    Next
+    Previous
+    PageDown
+    PageUp
+    Click(u64)
+    Activate
+    Actions
+    Back
+    Copy
+    Save
+    Reload
+    Quit
+}
+
+priv enum Effect {
+    None
+    Hide
+    Quit
+    Open { kind: Target, path: str, id: str }
+    Copy { text: str, id: str }
+}
+
+priv fn push_page(mut s: State, move page: Page) needs { std.sys.Fs } {
+    filter_page(mut page, s.config, s.paths.home)
+    s.stack.push(std.mem.replace(mut s.page, move page))
+}
+
+priv fn back(mut s: State) -> Effect {
+    let .Ok(page) = try s.stack.pop() else { return .Hide }
+    s.page = move page
+    .None
+}
+
+priv fn root(mut s: State) {
+    let .Ok(page) = try s.stack.swap_remove(0) else { return }
+    s.page = move page
+    s.stack.clear()
+}
+
+priv fn remember(mut s: State, id: str) needs { std.sys.Clock, std.sys.Fs } {
+    if id.is_empty() { return }
+    record_usage(mut s.history, id, now())
+    if !save_history(s.paths, s.history) { s.page.message = "Could not save usage" }
+}
+
+priv fn refresh(mut s: State, query: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    let updated = load_state(s.paths, query) catch {
+        Problem { message } => { s.page.message = message.clone(); return }
+    }
+    s = move updated
+}
+
+priv fn commit_choice(mut s: State, message: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    if !save_history(s.paths, s.history) {
+        s.page.message = "Could not save changes"
+        return
+    }
+    root(mut s)
+    let query = s.page.query.clone()
+    refresh(mut s, query)
+    s.page.message = message.clone()
+}
+
+priv fn shortcut_rows() -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let mod_key = if std.os.macos() { "Command" } else { "Ctrl" }
+    for line in ["Next result|Down or Tab", "Previous result|Up or Shift + Tab",
+                 "Run or open|Enter", "Go back or close|Esc", "Actions|$mod_key + K",
+                 "Copy result|$mod_key + Shift + C", "Save or remove link|$mod_key + D",
+                 "Reload|$mod_key + R", "Quit|$mod_key + Q"] {
+        let keys = line.split("|")
+        rows.push(indexed(Item { kind: .Help, title: keys[0].clone(), detail: keys[1].clone(), value: keys[1].clone() }))
+    }
+    rows
+}
+
+priv fn browse(mut s: State, path: str) needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(path) else {
+        s.page.message = "Cannot read $path"
+        return
+    }
+    let p = Page { title: path.clone(), mode: .Folder }
+    for entry in entries {
+        if entry.name.starts_with(".") { continue }
+        if entry.kind != .Dir && entry.kind != .File { continue }
+        p.items.push(file_item(std.path.join(path, entry.name), entry.name, entry.kind == .Dir))
+    }
+    push_page(mut s, move p)
+}
+
+priv fn can_pin(row: Item) -> bool {
+    row.kind == .Command || row.kind == .Group || row.kind == .App || row.kind == .Snippet
+}
+
+priv fn action(mut p: Page, title: str, id: str, detail: str) {
+    p.items.push(indexed(Item { kind: .Action, id: id.clone(), title: title.clone(), detail: detail.clone(), value: id.clone() }))
+}
+
+priv fn action_page(s: State, row: Item) -> Page {
+    let p = Page { mode: .Actions, title: row.title.clone() }
+    action(mut p, "Run selection", "run", row.title)
+    if row.kind == .Folder {
+        action(mut p, "Open in file manager", "open", row.value)
+    }
+    if row.kind == .App || row.kind == .File || row.kind == .Folder {
+        action(mut p, "Open containing folder", "parent", row.value)
+    }
+    if row.kind == .Link {
+        let title = if saved(s.history, row.value) { "Remove saved link" } else { "Save link" }
+        action(mut p, title, "save", row.value)
+    }
+    if can_pin(row) && s.page.mode == .Root {
+        action(mut p, if row.pinned { "Unpin" } else { "Pin to top" }, "pin", row.title)
+        if row.id != "raymarch:dredge" { action(mut p, "Bury", "bury", "Restore with raymarch:dredge") }
+    }
+    action(mut p, "Copy", "copy", if row.kind == .Snippet { "Snippet" } else { row.value.clone() })
+    p
+}
+
+priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    let p = Page { mode: .Menu, title: row.title.clone() }
+    match row.id {
+        "raymarch:quit" => return .Quit
+        "raymarch:reload" => { refresh(mut s, ""); return .None }
+        "raymarch:keybinds" => p.items = shortcut_rows()
+        "raymarch:settings" => {
+            let path = s.paths.config.clone()
+            if !(std.sys.Fs.exists(path) ?? true) {
+                let parent = std.path.parent(path) ?? "."
+                let created = try std.sys.Fs.make_dir_all(parent)
+                let write = try std.sys.write_text(path, "# Raymarch\n[search]\nrank_by_usage = true\n")
+                if created.is_err() || write.is_err() {
+                    s.page.message = "Cannot create $path"
+                    return .None
+                }
+            }
+            return .Open { kind: .Path, path, id: row.id.clone() }
+        }
+        "raymarch:dredge" => {
+            for r in s.page.items {
+                if r.hidden {
+                    p.items.push(indexed(Item { kind: .Action, id: "restore", title: r.title.clone(), detail: "Restore", value: r.id.clone() }))
+                }
+            }
+        }
+        "raymarch:usage" => {
+            p.mode = .Usage
+            for r in s.page.items {
+                if !r.id.is_empty() && !r.hidden {
+                    let entry = r.clone()
+                    entry.detail = "${r.count} launches"
+                    p.items.push(entry)
+                }
+            }
+            p.items.sort_by { a, b => b.count.cmp(a.count) }
+        }
+        "files:search" => {
+            p.mode = .Files
+            for r in s.page.items {
+                if r.kind == .File || r.kind == .Folder { p.items.push(r.clone()) }
+            }
+        }
+        "links:search" => p.items = saved_rows(s.history, s.config.link_aliases)
+        "symbols:emoji" | "symbols:unicode" => {
+            p.mode = .Symbols
+            p.items = symbols(row.id == "symbols:emoji")
+        }
+        _ => {
+            for group in s.config.groups {
+                if group.id == row.id {
+                    for link in group.links { p.items.push(link_item(link.title, link.url, "")) }
+                }
+            }
+        }
+    }
+    remember(mut s, row.id)
+    push_page(mut s, move p)
+    .None
+}
+
+priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    if s.page.mode == .Usage {
+        root(mut s)
+        s.page.query = row.title.clone()
+        filter_page(mut s.page, s.config, s.paths.home)
+        return .None
+    }
+    match row.kind {
+        .Command | .Group => menu(mut s, row)
+        .Link => .Open { kind: .Web, path: row.value.clone(), id: "" }
+        .App => .Open { kind: .App, path: row.value.clone(), id: row.id.clone() }
+        .File => .Open { kind: .Path, path: row.value.clone(), id: "" }
+        .Folder => { browse(mut s, row.value); .None }
+        .Action => {
+            if row.id == "restore" {
+                toggle(mut s.history.hidden, row.value)
+                commit_choice(mut s, "Restored")
+            }
+            .None
+        }
+        .Snippet | .Symbol | .Answer | .Help => .Copy { text: row.value.clone(), id: row.id.clone() }
+    }
+}
+
+priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    if total(s.page) == 0 { return .None }
+    let row = chosen(s.page)
+    match op {
+        "run" => return activate(mut s, row)
+        "open" => return .Open { kind: .Path, path: row.value.clone(), id: "" }
+        "parent" => return .Open { kind: .Path, path: std.path.parent(row.value) ?? "/", id: "" }
+        "copy" => return .Copy { text: row.value.clone(), id: "" }
+        "pin" => {
+            toggle(mut s.history.pins, row.id)
+            commit_choice(mut s, if row.pinned { "Unpinned" } else { "Pinned" })
+        }
+        "bury" => {
+            toggle(mut s.history.hidden, row.id)
+            commit_choice(mut s, "Hidden from search")
+        }
+        "save" => {
+            if row.kind == .Link {
+                let remove = saved(s.history, row.value)
+                let alias = row.aliases.get_cloned(0) ?? ""
+                toggle_link(mut s.history, row.value, alias)
+                commit_choice(mut s, if remove { "Link removed" } else { "Link saved" })
+            }
+        }
+        _ => {}
+    }
+    .None
+}
+
+priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    let down = msg is .PageDown
+    match move msg {
+        .Focus => {}
+        .Edit(q) => {
+            s.page.query = move q
+            filter_page(mut s.page, s.config, s.paths.home)
+        }
+        .Next => navigate(mut s.page, true)
+        .Previous => navigate(mut s.page, false)
+        .PageDown | .PageUp => {
+            let n = s.page.selected
+            let count = total(s.page)
+            if count > 0 {
+                let dst = if down { std.num.min(n + VISIBLE, count - 1) }
+                          else if n > VISIBLE { n - VISIBLE } else { 0 }
+                select_row(mut s.page, dst)
+            }
+        }
+        .Back => return back(mut s)
+        .Quit => return .Quit
+        .Reload => { refresh(mut s, ""); return .None }
+        .Actions => {
+            if s.page.mode == .Actions { return back(mut s) }
+            if total(s.page) > 0 {
+                let actions = action_page(s, chosen(s.page))
+                push_page(mut s, move actions)
+            }
+        }
+        .Save => return perform(mut s, "save")
+        .Copy => return perform(mut s, "copy")
+        .Click(i) => {
+            if i >= total(s.page) { return .None }
+            select_row(mut s.page, i)
+            return choose(mut s)
+        }
+        .Activate => return choose(mut s)
+    }
+    .None
+}
+
+priv fn choose(mut s: State) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+    if total(s.page) == 0 { return .None }
+    if s.page.mode == .Actions {
+        let op = chosen(s.page).id
+        let _ = back(mut s)
+        return perform(mut s, op)
+    }
+    perform(mut s, "run")
+}

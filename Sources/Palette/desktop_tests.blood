@@ -1,0 +1,11 @@
+namespace palette
+
+test "no fallback to a shell or an arbitrary URI handler" {
+    provide { Desktop } {
+        assert !open_target(.Path, "-h")
+        assert !open_target(.App, "echo hello")
+        assert !open_target(.Web, "file:///tmp/example")
+        assert !open_target(.Web, "javascript:alert(1)")
+        assert desktop_entry("/no/such/desktop-entry.desktop").is_none()
+    }
+}

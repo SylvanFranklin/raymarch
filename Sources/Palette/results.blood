@@ -1,0 +1,159 @@
+namespace palette
+
+@derive(Copy, Eq)
+priv enum Mode { Root, Menu, Folder, Files, Usage, Actions, Symbols }
+
+@derive(Copy)
+priv struct Hit {
+    index: u64
+    score: i64
+    len: u64
+}
+
+// Each page owns its search index. Filtering and moving the selection only
+// touch indices, including in large file and symbol pickers.
+priv struct Page {
+    mode: Mode = .Root
+    title: str = ""
+    items: Vec<Item> = []
+    query: str = ""
+    lead: Vec<Item> = []
+    hits: Vec<Hit> = []
+    selected: u64 = 0
+    offset: u64 = 0
+    message: str = ""
+}
+
+priv const VISIBLE: u64 = 9
+
+priv fn total(p: Page) -> u64 { p.lead.len() + p.hits.len() }
+
+priv fn result_at(p: Page, n: u64) -> view Item {
+    if n < p.lead.len() { return p.lead[n] }
+    p.items[p.hits[n - p.lead.len()].index]
+}
+
+priv fn select_row(mut p: Page, n: u64) {
+    p.selected = if n < total(p) { n } else { 0 }
+    if p.selected < p.offset { p.offset = p.selected }
+    if p.selected >= p.offset + VISIBLE { p.offset = p.selected + 1 - VISIBLE }
+}
+
+priv fn navigate(mut p: Page, down: bool) {
+    if total(p) == 0 { return }
+    let last = total(p) - 1
+    let n = if down { p.selected + 1 } else if p.selected == 0 { last } else { p.selected - 1 }
+    select_row(mut p, n)
+}
+
+priv fn order(a: Hit, b: Hit) -> Ordering {
+    if a.score > b.score { return .Less }
+    if a.score < b.score { return .Greater }
+    if a.len < b.len { return .Less }
+    if a.len > b.len { return .Greater }
+    if a.index < b.index { return .Less }
+    if a.index > b.index { return .Greater }
+    .Equal
+}
+
+priv fn rank(row: Item, q: str, any_order: bool) -> i64 {
+    let score = raysearch.score(q, row.search, any_order)
+    for alias in row.aliases {
+        if q == alias { return 10000 }
+        score = std.num.max(score, raysearch.score(q, alias, any_order))
+    }
+    if score == 0 { return 0 }
+    score + row.boost
+}
+
+priv fn lead_rows(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
+    let input = p.query.trim()
+    if input.is_empty() { return }
+    if c.calculator {
+        let answer = calculate(input)
+        if !answer.is_empty() {
+            p.lead.push(Item { kind: .Answer, title: answer.clone(), detail: input.clone(), value: answer })
+            return
+        }
+    }
+    if c.files && (input.starts_with("/") || input.starts_with("~/") || input == "~") {
+        let path = expand(home, input)
+        if (try std.sys.Fs.stat(path)) is .Ok(stat) {
+            p.lead.push(file_item(path, input, stat.kind == .Dir))
+        }
+        return
+    }
+    let address = web_address(input)
+    if !address.is_empty() {
+        p.lead.push(link_item(address, address, ""))
+    } else if c.link_aliases {
+        if (try std.text.rfind(input, " ")) is .Ok(i) {
+            let url = web_address(input[i + 1..input.len()])
+            if !url.is_empty() {
+                let alias = input[0..i].clone().trim()
+                p.lead.push(link_item(alias, url, alias))
+            }
+        }
+    }
+}
+
+priv fn filter_page(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
+    p.hits.clear()
+    p.lead.clear()
+    p.message = ""
+    p.selected = 0
+    p.offset = 0
+    let q = std.text.lower(p.query.trim())
+    let empty = q.is_empty()
+    let root = p.mode == .Root
+    if root && empty && !c.expanded { return }
+    if root { lead_rows(mut p, c, home) }
+    let show_files = !empty && c.file_limit > 0 && std.text.grapheme_count(q) >= c.min_length
+    let tail: Vec<Hit> = []
+    for i in 0..p.items.len() {
+        let row = p.items[i]
+        if root && row.hidden { continue }
+        let file = root && (row.kind == .File || row.kind == .Folder)
+        if file && !show_files { continue }
+        if root && row.kind == .Link && (empty || (!p.lead.is_empty() && row.value == p.lead[0].value)) { continue }
+        let score = if empty { row.boost } else { rank(row, q, c.any_order) }
+        if !empty && score == 0 { continue }
+        if row.pinned { score += 950 }
+        let hit = Hit { index: i, score, len: if empty { 0 } else { row.title.len() } }
+        if file { tail.push(hit) } else { p.hits.push(hit) }
+    }
+    if !empty || root { p.hits.sort_by(order) }
+    if !tail.is_empty() {
+        tail.sort_by(order)
+        for i in 0..std.num.min(c.file_limit, tail.len()) { p.hits.push(tail[i]) }
+    }
+}
+
+priv fn saved_rows(h: History, aliases: bool) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for i in 0..h.links.len() {
+        let link = h.links[h.links.len() - 1 - i]
+        if web_address(link.url).is_empty() { continue }
+        let alias = if aliases { link.alias.clone() } else { "" }
+        let label = if alias.is_empty() { link.url.clone() } else { alias.clone() }
+        out.push(link_item(label, link.url, alias))
+    }
+    out
+}
+
+priv fn root_page(c: Config, paths: Locations, h: History, now: i64, query: str) -> Page
+    needs { std.sys.Fs, Desktop } {
+    let rows = builtins(c)
+    rows.append_move(applications(c, paths))
+    prepare(mut rows, c, h, now)
+    rows.append_move(saved_rows(h, c.link_aliases))
+    rows.append_move(files(c, paths))
+    let p = Page { items: rows, title: c.placeholder.clone(), query: query.clone() }
+    filter_page(mut p, c, paths.home)
+    p
+}
+
+priv fn chosen(p: Page) -> Item from {} {
+    if p.selected < p.lead.len() { return p.lead[p.selected].clone() }
+    p.items[p.hits[p.selected - p.lead.len()].index].clone()
+}

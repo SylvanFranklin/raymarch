@@ -1,0 +1,65 @@
+namespace palette
+
+test "rank by alias, prefix, word start, then usage within a tier" {
+    provide { std.sys.MemFs } {
+        let c = Config {}
+        c.aliases.insert("app:terminal", ["term", "sh"])
+        let p = Page {}
+        p.items.push(app_item("shell", "/a", DesktopEntry { name: "Shell" }))
+        p.items.push(app_item("term", "/b", DesktopEntry { name: "Terminal" }))
+        p.items.push(app_item("term2", "/c", DesktopEntry { name: "Terminal Pro" }))
+        let h = History {}
+        record_usage(mut h, "app:term2", 1)
+        prepare(mut p.items, c, h, 1)
+        p.query = " SH "
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).title == "Terminal"
+        p.query = "Ter"
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).title == "Terminal Pro"
+        p.query = "Pro Terminal"
+        filter_page(mut p, c, "/home")
+        assert total(p) == 1
+        c.any_order = false
+        filter_page(mut p, c, "/home")
+        assert total(p) == 0
+    }
+}
+
+test "root-only lead results, alias links and bounded file matches" {
+    provide { std.sys.MemFs } {
+        let c = Config { file_limit: 1 }
+        let p = Page { query: "gh github.com" }
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).aliases[0] == "gh"
+        p.query = "2^8"
+        filter_page(mut p, c, "/home")
+        assert result_at(p, 0).value == "256"
+        p.mode = .Menu
+        filter_page(mut p, c, "/home")
+        assert total(p) == 0
+        p.mode = .Root
+        p.query = "file"
+        p.items.push(file_item("/a", "my file", false))
+        p.items.push(file_item("/b", "file", false))
+        filter_page(mut p, c, "/home")
+        assert total(p) == 1 && result_at(p, 0).title == "file"
+    }
+}
+
+test "keyboard navigation wraps, keeps the cursor visible, and resets on edits" {
+    provide { std.sys.MemFs } {
+        let c = Config {}
+        let p = Page { items: builtins(c) }
+        filter_page(mut p, c, "/home")
+        navigate(mut p, false)
+        assert p.selected == total(p) - 1
+        assert p.offset + VISIBLE > p.selected
+        navigate(mut p, true)
+        assert p.selected == 0 && p.offset == 0
+        p.query = "zzz"
+        filter_page(mut p, c, "/home")
+        navigate(mut p, false)
+        assert total(p) == 0 && p.selected == 0
+    }
+}

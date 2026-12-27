@@ -1,0 +1,41 @@
+namespace palette
+
+priv fn glyph(codes: str) -> str {
+    let out = ""
+    for token in codes.split(" ") {
+        let .Some(n) = hex_number(token) else { return "" }
+        if n < 32 || (n >= 127 && n < 160) || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) { return "" }
+        std.text.push_char(mut out, std.text.Char(n))
+    }
+    out
+}
+
+priv fn symbol(mut rows: Vec<Item>, code: str, name: str, keywords: str) {
+    let text = glyph(code)
+    if text.is_empty() { return }
+    let row = Item { kind: .Symbol, title: name.clone(), detail: "U+$code", value: text.clone() }
+    row.search = std.text.lower("$name $code U+$code $keywords $text")
+    rows.push(row)
+}
+
+priv fn symbols(emoji: bool) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let data = if emoji { EMOJI } else { COMMON }
+    let tones = ["light", "medium-light", "medium", "medium-dark", "dark"]
+    let codes = ["1F3FB", "1F3FC", "1F3FD", "1F3FE", "1F3FF"]
+    for line in data.lines() {
+        let fields = line.split("\t")
+        if fields.len() < 2 { continue }
+        let keys = fields.get_cloned(2) ?? ""
+        if fields[0].contains("{code}") {
+            for i in 0..5 {
+                let code = fields[0].replace("{code}", codes[i])
+                let name = fields[1].replace("{tone}", "${tones[i]} skin tone")
+                symbol(mut rows, code, name, keys)
+            }
+        } else {
+            symbol(mut rows, fields[0], fields[1], keys)
+        }
+    }
+    rows
+}

@@ -1,0 +1,250 @@
+namespace palette
+
+priv struct Problem { message: str }
+priv struct Link { title: str, url: str }
+priv struct Group { id: str, links: Vec<Link> }
+priv struct Snippet { title: str, text: str }
+
+priv struct Locations {
+    home: str
+    config: str
+    data: str
+    app_dirs: Vec<str>
+}
+
+priv fn env_path(key: str, fallback: str) -> str needs { std.sys.Env } {
+    let path = std.sys.Env.var(key) ?? ""
+    if path.starts_with("/") { path } else { fallback.clone() }
+}
+
+priv fn locations() -> Locations needs { std.sys.Env } {
+    let home = env_path("HOME", "")
+    let config = env_path("XDG_CONFIG_HOME", "$home/.config")
+    let data = env_path("XDG_DATA_HOME", "$home/.local/share")
+    let dirs: Vec<str> = []
+    if std.os.target() is .Linux {
+        dirs.push("$data/applications")
+        let system = std.sys.Env.var("XDG_DATA_DIRS") ?? ""
+        let roots = if system.is_empty() { "/usr/local/share:/usr/share" } else { system }
+        for dir in roots.split(":") {
+            if dir.starts_with("/") { dirs.push(std.path.join(dir, "applications")) }
+        }
+    } else {
+        dirs = ["/Applications", "/System/Applications", "$home/Applications",
+                "/System/Library/CoreServices/Finder.app"]
+    }
+    Locations { home, config: "$config/raymarch/config.toml", data: "$data/raymarch", app_dirs: dirs }
+}
+
+priv fn expand(home: str, path: str) -> str {
+    if path == "~" { return home.clone() }
+    if path.starts_with("~/") { return "${home}${path[1..path.len()]}" }
+    path.clone()
+}
+
+@derive(Copy)
+priv struct Colors {
+    bg: u32 = 0x101210
+    fg: u32 = 0xe4ddc9
+    muted: u32 = 0x9ca79c
+    accent: u32 = 0xb5cd88
+    selection: u32 = 0x323a30
+    border: u32 = 0x333a33
+}
+
+priv struct Config {
+    hotkey: str = "alt+space"
+    app_dirs: Vec<str> = []
+    depth: u64 = 2
+    expanded: bool = true
+    ranked: bool = true
+    any_order: bool = true
+    calculator: bool = true
+    symbols: bool = true
+    files: bool = true
+    file_dirs: Vec<str> = []
+    exclude: Vec<str> = []
+    min_length: u64 = 2
+    file_limit: u64 = 8
+    close_on_blur: bool = true
+    keep_query: bool = false
+    link_aliases: bool = true
+    placeholder: str = "Search apps and commands"
+    top_offset: u64 = 137
+    eye: bool = true
+    show_icons: bool = true
+    colors: Colors = Colors {}
+    groups: Vec<Group> = []
+    snippets: Vec<Snippet> = []
+    aliases: Map<str, Vec<str>> = Map.new()
+    hidden_apps: Vec<str> = []
+    disabled: Vec<str> = []
+}
+
+priv fn table(v: toml.Value, key: str) -> toml.Value fails { Problem } {
+    let .Some(t) = v.get(key) else { return .Table([]) }
+    if !(t is .Table) { fail Problem { message: "Expected a table for $key" } }
+    t
+}
+
+priv fn flag(v: toml.Value, key: str, fallback: bool) -> bool fails { Problem } {
+    let .Some(b) = v.get(key) else { return fallback }
+    let .Bool(value) = b else { fail Problem { message: "Expected true or false for $key" } }
+    value
+}
+
+priv fn setting(v: toml.Value, key: str, fallback: str) -> str fails { Problem } {
+    let .Some(value) = v.get(key) else { return fallback.clone() }
+    let .Str(s) = value else { fail Problem { message: "Expected text for $key" } }
+    s.clone()
+}
+
+priv fn number(v: toml.Value, key: str, fallback: u64, ceiling: i64) -> u64 fails { Problem } {
+    let .Some(n) = v.get(key) else { return fallback }
+    if n is .Int(i) {
+        if i >= 0 && i <= ceiling { return i.to_u64() }
+    }
+    fail Problem { message: "Expected $key between 0 and $ceiling" }
+}
+
+priv fn strings(t: toml.Value, key: str, move fallback: Vec<str>) -> Vec<str> fails { Problem } {
+    let .Some(data) = t.get(key) else { return move fallback }
+    let .Array(items) = data else { fail Problem { message: "Expected an array for $key" } }
+    let out: Vec<str> = []
+    for item in items {
+        let .Str(s) = item else { fail Problem { message: "Expected strings in $key" } }
+        out.push(s.clone())
+    }
+    out
+}
+
+priv fn hex_number(s: str) -> Option<u32> {
+    if s.len() > 8 || s.is_empty() { return .None }
+    let n: u32 = 0
+    for i in 0..s.len() {
+        let c = std.text.ascii_lower(s.byte(i))
+        if digit(c) { n = n * 16 + (c - '0').to_u32() }
+        else if c >= 'a' && c <= 'f' { n = n * 16 + 10 + (c - 'a').to_u32() }
+        else { return .None }
+    }
+    .Some(n)
+}
+
+priv fn color(v: toml.Value, key: str, fallback: u32) -> u32 fails { Problem } {
+    let .Some(raw) = v.get(key) else { return fallback }
+    if raw is .Str(s) {
+        if s.starts_with("#") && (s.len() == 7 || s.len() == 9) && hex_number(s[1..s.len()]).is_some() {
+            return hex_number(s[1..7]) ?? fallback
+        }
+    }
+    fail Problem { message: "Expected #RRGGBB or #RRGGBBAA for $key" }
+}
+
+priv fn read_aliases(mut c: Config, root: toml.Value, kind: str) fails { Problem } {
+    let t = table(root, kind)?
+    let .Table(entries) = t else { return }
+    for entry in entries {
+        let values: Vec<str> = []
+        if entry.value is .Str(one) { values.push(one.clone()) }
+        else { values = strings(t, entry.key, [])? }
+        let key = if kind == "apps" { "app:${std.text.lower(entry.key)}" } else { entry.key.clone() }
+        c.aliases.insert(key, values)
+    }
+}
+
+priv fn read_groups(mut c: Config, root: toml.Value) fails { Problem } {
+    let .Table(groups) = table(root, "link_groups")? else { return }
+    for group in groups {
+        let id = group.key
+        if id.is_empty() { fail Problem { message: "Empty link group name" } }
+        if id == "links" || id == "files" {
+            fail Problem { message: "Link group $id conflicts with $id:search" }
+        }
+        for i in 0..id.len() {
+            let ch = id.byte(i)
+            if !letter(ch) && !digit(ch) && ch != '-' && ch != '_' {
+                fail Problem { message: "Invalid link group $id" }
+            }
+        }
+        let .Table(entries) = group.value else { fail Problem { message: "Expected links under $id" } }
+        let links: Vec<Link> = []
+        for entry in entries {
+            let url = group.value.get_str(entry.key) ?? ""
+            if web_address(url).is_empty() || !url.contains("://") {
+                fail Problem { message: "Invalid web link in $id for ${entry.key}" }
+            }
+            links.push(Link { title: entry.key.clone(), url })
+        }
+        c.groups.push(Group { id: "$id:search", links })
+    }
+}
+
+// The Swift build writes its macOS search paths even when the defaults were
+// never customized. Keep such a config useful when copied to an XDG desktop.
+priv fn app_roots(search: toml.Value, defaults: Vec<str>, linux: bool) -> Vec<str> fails { Problem } {
+    let key = if linux { "linux_paths" } else { "macos_paths" }
+    if search.get(key).is_some() { return strings(search, key, [])? }
+    let roots = strings(search, "paths", defaults.clone())?
+    if !linux || roots.is_empty() { return roots }
+    for path in roots {
+        if path != "/Applications" && path != "~/Applications" &&
+           !path.starts_with("/System/Applications") && !path.ends_with(".app") {
+            return roots
+        }
+    }
+    defaults.clone()
+}
+
+priv fn parse_config(text: str, paths: Locations) -> Config fails { Problem } {
+    let root = toml.parse(text) catch {
+        toml.Error { line, col, msg, .. } => fail Problem { message: "TOML line $line, column $col — $msg" }
+    }
+    let c = Config {}
+    let search = table(root, "search")?
+    c.hotkey = setting(root, "hotkey", c.hotkey)?
+    c.app_dirs = app_roots(search, paths.app_dirs, std.os.linux())?
+    c.depth = number(search, "max_depth", 2, 16)?
+    c.expanded = flag(search, "expanded", true)?
+    c.ranked = flag(search, "rank_by_usage", true)?
+    c.any_order = flag(search, "any_word_order", true)?
+    c.link_aliases = flag(search, "link_aliases", true)?
+    c.close_on_blur = flag(root, "close_on_focus_loss", true)?
+    c.keep_query = flag(search, "keep_query", false)?
+    let appearance = table(root, "appearance")?
+    c.placeholder = setting(appearance, "placeholder", c.placeholder)?
+    c.top_offset = number(appearance, "top_offset", 137, 16384)?
+    c.eye = flag(appearance, "eye", true)?
+    c.show_icons = flag(appearance, "show_icons", true)?
+    c.colors = Colors {
+        bg: color(appearance, "background", c.colors.bg)?
+        fg: color(appearance, "foreground", c.colors.fg)?
+        muted: color(appearance, "dimmed", c.colors.muted)?
+        accent: color(appearance, "accent", c.colors.accent)?
+        border: color(appearance, "border", c.colors.border)?
+        selection: color(appearance, "selection", c.colors.selection)?
+    }
+    let extensions = table(root, "extensions")?
+    c.calculator = flag(table(extensions, "calculator")?, "enabled", true)?
+    c.symbols = flag(table(extensions, "symbols")?, "enabled", true)?
+    let files = table(extensions, "files")?
+    c.files = flag(files, "enabled", true)?
+    c.file_dirs = strings(files, "paths", ["~/Downloads", "~/Documents", "~/Desktop"])?
+    c.exclude = strings(files, "exclude", ["Library", "node_modules", "target"])?
+    c.min_length = number(files, "min_length", 2, 100)?
+    c.file_limit = number(files, "max_results", 8, 1000)?
+    let buried = table(root, "buried")?
+    c.hidden_apps = strings(buried, "apps", [])?
+    c.disabled = strings(table(root, "commands")?, "disabled", [])?
+    for id in strings(buried, "commands", [])? { c.disabled.push(id.clone()) }
+    let aliases = table(root, "aliases")?
+    read_aliases(mut c, aliases, "commands")?
+    read_aliases(mut c, aliases, "apps")?
+    read_groups(mut c, root)?
+    if table(root, "snippets")? is .Table(entries) {
+        for item in entries {
+            let .Str(value) = item.value else { fail Problem { message: "Expected text in snippets" } }
+            c.snippets.push(Snippet { title: item.key.clone(), text: value.clone() })
+        }
+    }
+    c
+}

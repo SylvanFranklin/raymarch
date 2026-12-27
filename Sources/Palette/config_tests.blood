@@ -1,0 +1,63 @@
+namespace palette
+
+priv fn fixtures() -> Locations {
+    Locations { home: "/home/test", config: "/config.toml", data: "/data", app_dirs: ["/apps"] }
+}
+
+test "shared TOML tables control aliases, links and search" {
+    let .Ok(c) = try parse_config("""
+        [search]
+        any_word_order = false
+        [aliases.apps]
+        "Visual Studio Code" = ["code", "editor"]
+        [aliases.commands]
+        "symbols:emoji" = "smile"
+        [link_groups.work]
+        Issues = "https://example.org/issues"
+        [appearance]
+        accent = "#aaBBcc"
+        [extensions.calculator]
+        enabled = false
+        """, fixtures()) else { assert false; return }
+    assert !c.any_order && !c.calculator
+    assert c.colors.accent == 0xaabbcc
+    assert c.groups[0].id == "work:search"
+    assert c.groups[0].links[0].title == "Issues"
+    assert c.app_dirs[0] == "/apps"
+    assert (c.aliases.lookup("app:visual studio code") ?? []).len() == 2
+    assert expand("/home/test", "~/Downloads") == "/home/test/Downloads"
+}
+
+test "reject bad settings, malformed links and invalid files" {
+    for bad in ["[", "search.max_depth=-1", "search.expanded=1", "link_groups.work.bad='file:///tmp'",
+                "appearance.accent='#xx1234'", "appearance.placeholder=123", "aliases.apps.Foo=1",
+                "search.paths=[123]", "search.max_depth=999", "link_groups.files.x='https://example.com'"] {
+        let r = try parse_config(bad, fixtures())
+        assert r.is_err()
+    }
+}
+
+test "a shared Mac config keeps Linux desktop discovery and accepts per-platform overrides" {
+    let paths = fixtures()
+    let .Ok(c) = try parse_config("""
+        hotkey = ""
+        [search]
+        paths = ["/Applications", "/System/Applications/Utilities", "~/Applications", "/System/Library/CoreServices/Finder.app"]
+        [appearance]
+        top_offset = 90
+        show_icons = false
+        eye = false
+        """, paths) else { assert false; return }
+    assert c.hotkey.is_empty() && !c.show_icons && !c.eye && c.top_offset == 90
+    if std.os.linux() { assert c.app_dirs[0] == "/apps" }
+    else { assert c.app_dirs[0] == "/Applications" }
+    let .Ok(overrides) = try parse_config("""
+        [search]
+        linux_paths = ["/linux"]
+        macos_paths = ["/mac"]
+        """, paths) else { assert false; return }
+    if std.os.linux() { assert overrides.app_dirs[0] == "/linux" }
+    else { assert overrides.app_dirs[0] == "/mac" }
+    let .Ok(empty) = try parse_config("search.paths=[]", paths) else { assert false; return }
+    assert empty.app_dirs.is_empty()
+}

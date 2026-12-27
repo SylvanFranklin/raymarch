@@ -1,0 +1,83 @@
+namespace palette
+
+// Every operation is an in-process call to the target desktop. In particular,
+// the launcher never tokenizes Exec lines or turns a search into a shell command.
+@repr(transparent) @derive(Copy)
+priv struct Handle { priv raw: u64 }
+
+priv extern service Desktop {
+    @target(os: "linux") fn load(path: std.ffi.CStr) -> Option<Handle> = "g_desktop_app_info_new_from_filename"
+    @target(os: "linux") fn hidden(app: Handle) -> i32 = "g_desktop_app_info_get_is_hidden"
+    @target(os: "linux") fn visible(app: Handle) -> i32 = "g_app_info_should_show"
+    @target(os: "linux") fn name(app: Handle) -> std.ffi.CStr = "g_app_info_get_display_name"
+    @target(os: "linux") fn field(app: Handle, key: std.ffi.CStr) -> Option<std.ffi.CStr> = "g_desktop_app_info_get_string"
+    @target(os: "linux") fn launch(app: Handle, files: u64, ctx: u64, err: u64) -> i32 = "g_app_info_launch"
+    @target(os: "linux") fn unref(obj: Handle) = "g_object_unref"
+    @target(os: "linux") fn uri(path: std.ffi.CStr, host: u64, err: u64) -> Option<std.ffi.CStr> = "g_filename_to_uri"
+    @target(os: "linux") fn free(value: std.ffi.CStr) = "g_free"
+    @target(os: "linux") fn browse(uri: std.ffi.CStr, ctx: u64, err: u64) -> i32 = "g_app_info_launch_default_for_uri"
+
+    @target(os: "macos") fn file(allocator: u64, path: [u8], dir: u8) -> Option<Handle> = "CFURLCreateFromFileSystemRepresentation"
+    @target(os: "macos") fn url(allocator: u64, bytes: [u8], encoding: u32, base: u64) -> Option<Handle> = "CFURLCreateWithBytes"
+    @target(os: "macos") fn open(url: Handle, out: u64) -> i32 = "LSOpenCFURLRef"
+    @target(os: "macos") fn release(obj: Handle) = "CFRelease"
+}
+
+priv struct DesktopEntry { name: str, icon: str = "" }
+
+priv fn desktop_entry(path: str) -> Option<DesktopEntry> needs { Desktop } {
+    if std.os.target() is .Linux {
+        provide { std.mem.Arena } {
+            let .Ok(c) = try std.ffi.CStr.from_str(path) else { return .None }
+            let .Some(app) = Desktop.load(c) else { return .None }
+            defer Desktop.unref(app)
+            if Desktop.hidden(app) != 0 || Desktop.visible(app) == 0 { return .None }
+            let name = Desktop.name(app).to_str() ?? ""
+            if name.is_empty() { return .None }
+            let icon = ""
+            if Desktop.field(app, c"Icon") is .Some(value) {
+                defer Desktop.free(value)
+                icon = value.to_str() ?? ""
+            }
+            return .Some(DesktopEntry { name, icon })
+        }
+    }
+    .None
+}
+
+@derive(Copy, Eq)
+priv enum Target { App, Path, Web }
+
+priv fn open_target(kind: Target, path: str) -> bool needs { Desktop } {
+    if path.is_empty() || path.contains("\0") { return false }
+    if kind == .Web {
+        let scheme = std.text.ascii_lower_str(path)
+        if !scheme.starts_with("https://") && !scheme.starts_with("http://") { return false }
+    } else if !path.starts_with("/") { return false }
+
+    if std.os.target() is .MacOs {
+        let url = if kind == .Web {
+            Desktop.url(0, path, 0x08000100, 0) // kCFStringEncodingUTF8
+        } else {
+            Desktop.file(0, path, if kind == .App { 1 } else { 0 })
+        }
+        let .Some(u) = url else { return false }
+        defer Desktop.release(u)
+        return Desktop.open(u, 0) == 0
+    }
+    if std.os.target() is .Linux {
+        provide { std.mem.Arena } {
+            let .Ok(c) = try std.ffi.CStr.from_str(path) else { return false }
+            if kind == .Web { return Desktop.browse(c, 0, 0) != 0 }
+            if kind == .App {
+                let .Some(app) = Desktop.load(c) else { return false }
+                defer Desktop.unref(app)
+                return Desktop.launch(app, 0, 0, 0) != 0
+            }
+            let .Some(uri) = Desktop.uri(c, 0, 0) else { return false }
+            defer Desktop.free(uri)
+            return Desktop.browse(uri, 0, 0) != 0
+        }
+    }
+    false
+}

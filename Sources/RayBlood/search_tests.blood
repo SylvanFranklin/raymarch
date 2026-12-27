@@ -1,3 +1,5 @@
+namespace raysearch
+
 test "prefix, word start, substring and subsequence" {
     assert score("saf", "safari", false) == 3000
     assert score("raymarch restart", "raymarch:restart", false) == 3000
@@ -15,4 +17,14 @@ test "the any-word-order fallback needs all the words" {
     assert score("import p", "passwords:import", false) == 0
     assert score("import p", "pdf:open", true) == 0
     assert score("aaa", "aa", true) == 0
+}
+
+test "UTF-8 subsequences match whole graphemes and charge once for each gap" {
+    assert score("é", "èΩ", false) == 0
+    assert score("ac", "a👨‍👩‍👧‍👦c", false) == 507
+    assert score("ae", "aé", false) == 0
+    assert score("👋", "hello 👋🏽", false) == 0
+    assert score("東京", "東京 旅行", false) == 3000
+    assert score("旅行 東京", "東京 旅行", true) == 201
+    assert score("λ 数", "λ-数", false) == 3000
 }

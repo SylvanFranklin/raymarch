@@ -1,47 +1,70 @@
-// SearchIndex has already folded the query and projected each name to one byte
-// per grapheme. A space in the query can match any of these separators.
+namespace raysearch
+
+// A space in the query can match any of these separators.
 priv fn separator(b: u8) -> bool {
     b == ' ' || b == '-' || b == '_' || b == '.' || b == ':' || b == '/'
 }
 
+@inline
+priv fn advance(s: [u8], i: u64, grouped: bool) -> u64 {
+    if grouped { std.text.next_grapheme_bytes(s, i) } else { i + 1 }
+}
+
+// Both positions must begin a complete character. In particular a subsequence
+// cannot combine the leading byte of one UTF-8 scalar with a later continuation.
+@inline
+priv fn same(q: [u8], a: u64, name: [u8], b: u64, grouped: bool) -> bool {
+    if q[a] != name[b] && !(q[a] == ' ' && separator(name[b])) { return false }
+    if !grouped { return true }
+    let len = advance(q, a, true) - a
+    if len != advance(name, b, true) - b { return false }
+    for i in 1..len { if q[a + i] != name[b + i] { return false } }
+    true
+}
+
 // The scores mirror Fuzzy.ordered in AppIndex.swift. Zero means no match.
-priv fn ordered(query: [u8], name: [u8]) -> i64 {
+priv fn ordered(query: [u8], name: [u8], grouped: bool) -> i64 {
     let n = query.len()
     let m = name.len()
     if n == 0 || n > m { return 0 }
-    let first = query[0]
-    for i in 0..=m - n {
-        if first != name[i] && !(first == ' ' && separator(name[i])) { continue }
-        let j: u64 = 1
-        while j < n && (query[j] == name[i + j] || (query[j] == ' ' && separator(name[i + j]))) {
-            j += 1
+    let i: u64 = 0
+    while i <= m - n {
+        let j: u64 = 0
+        while j < n && same(query, j, name, i + j, grouped) {
+            j = advance(query, j, grouped)
         }
         if j == n {
             if i == 0 { return 3000 }
             if separator(name[i - 1]) { return 2000 }
             return 1000
         }
+        i = advance(name, i, grouped)
     }
 
     // Subsequence. Reward word starts and charge three points per skipped grapheme.
     let next: u64 = 0
     let score: i64 = 500
-    let previous_end: u64 = 0
-    for i in 0..m {
+    let gap: i64 = 0
+    let matched = false
+    i = 0
+    while i < m {
         while next < n && query[next] == ' ' { next += 1 }
         if next == n { break }
-        if name[i] != query[next] { continue }
-        if previous_end > 0 { score -= (i - previous_end).to_i64() * 3 }
-        if i == 0 || separator(name[i - 1]) { score += 10 }
-        previous_end = i + 1
-        next += 1
+        if same(query, next, name, i, grouped) {
+            if matched { score -= gap * 3 }
+            if i == 0 || separator(name[i - 1]) { score += 10 }
+            gap = 0
+            matched = true
+            next = advance(query, next, grouped)
+        } else { gap += 1 }
+        i = advance(name, i, grouped)
     }
     while next < n && query[next] == ' ' { next += 1 }
     if next == n { std.num.max(score, 1) } else { 0 }
 }
 
-priv fn score(query: [u8], name: [u8], any_order: bool) -> i64 {
-    let direct = ordered(query, name)
+priv fn compare(query: [u8], name: [u8], any_order: bool, grouped: bool) -> i64 {
+    let direct = ordered(query, name, grouped)
     if direct != 0 || !any_order { return direct }
 
     // Only a multi-word query can fall back to one tenth of the worst word score.
@@ -55,13 +78,18 @@ priv fn score(query: [u8], name: [u8], any_order: bool) -> i64 {
         }
         let j = i + 1
         while j < query.len() && query[j] != ' ' { j += 1 }
-        let part = ordered(query[i..j], name)
+        let part = ordered(query[i..j], name, grouped)
         if part == 0 { return 0 }
         worst = std.num.min(worst, part)
         words += 1
         i = j
     }
     if words > 1 { 1 + worst / 10 } else { 0 }
+}
+
+/// Score case-folded text, counting skipped graphemes even in a UTF-8 name.
+pub fn score(query: str, name: str, any_order: bool) -> i64 {
+    compare(query, name, any_order, !std.text.is_ascii(name))
 }
 
 @repr(C) @derive(Copy)
@@ -83,7 +111,8 @@ pub fn matches(query: [u8], names: [u8], starts: [u64], masks: [u64],
         let start = starts[i]
         let end = starts[i + 1]
         if start > end || end > names.len() { return -1 }
-        let value = score(query, names[start..end], any_order)
+        // This ABI receives an index pre-projected to one byte per grapheme.
+        let value = compare(query, names[start..end], any_order, false)
         if value > 0 {
             hits[written] = RayMatch { index: i, score: value }
             written += 1

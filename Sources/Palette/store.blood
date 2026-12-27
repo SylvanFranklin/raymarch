@@ -1,0 +1,119 @@
+namespace palette
+
+@derive(std.Json)
+priv struct Usage {
+    id: str
+    count: u64
+    score: f64
+    last: i64
+}
+
+@derive(std.Json)
+priv struct Bookmark {
+    url: str
+    alias: str
+}
+
+@derive(std.Json)
+priv struct History {
+    usage: Vec<Usage> = []
+    links: Vec<Bookmark> = []
+    pins: Vec<str> = []
+    hidden: Vec<str> = []
+}
+
+// Same three-day half-life and bounded match bonus as UsageStats.
+priv fn usage_value(u: Usage, now: i64) -> f64 {
+    let age = std.num.max(0.0, now.to_f64() - u.last.to_f64())
+    std.num.clamp(u.score, 0.0, 1.0e9) * std.f64.exp2(-age / 259200.0)
+}
+
+priv fn record_usage(mut h: History, id: str, now: i64) {
+    if id.is_empty() { return }
+    for u in mut h.usage {
+        if u.id == id {
+            u.score = usage_value(u, now) + 1.0
+            u.last = now
+            if u.count < std.u64.MAX { u.count += 1 }
+            return
+        }
+    }
+    h.usage.push(Usage { id: id.clone(), score: 1.0, count: 1, last: now })
+}
+
+priv fn saved(h: History, url: str) -> bool {
+    for link in h.links { if link.url == url { return true } }
+    false
+}
+
+priv fn toggle_link(mut h: History, url: str, alias: str) {
+    if saved(h, url) {
+        h.links.retain { link => link.url != url }
+        return
+    }
+    if !alias.is_empty() {
+        let folded = std.text.lower(alias)
+        for link in mut h.links {
+            if std.text.lower(link.alias) == folded { link.alias = "" }
+        }
+    }
+    h.links.push(Bookmark { url: url.clone(), alias: alias.clone() })
+}
+
+priv fn toggle(mut ids: Vec<str>, id: str) {
+    if ids.contains(id) { ids.retain { key => key != id } }
+    else { ids.push(id.clone()) }
+}
+
+priv fn history_path(paths: Locations) -> str { std.path.join(paths.data, "portable.json") }
+
+priv fn read_optional(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let .Ok(exists) = try std.sys.Fs.exists(path) else { fail Problem { message: "Cannot access $path" } }
+    if !exists { return "" }
+    let .Ok(content) = try std.sys.Fs.read_regular_bounded(path, 8 * 1024 * 1024) else {
+        fail Problem { message: "Cannot read $path (expected a regular file up to 8 MiB)" }
+    }
+    let .Ok(text) = try content.to_str() else { fail Problem { message: "Cannot read $path as UTF-8" } }
+    text
+}
+
+// The original links.json is newest-first. An entry is either a URL string or
+// an object with url and alias. Seed a new history without changing that file.
+priv fn previous_links(text: str) -> Vec<Bookmark> {
+    let .Ok(entries) = try std.json.decode<Vec<std.json.Value>>(text) else { return [] }
+    let links: Vec<Bookmark> = []
+    let seen: Set<str> = Set.new()
+    let aliases: Set<str> = Set.new()
+    for entry in entries {
+        let url = entry.as_str() ?? ""
+        let alias = ""
+        if entry.get_view("url") is .Some(field) { url = field.as_str() ?? "" }
+        let address = web_address(url)
+        if address.is_empty() || !seen.insert(address.clone()) { continue }
+        if entry.get_view("alias") is .Some(field) {
+            let value = (field.as_str() ?? "").trim()
+            if !value.is_empty() && aliases.insert(std.text.lower(value)) { alias = value.clone() }
+        }
+        links.push(Bookmark { url: address, alias })
+    }
+    links.reverse()
+    links
+}
+
+priv fn load_history(paths: Locations) -> History needs { std.sys.Fs } fails { Problem } {
+    let path = history_path(paths)
+    if !(std.sys.Fs.exists(path) ?? true) {
+        let previous = read_optional(std.path.join(paths.data, "links.json")) ?? ""
+        return History { links: previous_links(previous) }
+    }
+    let json = read_optional(path)?
+    let .Ok(h) = try std.json.decode<History>(json) else { fail Problem { message: "Cannot decode $path" } }
+    h
+}
+
+priv fn save_history(paths: Locations, h: History) -> bool needs { std.sys.Fs } {
+    let dirs = try std.sys.Fs.make_dir_all(paths.data)
+    if dirs.is_err() { return false }
+    let write = try std.sys.write_text(history_path(paths), std.json.encode(h))
+    write.is_ok()
+}

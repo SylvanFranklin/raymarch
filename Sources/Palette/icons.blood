@@ -1,0 +1,45 @@
+namespace palette
+
+// Search the XDG fallback theme and pixmaps in the same order as the
+// application directories. Absolute icon paths are common in custom entries.
+priv fn icon_path(name: str, paths: Locations) -> str needs { std.sys.Fs } {
+    if name.is_empty() || name.len() > 4096 { return "" }
+    if name.starts_with("/") { return name.clone() }
+    if name.contains("/") || name == "." || name == ".." { return "" }
+    let base = if name.ends_with(".png") || name.ends_with(".svg") {
+        name[0..name.len() - 4].clone()
+    } else { name.clone() }
+    for apps in paths.app_dirs {
+        let .Ok(root) = try std.path.parent(apps) else { continue }
+        let theme = std.path.join(root, "icons/hicolor")
+        for size in [48u32, 64, 32, 96, 128, 256, 24, 16, 512] {
+            let png = "$theme/${size}x$size/apps/$base.png"
+            if std.sys.Fs.exists(png) ?? false { return png }
+        }
+        for path in ["$theme/scalable/apps/$base.svg", "$root/pixmaps/$base.png", "$root/pixmaps/$base.svg"] {
+            if std.sys.Fs.exists(path) ?? false { return path.clone() }
+        }
+    }
+    ""
+}
+
+priv fn decode_icon(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    let ext = std.text.ascii_lower_str(path)
+    if !ext.ends_with(".png") && !ext.ends_with(".svg") { return [] }
+    let .Ok(file) = try std.sys.Fs.read_regular_bounded(path, 2 * 1024 * 1024) else { return [] }
+    if ext.ends_with(".svg") {
+        let .Ok(icon) = try svg.render(file.view_of(), 48, 48) else { return [] }
+        return move icon.pixels
+    }
+    let .Ok(icon) = try image.decode(file.view_of(), image.Caps { max_pixels: 1024 * 1024 }) else { return [] }
+    if icon.w == 48 && icon.h == 48 { return move icon.pixels }
+    let .Ok(small) = try image.resize(icon, 48, 48) else { return [] }
+    move small.pixels
+}
+
+priv fn app_image(mut sh: ui.Window, previous: ui.ImageId, name: str, paths: Locations) -> ui.ImageId
+    needs { std.sys.Fs, ui.WindowHost } {
+    let pixels = decode_icon(icon_path(name, paths))
+    if pixels.len() != 48 * 48 * 4 { return ui.ImageId.none() }
+    sh.replace_image(previous, pixels, 48, 48)
+}

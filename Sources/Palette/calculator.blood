@@ -1,0 +1,93 @@
+namespace palette
+
+// A bounded precedence parser. An unfinished expression is still a valid search.
+@derive(Copy)
+priv struct Parser {
+    at: u64 = 0
+    operated: bool = false
+}
+
+priv fn Parser.peek(mut p: Parser, s: str) -> u8 {
+    while p.at < s.len() {
+        let b = s.byte(p.at)
+        if b != ' ' && b != '\t' { return b }
+        p.at += 1
+    }
+    0
+}
+
+priv fn precedence(op: u8) -> u8 {
+    match op {
+        '+' | '-' => 1
+        '*' | 'x' | '/' | '%' => 2
+        '^' => 3
+        _ => 0
+    }
+}
+
+priv fn expression(mut p: Parser, s: str, min_prec: u8, depth: u64) -> f64 fails { NotFound } {
+    if depth > 64 { fail NotFound {} }
+    let b = p.peek(s)
+    let value: f64 = 0.0
+    if b == '(' {
+        p.at += 1
+        p.operated = true
+        value = expression(mut p, s, 1, depth + 1)?
+        if p.peek(s) != ')' { fail NotFound {} }
+        p.at += 1
+    } else if b == '-' || b == '+' {
+        p.at += 1
+        value = expression(mut p, s, 3, depth + 1)?
+        if b == '-' { value = -value }
+    } else {
+        let start = p.at
+        while p.at < s.len() {
+            let c = s.byte(p.at)
+            if c != '.' && c != '_' && (c < '0' || c > '9') { break }
+            p.at += 1
+        }
+        if p.at == start { fail NotFound {} }
+        let digits = s[start..p.at].clone().replace("_", "")
+        let .Ok(number) = try std.num.parse_f64(digits) else { fail NotFound {} }
+        value = number
+    }
+    loop {
+        let op = p.peek(s)
+        let prec = precedence(op)
+        if prec < min_prec { break }
+        p.at += 1
+        p.operated = true
+        let next = if op == '^' { prec } else { prec + 1 }
+        let rhs = expression(mut p, s, next, depth + 1)?
+        if (op == '/' || op == '%') && rhs == 0.0 { fail NotFound {} }
+        value = match op {
+            '+' => value + rhs
+            '-' => value - rhs
+            '*' | 'x' => value * rhs
+            '/' => value / rhs
+            '%' => value - std.f64.trunc(value / rhs) * rhs
+            '^' => std.f64.pow(value, rhs)
+            _ => fail NotFound {}
+        }
+        if !std.f64.is_finite(value) { fail NotFound {} }
+    }
+    value
+}
+
+priv fn calculate(s: str) -> str {
+    if s.len() > 1024 { return "" }
+    let p = Parser {}
+    let .Ok(n) = try expression(mut p, s, 1, 0) else { return "" }
+    if !p.operated || p.at != s.len() || !std.f64.is_finite(n) { return "" }
+    let result = ""
+    let a = std.f64.abs(n)
+    if a < 1.0e15 && n == std.f64.trunc(n) {
+        std.text.push_i64(mut result, n.to_i64())
+    } else if a < 1.0e-6 || a >= 1.0e12 {
+        std.text.push_f64_shortest(mut result, n)
+    } else {
+        let places = 11.0 - std.f64.floor(std.f64.log10(a))
+        std.text.push_f64_trimmed(mut result, n, std.num.clamp(places, 0.0, 18.0).to_u8())
+    }
+    result
+}

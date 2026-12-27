@@ -1,0 +1,56 @@
+namespace palette
+
+test "file catalog prunes hidden, excluded and symlink directories" {
+    provide { std.sys.MemFs } {
+        let c = Config { file_dirs: ["/files"], exclude: ["cache"] }
+        for name in ["docs", "cache", ".git"] {
+            let d = try std.sys.Fs.make_dir_all("/files/$name")
+            assert d.is_ok()
+            let f = try std.sys.write_text("/files/$name/test.txt", "")
+            assert f.is_ok()
+        }
+        assert (try std.sys.Fs.symlink("/files", "/files/docs/back")).is_ok()
+        let rows = files(c, fixtures())
+        assert rows.len() == 2
+        assert rows[1].value == "/files/docs/test.txt"
+    }
+}
+
+test "XDG desktop IDs honor priority, nested folders and hidden overrides" {
+    if !std.os.linux() { return }
+    provide { std.sys.Host, Desktop } {
+        let .Ok(temp) = try std.r#test.TempDir.with_prefix("desktop") else { assert false; return }
+        defer temp.close_quiet()
+        let home = temp.path()
+        let user = "$home/user"
+        let system = "$home/system"
+        assert (try std.sys.Fs.make_dir_all("$system/vendor")).is_ok()
+        assert (try std.sys.Fs.make_dir_all(user)).is_ok()
+        let app = "[Desktop Entry]\nName=Editor\nType=Application\nExec=/bin/true\n"
+        assert (try std.sys.write_text("$system/vendor/editor.desktop", app)).is_ok()
+        assert (try std.sys.write_text("$system/hidden.desktop", app)).is_ok()
+        assert (try std.sys.write_text("$system/ignored.desktop", "${app}NoDisplay=true\n")).is_ok()
+        assert (try std.sys.write_text("$system/missing.desktop", "${app}TryExec=/no/such/app\n")).is_ok()
+        assert (try std.sys.write_text("$user/hidden.desktop", "[Desktop Entry]\nHidden=true\n")).is_ok()
+        let c = Config { app_dirs: [user.clone(), system] }
+        let rows = applications(c, fixtures())
+        assert rows.len() == 1 && rows[0].id == "app:vendor-editor.desktop" && rows[0].title == "Editor"
+        assert (try std.sys.write_text("$user/vendor-editor.desktop", app.replace("Editor", "Local"))).is_ok()
+        let newer = applications(c, fixtures())
+        assert newer.len() == 1 && newer[0].title == "Local"
+    }
+}
+
+test "the app catalog and command list apply config before ranking" {
+    provide { std.sys.MemFs, Desktop } {
+        let c = Config { app_dirs: ["/apps"], disabled: ["symbols:emoji"] }
+        let dir = try std.sys.Fs.make_dir_all("/apps/One.app/Nested.app")
+        assert dir.is_ok()
+        let rows = applications(c, fixtures())
+        if std.os.macos() { assert rows.len() == 1 && rows[0].title == "One" }
+        let cmds = builtins(c)
+        prepare(mut cmds, c, History {}, 0)
+        assert !cmds.is_empty()
+        for cmd in cmds { assert cmd.id != "symbols:emoji" }
+    }
+}

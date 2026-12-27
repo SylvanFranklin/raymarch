@@ -1,0 +1,55 @@
+namespace palette
+
+test "usage decays and counts persist separately from the installed app" {
+    provide { std.sys.MemFs } {
+        let h = History {}
+        record_usage(mut h, "symbols:emoji", 100)
+        record_usage(mut h, "symbols:emoji", 259300)
+        assert h.usage[0].count == 2
+        assert h.usage[0].score == 1.5
+        assert usage_value(h.usage[0], 0) == 1.5
+        toggle_link(mut h, "https://example.com", "eg")
+        toggle_link(mut h, "https://example.org", "EG")
+        assert h.links[0].alias.is_empty()
+        toggle_link(mut h, "https://example.com", "")
+        assert h.links.len() == 1
+        toggle(mut h.pins, "symbols:emoji")
+        assert save_history(fixtures(), h)
+        let .Ok(read) = try load_history(fixtures()) else { assert false; return }
+        assert read.usage[0].count == 2
+        assert read.pins[0] == "symbols:emoji"
+        assert read.links[0].alias == "EG"
+    }
+}
+
+test "invalid history is reported without overwriting the user's file" {
+    provide { std.sys.MemFs } {
+        let paths = fixtures()
+        let path = history_path(paths)
+        assert (try std.sys.Fs.make_dir_all(paths.data)).is_ok()
+        assert (try std.sys.write_text(path, "{")).is_ok()
+        assert (try load_history(paths)).is_err()
+        assert (std.sys.Fs.read_text(path) ?? "") == "{"
+    }
+}
+
+test "the first session imports mixed link records once without modifying links.json" {
+    provide { std.sys.MemFs } {
+        let path = "/data/links.json"
+        let old = """
+            [{"url":"https://www.example.org","alias":"Example Site"},
+             "https://example.net", "https://www.example.org",
+             {"url":"javascript:alert(1)","alias":"bad"}]
+            """
+        assert (try std.sys.Fs.make_dir_all("/data")).is_ok()
+        assert (try std.sys.write_text(path, old)).is_ok()
+        let .Ok(h) = try load_history(fixtures()) else { assert false; return }
+        assert h.links.len() == 2 && h.links[1].alias == "Example Site"
+        assert saved_rows(h, true)[0].title == "Example Site"
+        toggle_link(mut h, "https://www.example.org", "")
+        assert save_history(fixtures(), h)
+        let .Ok(fresh) = try load_history(fixtures()) else { assert false; return }
+        assert fresh.links.len() == 1 && fresh.links[0].url == "https://example.net"
+        assert (std.sys.Fs.read_text(path) ?? "") == old
+    }
+}

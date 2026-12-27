@@ -1,0 +1,27 @@
+Package {
+    name: "palette"
+    entry: "palette.main"
+    deps: [
+        Dep { name: "raysearch", allow_ffi: true }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "toml", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "g_desktop_app_info_new_from_filename", "g_desktop_app_info_get_is_hidden",
+            "g_desktop_app_info_get_string",
+            "g_app_info_get_display_name", "g_app_info_should_show", "g_app_info_launch",
+            "g_filename_to_uri", "g_app_info_launch_default_for_uri", "g_free", "g_object_unref",
+            "cairo_image_surface_create_for_data", "cairo_surface_destroy", "cairo_create",
+            "cairo_destroy", "cairo_set_source_rgb", "cairo_move_to", "cairo_surface_flush",
+            "pango_cairo_create_layout", "pango_layout_set_text", "pango_font_description_from_string",
+            "pango_font_description_free", "pango_layout_set_font_description",
+            "pango_layout_get_pixel_size", "pango_cairo_show_layout",
+            "CFURLCreateFromFileSystemRepresentation", "CFURLCreateWithBytes", "CFRelease", "LSOpenCFURLRef"
+        ]
+        linux: Link { libs: ["gio-2.0", "gobject-2.0", "glib-2.0", "pangocairo-1.0", "pango-1.0", "cairo"] }
+        macos: Link { frameworks: ["CoreFoundation", "CoreServices"] }
+    }
+}

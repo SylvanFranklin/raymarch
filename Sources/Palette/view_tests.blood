@@ -1,0 +1,42 @@
+namespace palette
+
+test "the focused search field delivers edits, navigation and activation" {
+    let config = Config {}
+    let page = Page { items: builtins(config), title: "Search" }
+    let state = State { paths: fixtures(), config, history: History {}, page }
+    let panel = Panel { state }
+    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    ui.dispatch(mut scene, mut panel, .Focus)
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    assert scene.focused() == find_field()
+    scene.input(mut panel, .Key { key: .Down })
+    scene.input(mut panel, .Key { key: .Enter })
+    assert panel.messages.len() == 2
+    assert panel.messages[0] is .Next && panel.messages[1] is .Activate
+}
+
+test "typing replaces a prefilled query on initial focus" {
+    let page = Page { title: "Search", query: "old query" }
+    let panel = Panel { state: State { paths: fixtures(), config: Config {}, history: History {}, page } }
+    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    focus(mut scene, mut panel)
+    let _ = scene.step(panel, mut shell, ui.OutlineText {})
+    scene.input(mut panel, .Commit { text: "café" })
+    assert panel.state.page.query == "café"
+}
+
+test "panel placement respects both screen origins and keeps the panel on a short display" {
+    let frame = ui.Rect.new(-1280.0, 40.0, 1280.0, 800.0)
+    let (left, top) = panel_origin(frame, true, 137.0)
+    let (x, bottom) = panel_origin(frame, false, 137.0)
+    assert left == -1015.0 && top == 177.0
+    assert x == left && bottom == 229.0
+    let (_, clamped) = panel_origin(ui.Rect.new(0.0, 0.0, 800.0, 500.0), true, 137.0)
+    assert clamped == 26.0
+}

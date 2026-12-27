@@ -1,0 +1,24 @@
+namespace palette
+
+test "calculator preserves Raymarch precedence, grouping and formatting" {
+    assert calculate("2 * (3 + 4) ^ 2 / 7") == "14"
+    assert calculate("2^3^2") == "512"
+    assert calculate("-2^2") == "-4"
+    assert calculate("2^-2") == "0.25"
+    assert calculate("1_000 x 3 % 7") == "4"
+    assert calculate("1 / 3") == "0.333333333333"
+    assert calculate("0.1 + 0.2") == "0.3"
+    for s in ["123", "-1", "(", "1+2x", "1 / 0", "2%0", "(-1)^0.5", "20 + trà"] {
+        assert calculate(s) == ""
+    }
+}
+
+test "links keep paths and default to https except local hosts" {
+    assert web_address(" EXAMPLE.com/Hello?x=1#Hi ") == "https://EXAMPLE.com/Hello?x=1#Hi"
+    assert web_address("127.0.0.1:8000") == "http://127.0.0.1:8000"
+    assert web_address("localhost:3000/docs") == "http://localhost:3000/docs"
+    assert web_address("https://host") == "https://host"
+    for s in ["app", "a b.io", "invalid..com", "999.1.1.1", "file:///etc", "a.org:65536", "https://", "/foo"] {
+        assert web_address(s) == ""
+    }
+}

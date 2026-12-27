@@ -1,0 +1,66 @@
+namespace palette
+
+// A short local message only controls panel visibility. It cannot activate a
+// result. One resident window also keeps X11/Wayland clipboard offers alive.
+priv const WAKE: u32 = 120
+priv const MAX_REQUEST: u64 = 4096
+
+priv fn send_request(path: str, request: str) -> bool needs { std.os.Libc } {
+    let fd = std.os.unix_connect_nonblocking(path) catch { std.os.Errno { .. } => return false }
+    defer { let _ = try std.os.close(move fd) }
+    let sent = try std.os.send_all(fd, request)
+    sent.is_ok()
+}
+
+priv fn receive(listener: std.os.Fd) -> str needs { std.os.Libc } {
+    let client = std.os.unix_accept(listener) catch { std.os.Errno { .. } => return "" }
+    defer { let _ = try std.os.close(move client) }
+    let buf = Vec.filled<u8>(4097, 0)
+    let n: u64 = 0
+    let deadline = std.perf.now_ns() + 50000000
+    while n <= MAX_REQUEST {
+        if std.perf.now_ns() >= deadline { return "" }
+        let pending = std.os.poll_batch_fd(client.borrow(), std.os.POLLIN)
+        if (std.os.Libc.poll(mut pending, std.ffi.CNfds.from_u64(1), 50) ?? 0) == 0 { return "" }
+        let dst = buf.items.slice_mut(n, 4097)
+        let got = std.os.recv(client, mut dst) ?? 0
+        if got == 0 { return std.text.from_utf8_slice(buf[0..n]) ?? "" }
+        n += got
+    }
+    ""
+}
+
+priv fn launch_panel(paths: Locations, flag: str, query: str) -> u8 needs {
+    std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.os.Libc, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost
+} {
+    if flag == "--quit" && !(std.sys.Fs.exists(paths.data) ?? true) { return 0 }
+    let made = try std.sys.Fs.make_dir_all(paths.data)
+    if made.is_err() { return diagnostic("Cannot create ${paths.data}") }
+    let path = std.path.join(paths.data, "palette.sock")
+    let request = if flag == "--quit" { "q" } else if flag == "--toggle" { "t" }
+                  else if flag == "--background" { "b" } else { "s$query" }
+    if request.len() > MAX_REQUEST { return diagnostic("Query exceeds 4095 bytes") }
+    let lock = std.os.lock_file("${path}.lock") catch {
+        std.os.Errno { .. } => {
+            if send_request(path, request) { return 0 }
+            return diagnostic("Cannot contact the existing palette at $path")
+        }
+    }
+    defer { let _ = try std.os.close(move lock) }
+    if flag == "--quit" { return 0 }
+    // Holding the exclusive lock makes this our own stale socket. Never
+    // replace a file, directory, or symlink that happens to have this name.
+    if (try std.sys.Fs.stat(path)) is .Ok(st) {
+        if st.mode & 0xf000 != 0xc000 { return diagnostic("Unexpected file at $path") }
+        let removed = try std.sys.Fs.remove(path)
+        if removed.is_err() { return diagnostic("Cannot remove stale socket $path") }
+    }
+    let listener = std.os.unix_listen_with_mode(path, 8, 384) catch {
+        std.os.Errno { code } => return diagnostic("Cannot create local socket $path (errno $code)")
+    }
+    defer { let _ = try std.os.close(move listener); let _ = try std.sys.Fs.remove(path) }
+    let nonblock = try std.os.set_nonblocking(listener)
+    if nonblock.is_err() { return diagnostic("Cannot configure the local socket") }
+    let state = load_state(paths, query) catch { Problem { message } => return diagnostic(message) }
+    window(move state, listener, flag == "--background")
+}

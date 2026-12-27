@@ -1,0 +1,106 @@
+namespace palette
+
+// Blood UI's Linux text renderer uses a monochrome fallback face. Ask the
+// desktop shaper for just the visible emoji, including multi-scalar sequences.
+// Reuse nine texture slots so scrolling a long catalog never grows the atlas.
+priv struct GlyphSlot {
+    text: str = ""
+    app: bool = false
+    image: ui.ImageId = ui.ImageId.none()
+}
+
+@repr(C) @derive(Copy)
+priv struct Pixels { n: i32 = 0 }
+
+priv extern service GlyphHost {
+    @target(os: "linux") fn surface(@ptr mut bytes: [u8], format: i32, w: i32, h: i32, stride: i32) -> Handle = "cairo_image_surface_create_for_data"
+    @target(os: "linux") fn destroy_surface(s: Handle) = "cairo_surface_destroy"
+    @target(os: "linux") fn create(s: Handle) -> Handle = "cairo_create"
+    @target(os: "linux") fn destroy(ctx: Handle) = "cairo_destroy"
+    @target(os: "linux") fn source(ctx: Handle, red: f64, green: f64, blue: f64) = "cairo_set_source_rgb"
+    @target(os: "linux") fn position(ctx: Handle, x: f64, y: f64) = "cairo_move_to"
+    @target(os: "linux") fn flush(s: Handle) = "cairo_surface_flush"
+    @target(os: "linux") fn layout(ctx: Handle) -> Handle = "pango_cairo_create_layout"
+    @target(os: "linux") fn text(layout: Handle, value: std.ffi.CStr, len: i32) = "pango_layout_set_text"
+    @target(os: "linux") fn font(name: std.ffi.CStr) -> Handle = "pango_font_description_from_string"
+    @target(os: "linux") fn free_font(font: Handle) = "pango_font_description_free"
+    @target(os: "linux") fn set_font(layout: Handle, font: Handle) = "pango_layout_set_font_description"
+    @target(os: "linux") fn size(layout: Handle, mut w: Pixels, mut h: Pixels) = "pango_layout_get_pixel_size"
+    @target(os: "linux") fn draw(ctx: Handle, layout: Handle) = "pango_cairo_show_layout"
+}
+
+priv fn draw_glyph(mut rgba: [u8], text: str) -> bool needs { GlyphHost, Desktop } {
+    if std.os.target() is .Linux && rgba.len() == 48 * 48 * 4 {
+        provide { std.mem.Arena } {
+            let .Ok(value) = try std.ffi.CStr.from_str(text) else { return false }
+            // The Cairo surface borrows rgba only until destroy_surface.
+            let surface = GlyphHost.surface(mut rgba, 0, 48, 48, 192)
+            defer GlyphHost.destroy_surface(surface)
+            let ctx = GlyphHost.create(surface)
+            defer GlyphHost.destroy(ctx)
+            let layout = GlyphHost.layout(ctx)
+            defer Desktop.unref(layout)
+            let font = GlyphHost.font(c"Noto Color Emoji 34px")
+            defer GlyphHost.free_font(font)
+            GlyphHost.set_font(layout, font)
+            GlyphHost.text(layout, value, -1)
+            let w = Pixels {}
+            let h = Pixels {}
+            GlyphHost.size(layout, mut w, mut h)
+            GlyphHost.position(ctx, (48.0 - w.n.to_f64()) / 2.0, (48.0 - h.n.to_f64()) / 2.0)
+            GlyphHost.source(ctx, 0.8, 0.88, 0.7)
+            GlyphHost.draw(ctx, layout)
+            GlyphHost.flush(surface)
+            return true
+        }
+    }
+    false
+}
+
+priv fn unpremultiply(v: u8, a: u8) -> u8 {
+    if a == 0 { return 0 }
+    std.num.min(255u32, (v.to_u32() * 255 + a.to_u32() / 2) / a.to_u32()).to_u8()
+}
+
+priv fn glyph_image(mut sh: ui.Window, image: ui.ImageId, text: str) -> ui.ImageId
+    needs { ui.WindowHost, Desktop, GlyphHost } {
+    let pixels = Vec.filled<u8>(48 * 48 * 4, 0)
+    let dst = pixels.items.slice_mut(0, 48 * 48 * 4)
+    if !draw_glyph(mut dst, text) { return ui.ImageId.none() }
+    // Cairo ARGB32 is premultiplied BGRA on both Linux targets.
+    for i in 0..48 * 48 {
+        let off = i * 4
+        let a = pixels[off + 3]
+        let b = pixels[off]
+        pixels[off] = unpremultiply(pixels[off + 2], a)
+        pixels[off + 1] = unpremultiply(pixels[off + 1], a)
+        pixels[off + 2] = unpremultiply(b, a)
+    }
+    sh.replace_image(image, pixels, 48, 48)
+}
+
+priv fn update_glyphs(mut sh: ui.Window, s: State, mut slots: Vec<GlyphSlot>)
+    needs { ui.WindowHost, std.sys.Fs, Desktop, GlyphHost } {
+    if !std.os.linux() { return }
+    let page = s.page
+    if slots.is_empty() { slots = Vec.filled<GlyphSlot>(VISIBLE, GlyphSlot {}) }
+    let end = std.num.min(total(page), page.offset + VISIBLE)
+    for i in page.offset..end {
+        let row = result_at(page, i)
+        let app = row.kind == .App
+        if row.kind != .Symbol && !(app && s.config.show_icons && !row.icon.is_empty()) { continue }
+        let j = i - page.offset
+        let previous = slots[j].image
+        if app {
+            if slots[j].app && slots[j].text == row.icon { continue }
+            let id = app_image(mut sh, previous, row.icon, s.paths)
+            if id.is_none() { sh.release_image(previous) }
+            slots[j] = GlyphSlot { text: row.icon.clone(), app: true, image: id }
+        } else {
+            if !slots[j].app && slots[j].text == row.value { continue }
+            let id = glyph_image(mut sh, previous, row.value)
+            if id.is_none() { sh.release_image(previous) }
+            slots[j] = GlyphSlot { text: row.value.clone(), image: id }
+        }
+    }
+}

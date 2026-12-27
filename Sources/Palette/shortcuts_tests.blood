@@ -1,0 +1,11 @@
+namespace palette
+
+test "the user-configured launcher shortcut uses macOS virtual key codes" {
+    let .Some(key) = shortcut("Alt+Space") else { assert false; return }
+    assert key.code == 49 && key.mods.opt
+    let .Some(other) = shortcut("control + command + K") else { assert false; return }
+    assert other.code == 40 && other.mods.ctrl && other.mods.cmd
+    assert shortcut("").is_none()
+    assert shortcut("alt+").is_none()
+    assert shortcut("super+unknown").is_none()
+}

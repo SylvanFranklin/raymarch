@@ -1,0 +1,23 @@
+namespace palette
+
+test "icon lookup handles file names, vector artwork, inherited themes and broken files" {
+    provide { std.sys.MemFs } {
+        let paths = fixtures()
+        paths.app_dirs = ["/user/applications", "/system/applications"]
+        let folder = "/system/icons/hicolor/scalable/apps"
+        let path = "$folder/editor.svg"
+        assert (try std.sys.Fs.make_dir_all(folder)).is_ok()
+        assert (try std.sys.write_text(path, "<svg width='32' height='32'><rect width='32' height='32' fill='red'/></svg>")).is_ok()
+        assert icon_path("editor", paths) == path
+        assert icon_path("editor.svg", paths) == path
+        assert icon_path(path, paths) == path
+        assert icon_path("../editor", paths) == ""
+        let rgba = decode_icon(path)
+        assert rgba.len() == 48 * 48 * 4 && rgba[0] == 255 && rgba[1] == 0
+        let preferred = "/user/icons/hicolor/48x48/apps"
+        assert (try std.sys.Fs.make_dir_all(preferred)).is_ok()
+        assert (try std.sys.write_text("$preferred/editor.png", "invalid")).is_ok()
+        assert icon_path("editor", paths) == "$preferred/editor.png"
+        assert decode_icon("$preferred/editor.png").is_empty()
+    }
+}

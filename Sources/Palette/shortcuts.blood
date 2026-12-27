@@ -1,0 +1,73 @@
+namespace palette
+
+@derive(Copy)
+priv struct Shortcut { code: u32, mods: ui.Mods }
+
+// Blood's macOS hotkey host takes physical virtual key codes. Keep the same
+// names and codes as Raymarch's KeyCombo configuration.
+priv fn mac_key(key: str) -> Option<u32> {
+    let names = [
+        "a", "s", "d", "f", "h", "g", "z", "x", "c", "v", "", "b", "q", "w", "e", "r", "y", "t",
+        "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8", "0", "]", "o", "u", "[", "i", "p",
+        "return", "l", "j", "'", "k", ";", "\\", ",", "/", "n", "m", ".", "tab", "space", "grave",
+        "backspace", "", "escape"
+    ]
+    if key.is_empty() { return .None }
+    for i in 0..names.len() { if names[i] == key { return .Some(i.to_u32()) } }
+    match key {
+        "enter" => .Some(36)
+        "delete" => .Some(51)
+        "esc" => .Some(53)
+        "f1" => .Some(122)
+        "f2" => .Some(120)
+        "f3" => .Some(99)
+        "f4" => .Some(118)
+        "f5" => .Some(96)
+        "f6" => .Some(97)
+        "f7" => .Some(98)
+        "f8" => .Some(100)
+        "f9" => .Some(101)
+        "f10" => .Some(109)
+        "f11" => .Some(103)
+        "f12" => .Some(111)
+        "home" => .Some(115)
+        "pageup" => .Some(116)
+        "forwarddelete" => .Some(117)
+        "end" => .Some(119)
+        "pagedown" => .Some(121)
+        "left" => .Some(123)
+        "right" => .Some(124)
+        "down" => .Some(125)
+        "up" => .Some(126)
+        _ => .None
+    }
+}
+
+priv fn shortcut(text: str) -> Option<Shortcut> {
+    let parts = std.text.ascii_lower_str(text).split("+")
+    if parts.is_empty() { return .None }
+    let mods = ui.Mods {}
+    let last = parts.len() - 1
+    for i in 0..last {
+        match parts[i].trim() {
+            "cmd" | "command" | "super" => mods.cmd = true
+            "opt" | "alt" | "option" => mods.opt = true
+            "ctrl" | "control" => mods.ctrl = true
+            "shift" => mods.shift = true
+            _ => return .None
+        }
+    }
+    let .Some(code) = mac_key(parts[last].trim()) else { return .None }
+    .Some(Shortcut { code, mods })
+}
+
+priv fn register(mut sh: ui.Window, text: str) needs { ui.WindowHost, std.sys.Stdio } {
+    if !std.os.macos() || text.is_empty() { return }
+    let .Some(key) = shortcut(text) else {
+        std.sys.Stdio.eprintln("Unknown hotkey '$text'. Use raymarch --toggle")
+        return
+    }
+    if !sh.register_hotkey(1, key.code, key.mods) {
+        std.sys.Stdio.eprintln("Hotkey '$text' is unavailable. Use raymarch --toggle")
+    }
+}

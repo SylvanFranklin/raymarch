@@ -1,0 +1,25 @@
+namespace palette
+
+test "actions and link groups keep a stack and return intents without opening a browser" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let paths = fixtures()
+            let .Ok(c) = try parse_config("link_groups.work.Issues='https://example.org'", paths) else { assert false; return }
+            let s = State { paths, config: c, history: History {}, page: Page { items: builtins(c) } }
+            let _ = handle(mut s, .Edit("work"))
+            let _ = handle(mut s, .Activate)
+            assert s.page.title == "work:search"
+            let _ = handle(mut s, .Actions)
+            assert s.page.mode == .Actions
+            let _ = handle(mut s, .Edit("copy"))
+            let result = handle(mut s, .Activate)
+            let .Copy { text, .. } = result else { assert false; return }
+            assert text == "https://example.org"
+            assert s.page.mode == .Menu
+            assert handle(mut s, .Activate) is .Open
+            let _ = handle(mut s, .Back)
+            assert s.page.query == "work"
+            assert handle(mut s, .Back) is .Hide
+        }
+    }
+}

@@ -1,0 +1,188 @@
+namespace palette
+
+@derive(Copy, Eq)
+priv enum Kind {
+    App, Command, Group, Link, File, Folder, Snippet, Symbol, Answer, Action, Help
+}
+
+priv struct Item {
+    kind: Kind
+    id: str = ""
+    title: str
+    detail: str
+    value: str
+    icon: str = ""
+    search: str = ""
+    aliases: Vec<str> = []
+    boost: i64 = 0
+    count: u64 = 0
+    pinned: bool = false
+    hidden: bool = false
+}
+
+priv fn indexed(move row: Item) -> Item {
+    row.search = std.text.lower(row.title)
+    move row
+}
+
+priv fn app_item(id: str, path: str, move entry: DesktopEntry) -> Item {
+    indexed(Item {
+        kind: .App, id: "app:$id", title: move entry.name
+        detail: path.clone(), value: path.clone(), icon: move entry.icon
+    })
+}
+
+priv fn link_item(title: str, url: str, alias: str) -> Item {
+    let row = Item { kind: .Link, title: title.clone(), detail: url.clone(), value: url.clone() }
+    row.search = std.text.lower("${title} ${url}")
+    if !alias.is_empty() { row.aliases.push(std.text.lower(alias)) }
+    row
+}
+
+priv fn command(mut rows: Vec<Item>, id: str, description: str) {
+    rows.push(indexed(Item { kind: .Command, id: id.clone(), title: id.clone(), detail: description.clone(), value: id.clone() }))
+}
+
+priv fn builtins(c: Config) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    if c.files { command(mut rows, "files:search", "Browse files and folders") }
+    command(mut rows, "links:search", "Open saved links")
+    if c.symbols {
+        command(mut rows, "symbols:emoji", "Find an emoji to copy")
+        command(mut rows, "symbols:unicode", "Find a character by name or code point")
+    }
+    for g in c.groups {
+        rows.push(indexed(Item { kind: .Group, id: g.id.clone(), title: g.id.clone(), detail: "Link group", value: g.id.clone() }))
+    }
+    for s in c.snippets {
+        rows.push(indexed(Item {
+            kind: .Snippet, id: "snippet:${s.title}", title: s.title.clone(), detail: "Copy snippet", value: s.text.clone()
+        }))
+    }
+    command(mut rows, "raymarch:usage", "Review launch counts")
+    command(mut rows, "raymarch:dredge", "Restore hidden items")
+    command(mut rows, "raymarch:settings", "Open configuration")
+    command(mut rows, "raymarch:keybinds", "Keyboard shortcuts")
+    command(mut rows, "raymarch:reload", "Reload config and rescan apps")
+    command(mut rows, "raymarch:quit", "Quit Raymarch")
+    rows
+}
+
+priv fn prepare(mut rows: Vec<Item>, c: Config, h: History, now: i64) {
+    rows.retain { row =>
+        if row.kind == .App {
+            let name = std.text.lower(row.title)
+            for hidden in c.hidden_apps {
+                if std.text.lower(hidden) == name { return false }
+            }
+            return true
+        }
+        !c.disabled.contains(row.id)
+    }
+    let usage: Map<str, u64> = Map.new()
+    for i in 0..h.usage.len() { usage.insert(h.usage[i].id.clone(), i) }
+    for row in mut rows {
+        let key = if row.kind == .App { "app:${row.search}" } else { row.id.clone() }
+        if c.aliases.get_view(key) is .Some(names) {
+            for a in names {
+                let alias = std.text.lower(a.trim())
+                if !alias.is_empty() { row.aliases.push(alias) }
+            }
+        }
+        if usage.lookup(row.id) is .Some(i) {
+            row.count = h.usage[i].count
+            if c.ranked {
+                let v = usage_value(h.usage[i], now)
+                row.boost = (900.0 * v / (v + 2.0)).to_i64()
+            }
+        }
+        row.pinned = h.pins.contains(row.id)
+        row.hidden = h.hidden.contains(row.id) && row.id != "raymarch:dredge"
+    }
+}
+
+priv struct ScanDir { path: str, depth: u64, prefix: str = "" }
+
+priv fn bundle(path: str) -> bool {
+    std.text.ascii_lower_str(path).ends_with(".app")
+}
+
+priv fn add_bundle(mut apps: Vec<Item>, mut seen: Set<str>, path: str) {
+    let name = std.path.file_name(path) ?? ""
+    if name.len() <= 4 || !seen.insert(path.clone()) { return }
+    apps.push(app_item(path, path, DesktopEntry { name: name[0..name.len() - 4].clone() }))
+}
+
+// Process roots in priority order. A user .desktop file masks its system
+// counterpart even when Hidden=true. Directory names participate in desktop IDs.
+priv fn applications(c: Config, paths: Locations) -> Vec<Item> needs { std.sys.Fs, Desktop } {
+    let apps: Vec<Item> = []
+    let seen: Set<str> = Set.new()
+    for root in c.app_dirs {
+        let dir = expand(paths.home, root)
+        if !dir.starts_with("/") { continue }
+        if std.os.macos() && bundle(dir) {
+            if std.sys.Fs.exists(dir) ?? false { add_bundle(mut apps, mut seen, dir) }
+            continue
+        }
+        let todo: Vec<ScanDir> = [ScanDir { path: dir, depth: 0 }]
+        while !todo.is_empty() {
+            let .Ok(parent) = try todo.pop() else { break }
+            let .Ok(entries) = try std.sys.Fs.list(parent.path) else { continue }
+            for entry in entries {
+                if entry.name.starts_with(".") { continue }
+                let path = std.path.join(parent.path, entry.name)
+                let id = "${parent.prefix}${entry.name}"
+                if std.os.macos() && bundle(entry.name) && (entry.kind == .Dir || entry.kind == .Symlink) {
+                    add_bundle(mut apps, mut seen, path)
+                } else if entry.kind == .Dir && parent.depth < c.depth {
+                    todo.push(ScanDir { path, depth: parent.depth + 1, prefix: "$id-" })
+                } else if std.os.linux() && (entry.kind == .File || entry.kind == .Symlink)
+                    && entry.name.ends_with(".desktop") && seen.insert(id.clone()) {
+                    let .Some(app) = desktop_entry(path) else { continue }
+                    apps.push(app_item(id, path, move app))
+                }
+            }
+        }
+    }
+    apps.sort_by { a, b => a.search.cmp(b.search) }
+    apps
+}
+
+priv fn file_item(path: str, name: str, dir: bool) -> Item {
+    indexed(Item {
+        kind: if dir { .Folder } else { .File }, title: name.clone(), detail: path.clone(), value: path.clone()
+    })
+}
+
+// Breadth first, without following directory symlinks. The cap also bounds a
+// broad existing Spotlight scope such as "~" on a machine with a large home.
+priv fn files(c: Config, paths: Locations) -> Vec<Item> needs { std.sys.Fs } {
+    let rows: Vec<Item> = []
+    if !c.files { return rows }
+    let todo: Vec<ScanDir> = []
+    let visited: Set<str> = Set.new()
+    for root in c.file_dirs {
+        let path = expand(paths.home, root)
+        if path.starts_with("/") { todo.push(ScanDir { path, depth: 0 }) }
+    }
+    let i: u64 = 0
+    while i < todo.len() && i < 512 {
+        let parent = todo[i].clone()
+        i += 1
+        if !visited.insert(parent.path.clone()) { continue }
+        let .Ok(entries) = try std.sys.Fs.list(parent.path) else { continue }
+        for entry in entries {
+            if entry.name.starts_with(".") || c.exclude.contains(entry.name) { continue }
+            let dir = entry.kind == .Dir
+            if !dir && entry.kind != .File { continue }
+            let path = std.path.join(parent.path, entry.name)
+            rows.push(file_item(path, entry.name, dir))
+            if rows.len() >= 10000 { return rows }
+            if dir && parent.depth < 5 && !bundle(entry.name) && todo.len() < 512 {
+                todo.push(ScanDir { path, depth: parent.depth + 1 })
+            }
+        }
+    }
+    rows
+}

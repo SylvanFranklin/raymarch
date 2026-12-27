@@ -1,0 +1,108 @@
+namespace palette
+
+priv const HELP: str = """
+Raymarch · Blood
+
+  raymarch [--show [QUERY]]         Open the command palette
+  raymarch --toggle                 Show or hide the palette
+  raymarch --background             Start hidden for a desktop login session
+  raymarch --quit                   Stop the portable launcher
+  raymarch --check                  Validate settings and count indexed items
+  raymarch --search QUERY           Print ranked results without opening anything
+  raymarch --snapshot FILE [QUERY]  Render the palette to a PNG without showing it
+  raymarch --help                   Show this help
+
+Use XDG_CONFIG_HOME/raymarch/config.toml or set RAYMARCH_CONFIG to a file.
+"""
+
+priv struct State {
+    paths: Locations
+    config: Config
+    history: History
+    page: Page
+    stack: Vec<Page> = []
+}
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1000000000 }
+
+priv fn load_state(paths: Locations, query: str) -> State
+    needs { std.sys.Fs, Desktop, std.sys.Clock } fails { Problem } {
+    let c = parse_config(read_optional(paths.config)?, paths)?
+    let h = load_history(paths)?
+    let page = root_page(c, paths, h, now(), query)
+    State { paths: paths.clone(), config: c, history: h, page }
+}
+
+priv fn diagnostic(s: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("raymarch: $s")
+    1
+}
+
+priv fn print_line(s: str) -> u8 needs { std.sys.Stdio } {
+    let write = try std.sys.Stdio.write_out("$s\n")
+    if write.is_ok() { 0 } else { 1 }
+}
+
+priv fn summary(state: State) -> str {
+    let apps: u64 = 0
+    let files: u64 = 0
+    let commands: u64 = 0
+    for row in state.page.items {
+        match row.kind {
+            .App => apps += 1
+            .Folder | .File => files += 1
+            .Command | .Group | .Snippet => commands += 1
+            _ => {}
+        }
+    }
+    "config ok: ${state.paths.config}\nindexed search: Blood\napps indexed: $apps\ncommands: $commands\nfiles: $files"
+}
+
+priv fn field_text(s: str) -> str {
+    let out = ""
+    for ch in s.chars() {
+        if ch < 32 || (ch >= 127 && ch < 160) { out.push(" ") }
+        else { std.text.push_char(mut out, std.text.Char(ch)) }
+    }
+    out
+}
+
+priv fn print_hits(p: Page) -> u8 needs { std.sys.Stdio } {
+    let out = ""
+    for i in 0..total(p) {
+        let row = result_at(p, i)
+        out.push("${field_text(row.id)}\t${field_text(row.title)}\t${field_text(row.detail)}\n")
+    }
+    let write = try std.sys.Stdio.write_out(out)
+    if write.is_ok() { 0 } else { 1 }
+}
+
+priv fn start() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost } {
+    let args = std.os.args()
+    let flag = args.get_cloned(0) ?? "--show"
+    let n = args.len()
+    if flag == "--help" || flag == "-h" { return print_line(HELP) }
+    let valid = (flag == "--check" && n == 1) || (flag == "--show" && n <= 2)
+        || ((flag == "--toggle" || flag == "--quit" || flag == "--background") && n == 1)
+        || (flag == "--search" && n == 2) || (flag == "--snapshot" && (n == 2 || n == 3))
+    if !valid { std.sys.Stdio.eprintln(HELP); return 2 }
+    let paths = locations()
+    if paths.home.is_empty() { return diagnostic("Set HOME to an absolute directory") }
+    if flag == "--quit" { return launch_panel(paths, flag, "") }
+    if std.sys.Env.var("RAYMARCH_CONFIG") is .Some(path) {
+        if !(std.sys.Fs.exists(path) ?? false) { return diagnostic("Cannot find $path") }
+        paths.config = std.sys.Fs.resolve(path) ?? path.clone()
+    }
+    let destination = if flag == "--snapshot" { args[1].clone() } else { "" }
+    if flag == "--snapshot" && destination.is_empty() { return diagnostic("Missing PNG filename") }
+    let query = args.get_cloned(if flag == "--snapshot" { 2 } else { 1 }) ?? ""
+    if flag == "--show" || flag == "--toggle" || flag == "--background" { return launch_panel(paths, flag, query) }
+    let state = load_state(paths, query) catch { Problem { message } => return diagnostic(message) }
+    if flag == "--check" { return print_line(summary(state)) }
+    if flag == "--search" { return print_hits(state.page) }
+    snapshot(move state, destination)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost } { start() }
+}

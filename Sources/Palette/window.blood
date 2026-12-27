@@ -1,0 +1,195 @@
+namespace palette
+
+priv fn paint(mut sh: ui.Window, mut scene: ui.Scene<Msg>, panel: Panel, offscreen: bool)
+    needs { ui.WindowHost } {
+    let kind = scene.step_host(panel, mut sh)
+    if !(kind is .Idle) || sh.has_pending_submit() {
+        let active = scene.wants_frame()
+        if offscreen { let _ = sh.present_offscreen(mut scene, kind, active) }
+        else { let _ = sh.present(mut scene, kind, active) }
+    }
+}
+
+priv fn focus(mut scene: ui.Scene<Msg>, mut panel: Panel) {
+    ui.dispatch(mut scene, mut panel, .Focus)
+    // Like the original launcher, typing on reopen replaces the kept query.
+    if !panel.state.page.query.is_empty() {
+        scene.input(mut panel, .Key { key: .Char('a'), mods: ui.Mods { cmd: true } })
+    }
+    scene.invalidate()
+}
+
+// X11 uses a top-left coordinate system and macOS measures from the bottom.
+// Wayland handles positioning via the layer request at window creation.
+priv fn panel_origin(bounds: ui.Rect, from_top: bool, offset: f32) -> (f32, f32) {
+    let space = std.num.max(0.0, bounds.h - HEIGHT)
+    let top = std.num.clamp(offset, 0.0, space)
+    let x = bounds.x + std.num.max(0.0, (bounds.w - WIDTH) / 2.0)
+    let y = bounds.y + if from_top { top } else { space - top }
+    (std.f32.round(x), std.f32.round(y))
+}
+
+priv fn place(mut sh: ui.Window, offset: u64) needs { ui.WindowHost } {
+    let .Some(screen) = sh.display_at_pointer() else { return }
+    let (x, y) = panel_origin(screen.visible_rect(), screen.top_left_origin(), offset.to_f32())
+    let _ = sh.set_panel_origin(x, y)
+}
+
+priv fn dismiss(mut sh: ui.Window) needs { ui.WindowHost } {
+    if !sh.hide_to_app(0) { sh.set_visible(false) }
+}
+
+priv fn snapshot(move state: State, path: str) -> u8
+    needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, Desktop, GlyphHost } {
+    let sh = ui.Window.open(WIDTH, HEIGHT, "Raymarch", .Dark, .Headless {})
+    defer sh.close()
+    if !sh.is_open() { return diagnostic("Cannot open the offscreen renderer") }
+    let panel = Panel { state: move state }
+    update_glyphs(mut sh, panel.state, mut panel.slots)
+    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    defer scene.close()
+    scene.prefer(.Instant)
+    paint(mut sh, mut scene, panel, true)
+    if !sh.screenshot(path) { return diagnostic("Could not render $path") }
+    0
+}
+
+priv fn execute(mut s: State, sh: ui.Window, move effect: Effect) -> Effect
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Desktop } {
+    match move effect {
+        .Open { kind, path, id } => {
+            if open_target(kind, path) {
+                remember(mut s, id)
+                return .Hide
+            }
+            s.page.message = "Cannot open $path"
+            .None
+        }
+        .Copy { text, id } => {
+            if sh.clipboard_write(text) {
+                remember(mut s, id)
+                return .Hide
+            }
+            s.page.message = "Clipboard unavailable"
+            .None
+        }
+        .Hide => .Hide
+        .Quit => .Quit
+        .None => .None
+    }
+}
+
+priv fn dispatch_messages(mut panel: Panel, sh: ui.Window) -> Effect
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Desktop } {
+    let messages = std.mem.replace(mut panel.messages, [])
+    for msg in messages {
+        let result = handle(mut panel.state, msg.clone())
+        let next = execute(mut panel.state, sh, move result)
+        if !(next is .None) { return move next }
+    }
+    .None
+}
+
+priv fn show(mut panel: Panel, mut scene: ui.Scene<Msg>, mut sh: ui.Window, query: str)
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Desktop, GlyphHost } {
+    root(mut panel.state)
+    let next = if query.is_empty() && panel.state.config.keep_query {
+        panel.state.page.query.clone()
+    } else { query.clone() }
+    refresh(mut panel.state, next)
+    place(mut sh, panel.state.config.top_offset)
+    update_glyphs(mut sh, panel.state, mut panel.slots)
+    scene.invalidate()
+    paint(mut sh, mut scene, panel, false)
+    focus(mut scene, mut panel)
+    sh.set_visible(true)
+    scene.invalidate()
+}
+
+priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs {
+    ui.WindowHost, ui.WaylandHost, GlyphHost, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, Desktop
+} {
+    let sh = ui.Window.open_layer(WIDTH, HEIGHT, "Raymarch", .Dark,
+        .FloatingPanel { focus: .Activating, start_hidden: hidden },
+        ui.WaylandOptions { keyboard: .Exclusive, top: .Some(state.config.top_offset.to_i32()) })
+    defer sh.close()
+    if !sh.is_open() {
+        return diagnostic("Cannot open a window. Check the display and graphics driver, or use --search QUERY")
+    }
+    let .Some(watcher) = sh.watch_fd(listener.borrow().raw_fd(), WAKE) else {
+        return diagnostic("Cannot listen for --show requests")
+    }
+    defer watcher.close()
+    if std.os.macos() {
+        let _ = sh.set_dock_icon_visible(false)
+        register(mut sh, state.config.hotkey)
+    }
+    place(mut sh, state.config.top_offset)
+    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    defer scene.close()
+    let panel = Panel { state: move state }
+    let events = Vec.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    if !hidden {
+        update_glyphs(mut sh, panel.state, mut panel.slots)
+        paint(mut sh, mut scene, panel, false)
+        focus(mut scene, mut panel)
+    }
+    let visible = !hidden
+    let focused = false
+    let wheel: i64 = 0
+    loop {
+        if visible {
+            update_glyphs(mut sh, panel.state, mut panel.slots)
+            paint(mut sh, mut scene, panel, false)
+        }
+        let into = events.items.slice_mut(0, 64)
+        let wait: u64 = if visible { 250 } else { 60000 }
+        let n = sh.poll_window(wait, mut into, mut scene, ui.OutlineText {})
+        for i in 0..n {
+            let ev = events[i]
+            if ev.kind == ui.engine.EV_QUIT { return 0 }
+            if ev.kind == WAKE || ev.kind == ui.engine.EV_HOTKEY || ev.kind == ui.EV_REOPEN {
+                let request = if ev.kind == WAKE { receive(listener) } else if ev.kind == ui.EV_REOPEN { "s" } else { "t" }
+                if ev.kind == WAKE && !watcher.rearm() { return diagnostic("Cannot rearm local socket") }
+                if request == "q" { return 0 }
+                if request == "b" || request.is_empty() { continue }
+                if request == "t" && visible {
+                    dismiss(mut sh)
+                    visible = false
+                } else if request == "t" || request.starts_with("s") {
+                    let query = request[1..request.len()].clone()
+                    show(mut panel, mut scene, mut sh, query)
+                    visible = true
+                }
+                focused = false
+                continue
+            }
+            if !visible { continue }
+            if ev.kind == ui.engine.EV_FOCUS { focused = true }
+            if ev.kind == ui.engine.EV_BLUR && focused && panel.state.config.close_on_blur {
+                sh.set_visible(false)
+                visible = false
+                continue
+            }
+            if ev.kind == ui.engine.EV_SCROLL {
+                wheel += ev.b.to_i64()
+                if wheel >= 320 || wheel <= -320 {
+                    navigate(mut panel.state.page, wheel < 0)
+                    scene.invalidate()
+                    wheel = 0
+                }
+                continue
+            }
+            if !sh.route_event(ev, mut scene, mut panel) { return 0 }
+            if !panel.messages.is_empty() {
+                let effect = dispatch_messages(mut panel, sh)
+                if effect is .Quit { return 0 }
+                if effect is .Hide {
+                    dismiss(mut sh)
+                    visible = false
+                }
+                scene.invalidate()
+            }
+        }
+    }
+}

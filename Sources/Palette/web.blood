@@ -1,0 +1,48 @@
+namespace palette
+
+priv fn letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn decimal(s: str, limit: u64) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !digit(s.byte(i)) { return false } }
+    (std.num.parse_u64(s) ?? std.u64.MAX) <= limit
+}
+
+// Interpret web addresses only. Search terms never become executable commands.
+priv fn web_address(input: str) -> str {
+    let s = input.trim()
+    if s.is_empty() || s.len() > 8192 { return "" }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b <= 32 || b == 127 || b == '\\' { return "" }
+    }
+    let lower = std.text.ascii_lower_str(s)
+    let start: u64 = if lower.starts_with("https://") { 8 } else if lower.starts_with("http://") { 7 } else { 0 }
+    let end = start
+    while end < s.len() {
+        let c = s.byte(end)
+        if c == '/' || c == '?' || c == '#' { break }
+        end += 1
+    }
+    let parts = lower[start..end].clone().split(":")
+    if parts.len() == 0 || parts.len() > 2 || parts[0].is_empty() { return "" }
+    if parts.len() == 2 && (parts[1].len() > 5 || !decimal(parts[1], 65535)) { return "" }
+    let labels = parts[0].split(".")
+    let ip = labels.len() == 4
+    for label in labels {
+        if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return "" }
+        for i in 0..label.len() {
+            let c = label.byte(i)
+            if !letter(c) && !digit(c) && c != '-' { return "" }
+        }
+        if label.len() > 3 || !decimal(label, 255) { ip = false }
+    }
+    if start != 0 { return s }
+    if ip || parts[0] == "localhost" { return "http://$s" }
+    if labels.len() < 2 { return "" }
+    let tld = labels[labels.len() - 1]
+    if tld.len() < 2 { return "" }
+    for i in 0..tld.len() { if !letter(tld.byte(i)) { return "" } }
+    "https://$s"
+}

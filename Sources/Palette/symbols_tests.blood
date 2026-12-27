@@ -1,0 +1,16 @@
+namespace palette
+
+test "embedded Unicode and emoji catalogs support sequences and tone families" {
+    assert glyph("1F1E9 1F1EA") == "🇩🇪"
+    assert glyph("D800").is_empty()
+    assert glyph("110000").is_empty()
+    let common = symbols(false)
+    assert common.len() >= 680
+    assert common[0].value == "⌘"
+    let emoji = symbols(true)
+    assert emoji.len() > 3500
+    assert emoji[0].value == "😀"
+    let found = false
+    for row in emoji { if row.value == "👋🏿" { found = true } }
+    assert found
+}
