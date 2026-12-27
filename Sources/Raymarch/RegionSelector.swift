@@ -7,16 +7,23 @@ final class RegionSelector: NSObject {
     enum Border { case solid, dashed }
 
     private var windows: [NSWindow] = []
-    private var previousApp: NSRunningApplication?
+    private weak var previousWindow: NSWindow?
+    /// When Enter closes the launcher, it passes its pending focus return to the selector.
+    var previousApp: NSRunningApplication?
     private var done: ((CGRect?) -> Void)?
+    var isSelecting: Bool { done != nil }
 
     /// `done` gets the rectangle in the coordinates of screencapture -R (points, origin at the top left
     /// of the main display) once the windows are gone, or nil if cancelled or replaced.
-    func begin(border: Border, color: NSColor, returningTo app: NSRunningApplication? = nil,
+    func begin(border: Border, color: NSColor, returningTo window: NSWindow? = nil,
                done: @escaping (CGRect?) -> Void) {
         let pending = self.done
         self.done = done
-        previousApp = app ?? previousApp ?? (NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication)
+        // A second hotkey can replace the selection while the crosshair already owns focus.
+        if pending == nil {
+            previousWindow = window
+            previousApp = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
+        }
         // macOS can refuse activation from a hotkey. Use the same fallback as the launcher.
         if !NSApp.isActive {
             NSApp.activate(ignoringOtherApps: true)
@@ -91,7 +98,12 @@ final class RegionSelector: NSObject {
         }
         windows = []
         NSCursor.arrow.set()
-        if restoreFocus && NSApp.isActive { previousApp?.activate(options: []) }
+        if restoreFocus {
+            // The nonactivating launcher can own keyboard focus before app activation settles.
+            if let previousWindow, previousWindow.isVisible { previousWindow.makeKey() }
+            else if NSApp.isActive { previousApp?.activate(options: []) }
+        }
+        previousWindow = nil
         previousApp = nil
         done(rect)
     }

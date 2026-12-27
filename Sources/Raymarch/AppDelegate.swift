@@ -126,12 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var allExtensions: [LauncherExtension] = [
         raymarch, CursorExtension(host: extensionHost),
         clipboard, symbols, CalculatorExtension(host: extensionHost), NaturalCalcExtension(host: extensionHost), BrewExtension(host: extensionHost),
-        ScreenshotExtension(accent: { [unowned self] in NSColor(config.appearance.accent) }, dismissLauncher: { [unowned self] in
-            guard panel.isVisible else { return nil }
-            let previous = panel.previousApp
-            panel.dismiss(restoreFocus: false)
-            return previous
-        }),
+        ScreenshotExtension { [unowned self] in panel },
         dictionary,
         KeePassXCExtension(host: extensionHost), PasswordsExtension(host: extensionHost), SpotifyExtension(),
         pdf, FilesExtension(host: extensionHost, actions: { [unowned self] in taildrop.actions(for: $0) }) { [unowned self] in pdf.open($0) },

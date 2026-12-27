@@ -240,4 +240,5 @@ final class LauncherPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     var onVisibilityChange: (Bool) -> Void = { _ in }
     /// The app that was in front when the panel opened; it gets keyboard focus back on close.
     var previousApp: NSRunningApplication?
+    let regionSelector = RegionSelector()
 }

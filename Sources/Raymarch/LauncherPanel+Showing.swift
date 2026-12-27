@@ -110,6 +110,11 @@ extension LauncherPanel {
         DispatchQueue.main.async { [weak self] in
             // The panel reopened (e.g. switching modes) or the app quit: leave focus alone.
             guard self?.isVisible != true, !app.isTerminated else { return }
+            // Enter dismissed the panel and started a region selection. Switching apps would cancel it.
+            if let selector = self?.regionSelector, selector.isSelecting {
+                selector.previousApp = app
+                return
+            }
             app.activate(options: [])
             guard AXIsProcessTrusted() else { return }
             let ax = AXUIElementCreateApplication(app.processIdentifier)
@@ -127,8 +132,16 @@ extension LauncherPanel {
         }
     }
 
+    /// A selection started by hotkey borrows keyboard focus until the drag ends or is cancelled.
+    func selectRegion(_ border: RegionSelector.Border, done: @escaping (CGRect?) -> Void) {
+        regionSelector.begin(border: border, color: NSColor(config.appearance.accent),
+                             returningTo: isKeyWindow ? self : nil, done: done)
+    }
+
     // Another window took key (a click elsewhere, a window manager switch): focus is already moving.
     func windowDidResignKey(_ notification: Notification) {
+        // orderOut also resigns key. A second dismissal there would clear the app we need to refocus.
+        guard isVisible, !regionSelector.isSelecting else { return }
         if config.closeOnFocusLoss, !mode.staysOpen { dismiss(restoreFocus: false) }
     }
 

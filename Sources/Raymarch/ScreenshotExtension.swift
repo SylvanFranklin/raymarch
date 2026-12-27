@@ -9,23 +9,19 @@ import Vision
 final class ScreenshotExtension: LauncherExtension {
     static let id = "screenshot"
 
-    /// appearance.accent, the color of the selection border.
-    private let accent: () -> NSColor
-    /// The selector takes over focus from the launcher and returns it when the selection ends.
-    private let dismissLauncher: () -> NSRunningApplication?
+    private let launcher: () -> LauncherPanel?
 
-    init(accent: @escaping () -> NSColor, dismissLauncher: @escaping () -> NSRunningApplication?) {
-        self.accent = accent
-        self.dismissLauncher = dismissLauncher
+    init(launcher: @escaping () -> LauncherPanel?) {
+        self.launcher = launcher
     }
 
     var commands: [Command] {
-        [Command(id: "screen") { [unowned self] in screen() },
-         Command(id: "area", keepsOpen: true) { [unowned self] in area() },
-         Command(id: "ocr", keepsOpen: true) { [unowned self] in ocr() }]
+        [Command(id: "screen", keepsOpenOnHotkey: true) { [unowned self] in screen() },
+         Command(id: "area", keepsOpenOnHotkey: true) { [unowned self] in area() },
+         Command(id: "ocr", keepsOpenOnHotkey: true) { [unowned self] in ocr() }]
     }
 
-    func disable() { selector.cancel() }
+    func disable() { launcher()?.regionSelector.cancel() }
 
     private static var asked = false
 
@@ -55,16 +51,15 @@ final class ScreenshotExtension: LauncherExtension {
     /// An image of every display, put on the clipboard by screencapture itself.
     private func screen() {
         guard !capturing, Self.allowed else { return }
-        selector.cancel()
+        launcher()?.regionSelector.cancel()
         capturing = true
-        // Give the launcher a moment to fade out so it isn't in the picture.
+        // When launched from a search result, give the launcher a moment to fade out.
         // -c: to the clipboard; -x: no sound.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in shoot(["-c", "-x"]) {} }
     }
 
     // A new hotkey can replace a pending selection. Only an actual capture needs to block it.
     private var capturing = false
-    private let selector = RegionSelector()
 
     /// Drag a region (solid border); its image goes to the clipboard.
     private func area() {
@@ -85,8 +80,8 @@ final class ScreenshotExtension: LauncherExtension {
 
     /// The dragged rectangle, as the value of screencapture -R. Nothing runs after a cancel.
     private func region(_ border: RegionSelector.Border, then: @escaping (String) -> Void) {
-        guard !capturing, Self.allowed else { return }
-        selector.begin(border: border, color: accent(), returningTo: dismissLauncher()) { [self] rect in
+        guard !capturing, let panel = launcher(), Self.allowed else { return }
+        panel.selectRegion(border) { [self] rect in
             guard let rect else { return }
             capturing = true
             let value = [rect.minX, rect.minY, rect.width, rect.height].map { String(Int($0)) }.joined(separator: ",")

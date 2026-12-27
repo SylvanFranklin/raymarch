@@ -47,15 +47,6 @@ extension AppDelegate {
         return combo.map { "\(label): \($0.symbols.joined(separator: " "))" } ?? "Removed hotkey for \(label)"
     }
 
-    /// A command's hotkey with text typed in the root search: the command takes that text, if it can.
-    func runWithTyped(_ command: Command) -> Bool {
-        guard panel.isVisible, panel.mode.name == AgentRows.rootMode, let withText = command.withText else { return false }
-        let typed = panel.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else { return false }
-        withText(typed)
-        return true
-    }
-
     func unregisterHotKeys() {
         hotKey = nil
         colorHotKey = nil
@@ -70,10 +61,7 @@ extension AppDelegate {
         if let item {
             if panel.isVisible && !item.keepsOpen { panel.dismiss(restoreFocus: item.restoresFocus) }
             item.action()
-        } else if !runWithTyped(command) {
-            if panel.isVisible && !command.keepsOpen { panel.dismiss() }
-            command.run()
-        }
+        } else { panel.runHotkey(command) }
         return true
     }
 
