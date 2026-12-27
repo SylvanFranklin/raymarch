@@ -10,8 +10,8 @@ struct LuaAction: Decodable {
     let appleScript: String?
     let awake: Bool?
 
-    @MainActor static func command(_ id: String, plugin: String? = nil) -> Command {
-        Command(id: id) { run(plugin ?? id) }
+    @MainActor static func command(_ id: String, plugin: String? = nil, keepsOpenOnHotkey: Bool = false) -> Command {
+        Command(id: id, keepsOpenOnHotkey: keepsOpenOnHotkey) { run(plugin ?? id) }
     }
 
     @MainActor static func run(_ id: String) {

@@ -125,6 +125,13 @@ To group web links under one command, add a table under `[link_groups]`. The exa
 "Build status" = "https://ci.example.com"
 ```
 
+### Screenshot and Spotify hotkeys
+
+Hotkeys for `screenshot:screen`, `screenshot:area`, `screenshot:ocr` and `spotify:play_pause`
+leave the launcher open with your search and selection intact. This works for both global
+hotkeys (`[hotkeys.commands]`) and launcher shortcuts (`[hotkeys.launcher]`).
+To close the launcher before running one of these commands, search for it and press **Return**.
+
 ### Submenu hotkeys
 
 Highlight a fixed choice, a link in a link group, or an entry in Raymarch’s settings,

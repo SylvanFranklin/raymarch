@@ -4,6 +4,16 @@ import RaymarchCore
 extension LauncherPanel {
     // MARK: Hotkeys and messages
 
+    /// Both global and launcher hotkeys can use the text already typed in the root search.
+    func runHotkey(_ command: Command) {
+        if isVisible, mode.name == AgentRows.rootMode, let withText = command.withText {
+            let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !typed.isEmpty { return withText(typed) }
+        }
+        if isVisible && !command.keepsOpen && !command.keepsOpenOnHotkey { dismiss() }
+        command.run()
+    }
+
     /// Gets the hidden panel ready for its next opening: searches, lays out and draws `mode` with nothing
     /// typed. Opening it then finds every row already drawn and only has to put the window on screen.
     func prewarm(_ mode: PanelMode, query: String = "") {

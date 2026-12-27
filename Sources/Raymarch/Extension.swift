@@ -9,6 +9,8 @@ struct Command {
     var customTitle: String? = nil
     var title: String { customTitle ?? id }
     var keepsOpen = false
+    /// Leave the launcher in place for global and launcher hotkeys. Selecting the row still uses keepsOpen.
+    var keepsOpenOnHotkey = false
     /// A symbol that replaces the configured one while it returns one, e.g. to show that the command is on.
     var stateSymbol: (() -> String?)? = nil
     /// A title that replaces `title` in the row while it returns one, e.g. "macos:decaffeinate" while on.
