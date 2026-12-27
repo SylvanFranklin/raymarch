@@ -1,4 +1,4 @@
-#if RAYMARCH_BLOOD && canImport(Hemogram)
+#if RAYMARCH_HEMOGRAM
 import AppKit
 import Hemogram
 import RaymarchCore

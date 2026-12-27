@@ -4,6 +4,8 @@ import PackageDescription
 
 // The Makefile sets this when extensions/hemogram is checked out and Blood is in use.
 let hemogram = ProcessInfo.processInfo.environment["RAYMARCH_HEMOGRAM"] == "1"
+// A flag, not canImport: a module left in .build by an earlier build can still be imported, but not linked.
+let hemogramFlag: [SwiftSetting] = hemogram ? [.define("RAYMARCH_HEMOGRAM")] : []
 
 let package = Package(
     name: "Raymarch",
@@ -20,8 +22,8 @@ let package = Package(
         ]),
         .executableTarget(name: "Raymarch", dependencies: ["RaymarchCore"] + (hemogram ? ["Hemogram"] : []), swiftSettings: [
             .unsafeFlags(["-cross-module-optimization"], .when(configuration: .release)),
-        ]),
+        ] + hemogramFlag),
         .testTarget(name: "RaymarchCoreTests", dependencies: ["RaymarchCore"]),
-        .testTarget(name: "RaymarchSecurityTests", dependencies: ["Raymarch", "RaymarchCore"]),
+        .testTarget(name: "RaymarchSecurityTests", dependencies: ["Raymarch", "RaymarchCore"], swiftSettings: hemogramFlag),
     ] + (hemogram ? [.target(name: "Hemogram", path: "extensions/hemogram/Sources")] : [])
 )

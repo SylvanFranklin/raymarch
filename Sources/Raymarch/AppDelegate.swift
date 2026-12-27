@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Extensions from submodules that are not in every build.
     private var companions: [LauncherExtension] {
-        #if RAYMARCH_BLOOD && canImport(Hemogram)
+        #if RAYMARCH_HEMOGRAM
         return [HemogramExtension(host: extensionHost)]
         #else
         return []

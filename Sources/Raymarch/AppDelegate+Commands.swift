@@ -10,7 +10,7 @@ extension AppDelegate {
         if CommandLine.arguments.contains("--pick-icon") { return raymarch.iconMode }
         // For looking at the views that ask a question in the launcher, and at raymarch:usage.
         if CommandLine.arguments.contains("--usage") { return raymarch.usageMode }
-        #if RAYMARCH_BLOOD && canImport(Hemogram)
+        #if RAYMARCH_HEMOGRAM
         if CommandLine.arguments.contains("--hemogram"),
            let hemogram = activeExtensions.compactMap({ $0 as? HemogramExtension }).first { return hemogram.mode }
         #endif
