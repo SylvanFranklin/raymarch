@@ -54,7 +54,7 @@ cd raymarch-linux
 ```
 
 Follow the Linux dependency instructions on [GitHub](https://github.com/SylvanFranklin/raymarch/tree/port/linux-blood#linux-dependencies)
-or [Tangled](https://tangled.org/sylvan.tngl.sh/raymarch/tree/port/linux-blood#linux-dependencies).
+or [Tangled](https://tangled.org/sylvan.tngl.sh/raymarch/tree/port%2Flinux-blood#linux-dependencies).
 They cover Blood 0.0.25, Clang 19+, wgpu-native v29, Vulkan and the Debian 13
 packages. Then build and launch Raymarch from the checkout.
 
