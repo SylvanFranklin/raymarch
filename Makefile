@@ -12,6 +12,10 @@ ifneq ($(wildcard extensions/cursor-fx/.git),)
 SUBMODULES += extensions/cursor-fx
 endif
 
+ifneq ($(wildcard extensions/hemogram/.git),)
+SUBMODULES += extensions/hemogram
+endif
+
 # Embed Blood on Apple silicon. USE_BLOOD=0 keeps a pure Swift search build.
 USE_BLOOD ?= $(if $(filter arm64,$(shell uname -m)),1,0)
 BLOOD_OUT := $(CURDIR)/.build/blood
@@ -30,7 +34,21 @@ ifeq ($(USE_BLOOD),1)
 SEARCH_FLAGS := -Xswiftc -DRAYMARCH_BLOOD -Xswiftc "-I$(BLOOD_OUT)" -Xlinker "$(BLOOD_OUT)/libRayBlood.a"
 build run bench bench-search check: blood
 test: test-blood
+
+# Hemogram links its own Blood core. Without the checkout Raymarch builds with no hemogram command.
+ifneq ($(wildcard extensions/hemogram/.git),)
+export RAYMARCH_HEMOGRAM := 1
+SEARCH_FLAGS += -Xswiftc "-I$(BLOOD_OUT)/HemogramCore" -Xlinker "$(BLOOD_OUT)/libHemogram.a"
+blood: hemogram
+test-blood: test-hemogram
 endif
+endif
+
+.PHONY: hemogram test-hemogram
+hemogram:
+	$(MAKE) -C extensions/hemogram core OUT="$(BLOOD_OUT)"
+test-hemogram: hemogram
+	$(MAKE) -C extensions/hemogram test OUT="$(BLOOD_OUT)"
 
 # Import the compiler's own C declarations. All generated files, including the store,
 # stay in this worktree's build directory.

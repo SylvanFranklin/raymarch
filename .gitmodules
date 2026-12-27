@@ -7,3 +7,6 @@
 [submodule "extensions/cursor-fx"]
 	path = extensions/cursor-fx
 	url = https://github.com/SylvanFranklin/raymarch-cursor-fx.git
+[submodule "extensions/hemogram"]
+	path = extensions/hemogram
+	url = https://github.com/SylvanFranklin/raymarch-hemogram.git

@@ -141,7 +141,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BluetoothExtension(host: extensionHost),
         SemanticExtension(host: extensionHost), AskExtension(host: extensionHost), DownloadsExtension(host: extensionHost),
         uninstaller,
-    ]
+    ] + companions
+
+    /// Extensions from submodules that are not in every build.
+    private var companions: [LauncherExtension] {
+        #if RAYMARCH_HEMOGRAM
+        return [HemogramExtension(host: extensionHost)]
+        #else
+        return []
+        #endif
+    }
 
     /// Whether apps get the Uninstall action: [extensions.uninstall] is on.
     var uninstallOn: Bool { activeExtensions.contains { $0 === uninstaller } }
@@ -207,7 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let panel, panel.mode.name.hasPrefix("passwords") else { return }
                 panel.clearSensitiveState(replacingWith: appsMode)
             },
-            appearance: { [unowned self] in config.appearance })
+            appearance: { [unowned self] in config.appearance },
+            window: { [unowned self] in panel.isVisible ? panel : nil })
     }()
     var activeExtensions: [LauncherExtension] = [] {
         didSet { cachedCommands = nil }
