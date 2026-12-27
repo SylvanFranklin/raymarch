@@ -267,6 +267,14 @@ final class RowView: NSView {
         NSRect(x: style.pad / 2, y: (style.rowHeight - style.iconSize) / 2, width: style.iconSize, height: style.iconSize)
     }
 
+    /// Where the key caps are drawn, with their badge; nil when the row shows none.
+    var keysFrame: NSRect? {
+        guard !content.keys.isEmpty else { return nil }
+        let l = layout(scale: window?.backingScaleFactor ?? 2), size = style.caps.size(content.keys)
+        let x = content.badge == nil ? l.capsX : l.badgeX
+        return NSRect(x: x, y: l.capsY, width: l.capsX + size.width - x, height: size.height)
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = newSize.width != frame.width
         super.setFrameSize(newSize)

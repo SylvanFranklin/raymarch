@@ -109,7 +109,7 @@ extension Config {
     # with clear = ["escape"], back = ["escape"] makes escape clear first only in the root search.
     back = []
     actions = ["cmd+k"]      # menu of actions for the selected item; in the menu it closes it, and typing goes to the search bar again
-    set_hotkey = ["cmd+h"]   # record a global hotkey for the selected app or command, skipping the menu
+    set_hotkey = ["cmd+h"]   # record a global hotkey for the selected app or command, skipping the menu; a click on a hotkey does the same
     bury = ["cmd+b"]         # hide the selected app or command from the root search (Actions > Bury); raymarch:dredge brings it back
     quit = ["cmd+q"]         # quit the selected app if it is running
     force_quit = ["cmd+f"]   # force quit a running app, or ask before sending SIGKILL in macos:procs and macos:ports

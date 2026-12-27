@@ -190,6 +190,33 @@ import Testing
         #expect(!panel.isRecordingHotkey && panel.pendingRecording == nil)
     }
 
+    @Test func clickingKeysRecordsAndClickingTheRowRuns() throws {
+        _ = NSApplication.shared
+        let panel = LauncherPanel(config: Config.standard)
+        var ran: [String] = []
+        panel.prewarm(PanelMode(name: "test", placeholder: "") { _ in
+            PanelResults(["One", "Two"].map { name in
+                var item = PanelItem(title: name) { ran.append(name) }
+                item.keepsOpen = true
+                item.shortcut = ["⌥", "W"]
+                item.hotkeyTarget = .app(name)
+                return item
+            })
+        })
+        func click(_ point: NSPoint, in row: RowView) throws {
+            panel.mouseDown(with: try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: row.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        let row = panel.rows[1], keys = try #require(row.keysFrame)
+        try click(NSPoint(x: 40, y: row.bounds.midY), in: row)
+        #expect(ran == ["Two"] && !panel.isRecordingHotkey)
+        try click(NSPoint(x: keys.midX, y: keys.midY), in: row)
+        #expect(ran == ["Two"])
+        #expect(panel.overlay == .recording(.app("Two"), title: "Two"))
+        panel.finishRecording("")
+    }
+
     @Test func doublePressRequiresReleaseAndExpires() async throws {
         _ = NSApplication.shared
         var presses = 0, releases = 0

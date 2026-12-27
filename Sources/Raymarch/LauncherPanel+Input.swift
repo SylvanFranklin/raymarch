@@ -214,7 +214,7 @@ extension LauncherPanel {
         refresh()
     }
 
-    /// Clicking a row runs it.
+    /// Clicking a row runs it; clicking its key caps records another hotkey for it.
     override func mouseDown(with event: NSEvent) {
         guard let root = contentView else { return super.mouseDown(with: event) }
         let point = root.convert(event.locationInWindow, from: nil)
@@ -255,6 +255,11 @@ extension LauncherPanel {
             : rows.indices.first(where: { !rows[$0].isHidden && rows[$0].frame.contains(point) })
         guard let i = index else { return super.mouseDown(with: event) }
         selected = offset + i
+        if mode.gridCellSize == nil, selected < results.count, results[selected].hotkeyTarget != nil,
+           let keys = rows[i].keysFrame, keys.insetBy(dx: -4, dy: -4).contains(rows[i].convert(event.locationInWindow, from: nil)) {
+            recordSelected()
+            return
+        }
         launchSelected()
     }
 

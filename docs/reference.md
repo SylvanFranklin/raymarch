@@ -117,6 +117,7 @@ To group web links under one command, add a table under `[link_groups]`. The exa
 
 Highlight a fixed choice, a link in a link group, or an entry in Raymarch’s settings,
 keybinds or extensions list. Press **⌘H** (or use **Actions → Set Hotkey**).
+In any list, click the hotkey shown on a row to record another one.
 Press the shortcut once and wait, or tap the last key twice to record a double press.
 **Escape** cancels recording. **Actions → Remove Hotkey** clears just that row.
 
