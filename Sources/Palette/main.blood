@@ -21,16 +21,22 @@ priv struct State {
     history: History
     page: Page
     stack: Vec<Page> = []
+    tasks: Vec<Item> = []
+    tasks_loaded: bool = false
 }
 
 priv fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1000000000 }
 
 priv fn load_state(paths: Locations, query: str) -> State
-    needs { std.sys.Fs, Desktop, std.sys.Clock } fails { Problem } {
+    needs { std.sys.Fs, std.sys.Process, Desktop, std.sys.Clock } fails { Problem } {
     let c = parse_config(read_optional(paths.config)?, paths)?
     let h = load_history(paths)?
     let page = root_page(c, paths, h, now(), query)
-    State { paths: paths.clone(), config: c, history: h, page }
+    let state = State { paths: paths.clone(), config: c, history: h, page }
+    if state.config.tasks {
+        if task_query(query, state.config.tasks_prefix) is .Some(filter) { sync_tasks(mut state, filter) }
+    }
+    state
 }
 
 priv fn diagnostic(s: str) -> u8 needs { std.sys.Stdio } {
@@ -77,7 +83,7 @@ priv fn print_hits(p: Page) -> u8 needs { std.sys.Stdio } {
     if write.is_ok() { 0 } else { 1 }
 }
 
-priv fn start() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost } {
+priv fn start() -> u8 needs { std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost } {
     let args = std.os.args()
     let flag = args.get_cloned(0) ?? "--show"
     let n = args.len()

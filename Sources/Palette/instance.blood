@@ -31,7 +31,7 @@ priv fn receive(listener: std.os.Fd) -> str needs { std.os.Libc } {
 }
 
 priv fn launch_panel(paths: Locations, flag: str, query: str) -> u8 needs {
-    std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.os.Libc, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost
+    std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, Desktop, ui.WindowHost, ui.WaylandHost, GlyphHost
 } {
     if flag == "--quit" && !(std.sys.Fs.exists(paths.data) ?? true) { return 0 }
     let made = try std.sys.Fs.make_dir_all(paths.data)

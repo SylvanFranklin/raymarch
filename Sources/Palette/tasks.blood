@@ -1,0 +1,151 @@
+namespace palette
+
+priv struct ParsedTask {
+    item: Item
+    id: u64
+    urgency: f64
+}
+
+priv fn task_query(raw: str, prefix: str) -> Option<str> {
+    if prefix.is_empty() { return .None }
+    let start: u64 = 0
+    while start < raw.len() && (raw.byte(start) == ' ' || raw.byte(start) == '\t') { start += 1 }
+    let rest = raw[start..raw.len()]
+    if rest.len() <= prefix.len() || !rest.is_char_boundary(prefix.len()) || rest.byte(prefix.len()) != ' ' {
+        return .None
+    }
+    if std.text.lower(rest[0..prefix.len()]) != prefix { return .None }
+    .Some(rest[prefix.len() + 1..rest.len()].trim().clone())
+}
+
+priv fn format_due(raw: str) -> str {
+    if raw.len() < 8 { return raw.clone() }
+    for i in 0..8 {
+        let b = raw.byte(i)
+        if b < '0' || b > '9' { return raw.clone() }
+    }
+    "${raw[0..4]}-${raw[4..6]}-${raw[6..8]}"
+}
+
+priv fn task_order(a: ParsedTask, b: ParsedTask) -> Ordering {
+    if a.urgency > b.urgency { return .Less }
+    if a.urgency < b.urgency { return .Greater }
+    if a.id < b.id { return .Less }
+    if a.id > b.id { return .Greater }
+    .Equal
+}
+
+priv fn parse_tasks(text: str) -> Vec<Item> fails { Problem } {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return [] }
+    let .Ok(entries) = try std.json.decode<Vec<std.json.Value>>(trimmed) else {
+        fail Problem { message: "Cannot parse task export JSON" }
+    }
+    let parsed: Vec<ParsedTask> = []
+    for entry in entries {
+        let uuid = if entry.get_view("uuid") is .Some(v) { v.as_str() ?? "" } else { "" }
+        let id = if entry.get_view("id") is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+        let description = (if entry.get_view("description") is .Some(v) { v.as_str() ?? "" } else { "" }).trim()
+        if uuid.is_empty() || id == 0 || description.is_empty() { continue }
+        let project = if entry.get_view("project") is .Some(v) { (v.as_str() ?? "").trim() } else { "" }
+        let due = if entry.get_view("due") is .Some(v) { format_due((v.as_str() ?? "").trim()) } else { "" }
+        let urgency = if entry.get_view("urgency") is .Some(v) {
+            v.as_f64() ?? (v.as_i64() ?? 0).to_f64()
+        } else { 0.0 }
+        let detail = "#$id"
+        if !project.is_empty() { detail.push(" · $project") }
+        if !due.is_empty() { detail.push(" · due $due") }
+        let search = std.text.lower("$description $project #$id")
+        let item = Item {
+            kind: .Task, id: uuid.clone(), title: description.clone()
+            detail, value: uuid, search
+        }
+        parsed.push(ParsedTask { item, id, urgency })
+    }
+    parsed.sort_by(task_order)
+    let out: Vec<Item> = []
+    for t in parsed { out.push(t.item.clone()) }
+    out
+}
+
+priv fn task_add_item(text: str) -> Item {
+    Item { kind: .TaskAdd, id: "task:add", title: "Add task: $text", detail: "Taskwarrior", value: text.clone() }
+}
+
+priv fn show_tasks(mut p: Page, tasks: Vec<Item>, filter: str, any_order: bool) {
+    let prev = p.selected
+    p.hits.clear()
+    p.lead.clear()
+    p.message = ""
+    let q = std.text.lower(filter.trim())
+    for row in tasks {
+        if q.is_empty() || raysearch.score(q, row.search, any_order) > 0 {
+            p.lead.push(row.clone())
+        }
+    }
+    if p.lead.is_empty() && !q.is_empty() {
+        p.lead.push(task_add_item(filter.trim()))
+    }
+    let count = total(p)
+    if count == 0 { p.selected = 0; p.offset = 0 }
+    else { select_row(mut p, std.num.min(prev, count - 1)) }
+}
+
+priv fn task_args(c: Config, paths: Locations, move rest: Vec<str>) -> Vec<str>
+    needs { std.sys.Fs } fails { Problem } {
+    let args: Vec<str> = []
+    if !c.tasks_dir.is_empty() {
+        let made = try std.sys.Fs.make_dir_all(c.tasks_dir)
+        if made.is_err() { fail Problem { message: "Cannot create ${c.tasks_dir}" } }
+        args.push("rc:/dev/null")
+        args.push("rc.data.location=${c.tasks_dir}")
+    } else if paths.taskrc.is_empty() || !(std.sys.Fs.exists(paths.taskrc) ?? false) {
+        args.push("rc:/dev/null")
+    }
+    args.push("rc.confirmation=off")
+    args.push("rc.verbose=nothing")
+    args.append_move(move rest)
+    args
+}
+
+priv fn run_task(c: Config, paths: Locations, move rest: Vec<str>) -> str
+    needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let args = task_args(c, paths, move rest)?
+    let cmd = std.sys.Command {
+        program: "task", args, cwd: ""
+        stdout: .Capture, stderr: .Capture, timeout_ns: 5_000_000_000
+    }
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { fail Problem { message: "task binary not found" } }
+            if kind is .TimedOut { fail Problem { message: "task timed out" } }
+            fail Problem { message: "Cannot run task" }
+        }
+        std.sys.Nonzero { output } => {
+            let err = output.stderr.trim()
+            fail Problem { message: if err.is_empty() { "task command failed" } else { "task: $err" } }
+        }
+    }
+    out.stdout
+}
+
+priv fn list_tasks(c: Config, paths: Locations) -> Vec<Item>
+    needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let out = run_task(c, paths, ["status:pending", "export"])?
+    parse_tasks(out)?
+}
+
+priv fn add_task(c: Config, paths: Locations, text: str)
+    needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let clean = text.trim()
+    if clean.is_empty() { fail Problem { message: "Task description is empty" } }
+    let _ = run_task(c, paths, ["add", "--", clean])?
+}
+
+priv fn finish_task(c: Config, paths: Locations, uuid: str, remove: bool)
+    needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    if uuid.is_empty() || uuid.starts_with("-") || uuid.contains("\0") {
+        fail Problem { message: "Invalid task id" }
+    }
+    let _ = run_task(c, paths, [uuid.clone(), if remove { "delete" } else { "done" }])?
+}

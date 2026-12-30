@@ -101,6 +101,7 @@ priv fn read_keys(t: toml.Value) -> Keymap fails { Problem } {
     bind(mut map, t, "actions", "Actions", .Actions, ["cmd+k"])?
     bind(mut map, t, "copy_result", "Copy result", .Copy, ["cmd+shift+c"])?
     bind(mut map, t, "save_link", "Save or remove link", .Save, ["cmd+d"])?
+    bind(mut map, t, "delete_task", "Delete task", .Delete, ["forwarddelete"])?
     bind(mut map, t, "set_alias", "Edit aliases", .SetAlias, ["cmd+e"])?
     bind(mut map, t, "bury", "Bury", .Bury, ["cmd+b"])?
     bind(mut map, t, "reload", "Reload", .Reload, ["cmd+r"])?
@@ -113,6 +114,9 @@ priv fn standard_keys() -> Keymap { read_keys(.Table([])) ?? Keymap {} }
 priv fn enabled(binding: Binding, page: Page) -> bool {
     if binding.submenu && page.mode == .Root { return false }
     if binding.msg is .Clear && page.query.is_empty() { return false }
+    if binding.msg is .Delete {
+        return page.mode == .Root && total(page) > 0 && result_at(page, page.selected).kind == .Task
+    }
     true
 }
 

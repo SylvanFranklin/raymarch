@@ -61,6 +61,8 @@ priv fn mark(row: Item) -> str {
         .Answer => "="
         .Help => "?"
         .Action => "→"
+        .Task => "☐"
+        .TaskAdd => "+"
         .Symbol => row.value.clone()
         .Command => match row.id {
             "raymarch:usage" => "▥"

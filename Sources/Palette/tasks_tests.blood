@@ -1,0 +1,71 @@
+namespace palette
+
+test "task prefix matching preserves case and requires a trailing space" {
+    assert task_query("task ", "task") == .Some("")
+    assert task_query("  Task  Buy Milk  ", "task") == .Some("Buy Milk")
+    assert task_query("task", "task") == .None
+    assert task_query("taskmanager", "task") == .None
+    assert task_query("todo fix bug", "todo") == .Some("fix bug")
+    assert task_query("task x", "") == .None
+}
+
+test "parse_tasks sorts by urgency, formats subtitle, and skips invalid entries" {
+    let json = """
+        [
+            {"id":2,"uuid":"u-2","description":"Low task","urgency":1.5,"project":"home"},
+            {"id":1,"uuid":"u-1","description":"Urgent task","urgency":10,"due":"20261231T120000Z","project":"work"},
+            {"id":0,"uuid":"u-0","description":"No id","urgency":99},
+            {"id":3,"uuid":"","description":"No uuid","urgency":99}
+        ]
+        """
+    let .Ok(items) = try parse_tasks(json) else { assert false; return }
+    assert items.len() == 2
+    assert items[0].kind == .Task && items[0].value == "u-1"
+    assert items[0].title == "Urgent task" && items[0].detail == "#1 · work · due 2026-12-31"
+    assert items[1].value == "u-2" && items[1].detail == "#2 · home"
+    assert (try parse_tasks("not json")).is_err()
+}
+
+test "show_tasks filters tasks and offers Add task only when zero match" {
+    let json = """
+        [{"id":1,"uuid":"u-1","description":"Buy milk","urgency":5}]
+        """
+    let .Ok(items) = try parse_tasks(json) else { assert false; return }
+    let p = Page {}
+    show_tasks(mut p, items, "", true)
+    assert total(p) == 1 && result_at(p, 0).kind == .Task
+    show_tasks(mut p, items, "milk", true)
+    assert total(p) == 1 && result_at(p, 0).title == "Buy milk"
+    show_tasks(mut p, items, "Call Mom", true)
+    assert total(p) == 1 && result_at(p, 0).kind == .TaskAdd && result_at(p, 0).value == "Call Mom"
+}
+
+test "task_args handles custom data_dir and missing taskrc" {
+    provide { std.sys.MemFs } {
+        let paths = Locations { home: "/home/test", config: "/c", data: "/d", app_dirs: [], taskrc: "/home/test/.taskrc" }
+        let custom = Config { tasks: true, tasks_dir: "/home/test/t" }
+        let .Ok(a1) = try task_args(custom, paths, ["status:pending", "export"]) else { assert false; return }
+        assert a1[0] == "rc:/dev/null" && a1[1] == "rc.data.location=/home/test/t"
+        assert a1[2] == "rc.confirmation=off" && a1[3] == "rc.verbose=nothing"
+        assert a1[4] == "status:pending" && a1[5] == "export"
+        assert (std.sys.Fs.exists("/home/test/t") ?? false)
+        let user_rc = Config { tasks: true }
+        let _ = try std.sys.write_text("/home/test/.taskrc", "")
+        let .Ok(a2) = try task_args(user_rc, paths, ["add", "--", "hi"]) else { assert false; return }
+        assert a2[0] == "rc.confirmation=off" && a2[2] == "add" && a2[4] == "hi"
+    }
+}
+
+test "run_task rejects invalid uuids and handles stubbed process cleanly" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs, std.sys.Process.Test } {
+            let c = Config { tasks: true, tasks_dir: "/tmp/rt" }
+            let paths = fixtures()
+            assert (try finish_task(c, paths, "-bad", true)).is_err()
+            assert (try finish_task(c, paths, "", false)).is_err()
+            assert (try add_task(c, paths, "   ")).is_err()
+            assert (try list_tasks(c, paths)).is_ok()
+            assert (try finish_task(c, paths, "u-1", false)).is_ok()
+        }
+    }
+}

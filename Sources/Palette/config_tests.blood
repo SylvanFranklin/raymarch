@@ -61,3 +61,18 @@ test "a shared Mac config keeps Linux desktop discovery and accepts per-platform
     let .Ok(empty) = try parse_config("search.paths=[]", paths) else { assert false; return }
     assert empty.app_dirs.is_empty()
 }
+
+test "tasks section is opt-in and validates prefix" {
+    let paths = fixtures()
+    let .Ok(off) = try parse_config("", paths) else { assert false; return }
+    assert !off.tasks && off.tasks_dir.is_empty() && off.tasks_prefix == "task"
+    let .Ok(on) = try parse_config("""
+        [tasks]
+        enabled = true
+        data_dir = "~/raymarch-tasks"
+        prefix = "Todo"
+        """, paths) else { assert false; return }
+    assert on.tasks && on.tasks_dir == "/home/test/raymarch-tasks" && on.tasks_prefix == "todo"
+    assert (try parse_config("tasks.prefix='   '", paths)).is_err()
+    assert (try parse_config("tasks.enabled='yes'", paths)).is_err()
+}
