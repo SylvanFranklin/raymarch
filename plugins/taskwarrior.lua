@@ -204,12 +204,15 @@ local function list_tasks(_, api)
         if type(t.project) == "string" and t.project ~= "" then parts[#parts + 1] = t.project end
         local due = format_due(t.due)
         if due then parts[#parts + 1] = "due " .. due end
+        local target = uuid ~= "" and uuid or id
         rows[#rows + 1] = {
             title = desc,
             label = "#" .. id,
             detail = #parts > 0 and table.concat(parts, " · ") or "",
             symbol = "checklist",
             actions = {
+                {title = "Done", command = "plugin:taskwarrior:done", query = target},
+                {title = "Delete", command = "plugin:taskwarrior:delete", query = target},
                 {title = "Copy ID", copy = id},
                 {title = "Copy UUID", copy = uuid},
                 {title = "Copy Description", copy = desc},

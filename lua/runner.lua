@@ -71,7 +71,7 @@ local function encode_items(result)
             local actions = {}
             for j, action in ipairs(item.actions) do
                 local parts = {}
-                for _, key in ipairs({"title", "url", "copy"}) do
+                for _, key in ipairs({"title", "url", "copy", "command", "query"}) do
                     if action[key] then parts[#parts+1] = quote(key) .. ":" .. quote(action[key]) end
                 end
                 actions[j] = "{" .. table.concat(parts, ",") .. "}"

@@ -7,6 +7,8 @@ priv struct PluginAction {
     title: str
     url: str = ""
     copy: str = ""
+    command: str = ""
+    query: str = ""
 }
 
 priv struct PluginCmd {
@@ -234,6 +236,8 @@ priv struct RawPluginAction {
     title: str = ""
     url: str = ""
     copy: str = ""
+    command: str = ""
+    query: str = ""
 }
 
 @derive(std.Json)
@@ -256,12 +260,15 @@ priv fn decode_plugin_items(text: str) -> Vec<Item> fails { Problem } {
     for entry in entries {
         let actions: Vec<PluginAction> = []
         for a in entry.actions {
-            if !a.title.is_empty() && (!a.url.is_empty() || !a.copy.is_empty()) {
-                actions.push(PluginAction { title: a.title.clone(), url: a.url.clone(), copy: a.copy.clone() })
+            if !a.title.is_empty() && (!a.url.is_empty() || !a.copy.is_empty() || !a.command.is_empty()) {
+                actions.push(PluginAction {
+                    title: a.title.clone(), url: a.url.clone(), copy: a.copy.clone(),
+                    command: a.command.clone(), query: a.query.clone()
+                })
             }
         }
         let display = if entry.label.is_empty() { entry.title.clone() } else { "${entry.label}  ${entry.title}" }
-        let value = if !actions.is_empty() {
+        let value = if !actions.is_empty() && (!actions[0].copy.is_empty() || !actions[0].url.is_empty()) {
             if !actions[0].copy.is_empty() { actions[0].copy.clone() } else { actions[0].url.clone() }
         } else if !entry.url.is_empty() { entry.url.clone() } else { entry.title.clone() }
         let sub = if entry.detail.is_empty() { entry.url.clone() } else { entry.detail.clone() }

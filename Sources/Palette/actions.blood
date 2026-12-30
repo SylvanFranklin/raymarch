@@ -94,6 +94,16 @@ priv fn action(mut p: Page, title: str, id: str, detail: str) {
 
 priv fn action_page(s: State, row: Item) -> Page {
     let p = Page { mode: .Actions, title: row.title.clone() }
+    if row.kind == .PluginItem && !row.actions.is_empty() {
+        for i in 0..row.actions.len() {
+            let a = row.actions[i]
+            let detail = if !a.command.is_empty() { a.query.clone() }
+                         else if !a.copy.is_empty() { a.copy.clone() }
+                         else { a.url.clone() }
+            action(mut p, a.title, "plugin-action:$i", detail)
+        }
+        return p
+    }
     action(mut p, "Run selection", "run", row.title)
     if row.kind == .Folder {
         action(mut p, "Open in file manager", "open", row.value)
@@ -114,14 +124,6 @@ priv fn action_page(s: State, row: Item) -> Page {
     if can_pin(row) && s.page.mode == .Root {
         action(mut p, if row.pinned { "Unpin" } else { "Pin to top" }, "pin", row.title)
         if row.id != "raymarch:dredge" { action(mut p, "Bury", "bury", "Restore with raymarch:dredge") }
-    }
-    if row.kind == .PluginItem && !row.actions.is_empty() {
-        for i in 0..row.actions.len() {
-            let a = row.actions[i]
-            let detail = if !a.copy.is_empty() { a.copy.clone() } else { a.url.clone() }
-            action(mut p, a.title, "plugin-action:$i", detail)
-        }
-        return p
     }
     action(mut p, "Copy", "copy", if row.kind == .Snippet { "Snippet" } else { row.value.clone() })
     p
@@ -245,6 +247,21 @@ priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys.Fs,
     .None
 }
 
+priv fn run_plugin_action(mut s: State, a: PluginAction) -> Effect
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !a.command.is_empty() {
+        if find_plugin(s.plugins, a.command) is .Some(cmd) {
+            if cmd.confirm { push_confirm(mut s, cmd, a.query); return .None }
+            return exec_plugin(mut s, cmd, a.query)
+        }
+        s.page.message = "Unknown plugin command: ${a.command}"
+        return .None
+    }
+    if !a.copy.is_empty() { return .Copy { text: a.copy.clone(), id: "" } }
+    if !a.url.is_empty() { return .Open { kind: .Web, path: a.url.clone(), id: "" } }
+    .None
+}
+
 priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if s.page.mode == .Usage {
         root(mut s)
@@ -268,9 +285,7 @@ priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys
         .Snippet | .Symbol | .Answer | .Help => .Copy { text: row.value.clone(), id: row.id.clone() }
         .PluginItem => {
             if !row.actions.is_empty() {
-                let a = row.actions[0]
-                if !a.copy.is_empty() { return .Copy { text: a.copy.clone(), id: "" } }
-                if !a.url.is_empty() { return .Open { kind: .Web, path: a.url.clone(), id: "" } }
+                return run_plugin_action(mut s, row.actions[0])
             }
             .Copy { text: row.value.clone(), id: "" }
         }
@@ -284,9 +299,7 @@ priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Env, std.sys.Fs
         let parsed: Option<u64> = try std.num.parse_u64(op[14..op.len()])
         let .Some(idx) = parsed else { return .None }
         if idx < row.actions.len() {
-            let a = row.actions[idx]
-            if !a.copy.is_empty() { return .Copy { text: a.copy.clone(), id: "" } }
-            if !a.url.is_empty() { return .Open { kind: .Web, path: a.url.clone(), id: "" } }
+            return run_plugin_action(mut s, row.actions[idx])
         }
         return .None
     }

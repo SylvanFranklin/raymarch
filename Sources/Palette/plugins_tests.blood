@@ -41,16 +41,44 @@ test "parse_plugin_header inherits top-level fields and applies overrides" {
 
 test "decode_plugin_items preserves actions and falls back cleanly" {
     let raw = """
-[{"label":"#1","title":"Pay rent","detail":"due 2026-12-31","actions":[{"title":"Copy ID","copy":"1"},{"title":"Open","url":"https://example.org"}]}]
+[{"label":"#1","title":"Pay rent","detail":"due 2026-12-31","actions":[{"title":"Done","command":"plugin:taskwarrior:done","query":"42"},{"title":"Copy ID","copy":"1"},{"title":"Open","url":"https://example.org"}]}]
 """
     let .Ok(rows) = try decode_plugin_items(raw) else { assert false; return }
     assert rows.len() == 1
     assert rows[0].kind == .PluginItem
     assert rows[0].title == "#1  Pay rent"
     assert rows[0].detail == "due 2026-12-31"
-    assert rows[0].value == "1"
-    assert rows[0].actions.len() == 2
-    assert rows[0].actions[1].url == "https://example.org"
+    assert rows[0].value == "Pay rent"
+    assert rows[0].actions.len() == 3
+    assert rows[0].actions[0].command == "plugin:taskwarrior:done"
+    assert rows[0].actions[0].query == "42"
+    assert rows[0].actions[2].url == "https://example.org"
+}
+
+test "plugin item action page omits run and confirms delete action" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let .Ok(plugins) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+                assert false; return
+            }
+            let raw = """
+[{"label":"#1","title":"Pay rent","actions":[{"title":"Delete","command":"plugin:taskwarrior:delete","query":"42"},{"title":"Copy ID","copy":"1"}]}]
+"""
+            let .Ok(rows) = try decode_plugin_items(raw) else { assert false; return }
+            let s = State { paths: fixtures(), config: Config {}, history: History {}, page: Page { mode: .Menu, title: "Tasks: List", items: rows }, plugins }
+            filter_page(mut s.page, s.config, s.paths.home)
+            let _ = handle(mut s, .Actions)
+            assert s.page.mode == .Actions
+            assert total(s.page) == 2
+            assert s.page.items[0].title == "Delete"
+            assert s.page.items[0].id == "plugin-action:0"
+            assert s.page.items[0].detail == "42"
+            assert s.page.items[1].title == "Copy ID"
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Confirm
+            assert chosen(s.page).detail == "42"
+        }
+    }
 }
 
 test "plugin_lines splits output into copyable rows" {
