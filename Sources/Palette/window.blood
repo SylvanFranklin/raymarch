@@ -21,17 +21,17 @@ priv fn focus(mut scene: ui.Scene<Msg>, mut panel: Panel) {
 
 // X11 uses a top-left coordinate system and macOS measures from the bottom.
 // Wayland handles positioning via the layer request at window creation.
-priv fn panel_origin(bounds: ui.Rect, from_top: bool, offset: f32) -> (f32, f32) {
+priv fn panel_origin(bounds: ui.Rect, from_top: bool, offset: f32, center: bool) -> (f32, f32) {
     let space = std.num.max(0.0, bounds.h - HEIGHT)
-    let top = std.num.clamp(offset, 0.0, space)
+    let top = if center { space / 2.0 } else { std.num.clamp(offset, 0.0, space) }
     let x = bounds.x + std.num.max(0.0, (bounds.w - WIDTH) / 2.0)
     let y = bounds.y + if from_top { top } else { space - top }
     (std.f32.round(x), std.f32.round(y))
 }
 
-priv fn place(mut sh: ui.Window, offset: u64) needs { ui.WindowHost } {
+priv fn place(mut sh: ui.Window, offset: u64, center: bool) needs { ui.WindowHost } {
     let .Some(screen) = sh.display_at_pointer() else { return }
-    let (x, y) = panel_origin(screen.visible_rect(), screen.top_left_origin(), offset.to_f32())
+    let (x, y) = panel_origin(screen.visible_rect(), screen.top_left_origin(), offset.to_f32(), center)
     let _ = sh.set_panel_origin(x, y)
 }
 
@@ -97,7 +97,7 @@ priv fn show(mut panel: Panel, mut scene: ui.Scene<Msg>, mut sh: ui.Window, quer
         panel.state.page.query.clone()
     } else { query.clone() }
     refresh(mut panel.state, next)
-    place(mut sh, panel.state.config.top_offset)
+    place(mut sh, panel.state.config.top_offset, panel.state.config.center)
     update_glyphs(mut sh, panel.state, mut panel.slots)
     scene.invalidate()
     paint(mut sh, mut scene, panel, false)
@@ -111,7 +111,7 @@ priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs
 } {
     let sh = ui.Window.open_layer(WIDTH, HEIGHT, "Raymarch", .Dark,
         .FloatingPanel { focus: .Activating, start_hidden: hidden },
-        ui.WaylandOptions { keyboard: .Exclusive, top: .Some(state.config.top_offset.to_i32()) })
+        ui.WaylandOptions { keyboard: .Exclusive, top: if state.config.center { .None } else { .Some(state.config.top_offset.to_i32()) } })
     defer sh.close()
     if !sh.is_open() {
         return diagnostic("Cannot open a window. Check the display and graphics driver, or use --search QUERY")
@@ -124,7 +124,7 @@ priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs
         let _ = sh.set_dock_icon_visible(false)
         register(mut sh, state.config.hotkey)
     }
-    place(mut sh, state.config.top_offset)
+    place(mut sh, state.config.top_offset, state.config.center)
     let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
     defer scene.close()
     let panel = Panel { state: move state }

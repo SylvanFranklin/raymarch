@@ -15,7 +15,7 @@ test "native hidden panel receives host text, keyboard activation and FD wakeups
         let p = Page { items: builtins(cfg), title: "Search" }
         let panel = Panel { state: State { paths, config: cfg, history: History {}, page: p } }
         filter_page(mut panel.state.page, panel.state.config, "/tmp")
-        place(mut sh, 137)
+        place(mut sh, 137, false)
         paint(mut sh, mut scene, panel, false)
         focus(mut scene, mut panel)
         paint(mut sh, mut scene, panel, false)
