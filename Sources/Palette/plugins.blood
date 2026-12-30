@@ -22,6 +22,7 @@ priv struct PluginCmd {
     symbol: str = ""
     output: PluginOutput = .Show
     confirm: bool = false
+    picker: str = ""
     timeout: u64 = 30
     cwd: str = ""
 }
@@ -83,6 +84,8 @@ priv fn parse_plugin_header(file: str, stem: str, text: str) -> Vec<PluginCmd> f
             .Some(_) => parse_output(setting(entry.value, "output", "show")?)?
             .None => top_out
         }
+        let picker_name = setting(entry.value, "picker", "")?
+        let picker = if !picker_name.is_empty() && valid_plugin_id(picker_name) { "plugin:$stem:$picker_name" } else { "" }
         out.push(PluginCmd {
             id: id.clone(),
             plugin: stem.clone(),
@@ -94,6 +97,7 @@ priv fn parse_plugin_header(file: str, stem: str, text: str) -> Vec<PluginCmd> f
             symbol: setting(entry.value, "symbol", top_sym)?,
             output,
             confirm: flag(entry.value, "confirm", top_confirm)?,
+            picker,
             timeout: number(entry.value, "timeout", top_timeout, 300)?,
             cwd: setting(entry.value, "cwd", top_cwd)?,
         })

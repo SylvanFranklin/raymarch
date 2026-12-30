@@ -188,6 +188,29 @@ priv fn exec_plugin(mut s: State, cmd: PluginCmd, query: str) -> Effect
 
 priv fn open_plugin(mut s: State, cmd: PluginCmd) -> Effect
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !cmd.picker.is_empty() {
+        let .Some(list_cmd) = find_plugin(s.plugins, cmd.picker) else {
+            s.page.message = "Unknown picker command: ${cmd.picker}"
+            return .None
+        }
+        if list_cmd.output != .Items {
+            s.page.message = "Picker command must output items"
+            return .None
+        }
+        let output = run_plugin(list_cmd, "", s.paths) catch {
+            Problem { message } => { s.page.message = message.clone(); return .None }
+        }
+        let rows = decode_plugin_items(output) catch {
+            Problem { message } => { s.page.message = message.clone(); return .None }
+        }
+        let p = Page {
+            mode: .Menu, title: cmd.name.clone(), items: rows,
+            plugin_id: list_cmd.id.clone(), plugin_action: cmd.id.clone()
+        }
+        remember(mut s, cmd.id)
+        push_page(mut s, move p)
+        return .None
+    }
     if !cmd.argument.is_empty() {
         let p = Page { mode: .Prompt, title: cmd.argument.clone() }
         p.items.push(indexed(Item {
@@ -303,6 +326,18 @@ priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys
         }
         .Snippet | .Symbol | .Answer | .Help => .Copy { text: row.value.clone(), id: row.id.clone() }
         .PluginItem => {
+            if !s.page.plugin_action.is_empty() {
+                for a in row.actions {
+                    if a.command == s.page.plugin_action {
+                        return run_plugin_action(mut s, a)
+                    }
+                }
+                return run_plugin_action(mut s, PluginAction {
+                    title: row.title.clone(),
+                    command: s.page.plugin_action.clone(),
+                    query: row.value.clone(),
+                })
+            }
             if !row.actions.is_empty() {
                 return run_plugin_action(mut s, row.actions[0])
             }

@@ -170,3 +170,99 @@ return {
         assert chosen(s.page).title == "Second"
     }
 }
+
+test "picker commands open task list and run done or delete with refresh" {
+    provide { std.sys.Host, Desktop } {
+        let .Ok(dir) = try std.r#test.TempDir.with_prefix("raymarch-plugin-picker") else {
+            assert false; return
+        }
+        defer { let _ = try dir.close() }
+        let state_file = std.path.join(dir.path(), "state")
+        let plugin_file = std.path.join(dir.path(), "demo.lua")
+        let src = """
+--[[raymarch
+name = "Demo"
+
+[commands.list]
+name = "Demo: List"
+output = "items"
+
+[commands.done]
+name = "Demo: Done"
+output = "notify"
+picker = "list"
+
+[commands.delete]
+name = "Demo: Delete"
+output = "notify"
+confirm = true
+picker = "list"
+]]
+local function read_state()
+    local f = io.open("${state_file}", "r")
+    local s = f and f:read("a") or ""
+    if f then f:close() end
+    return s
+end
+local function mark(tag)
+    local f = assert(io.open("${state_file}", "a"))
+    f:write(tag .. "\\n")
+    f:close()
+end
+return {
+    list = function()
+        local s = read_state()
+        local rows = {}
+        if not s:find("1", 1, true) then
+            rows[#rows + 1] = {title = "First", actions = {
+                {title = "Done", command = "plugin:demo:done", query = "1"},
+                {title = "Delete", command = "plugin:demo:delete", query = "1"},
+            }}
+        end
+        if not s:find("2", 1, true) then
+            rows[#rows + 1] = {title = "Second", actions = {
+                {title = "Done", command = "plugin:demo:done", query = "2"},
+                {title = "Delete", command = "plugin:demo:delete", query = "2"},
+            }}
+        end
+        return rows
+    end,
+    done = function(q) mark(q); return "Done " .. q end,
+    delete = function(q) mark(q); return "Deleted " .. q end,
+}
+"""
+        let _ = try std.sys.write_text(plugin_file, src)
+        let .Ok(plugins) = try parse_plugin_header(plugin_file, "demo", src) else {
+            assert false; return
+        }
+        assert plugins[1].picker == "plugin:demo:list"
+        assert plugins[2].picker == "plugin:demo:list"
+        let paths = Locations {
+            home: dir.path(),
+            config: std.path.join(dir.path(), "config.toml"),
+            data: dir.path(),
+            app_dirs: [],
+        }
+        let s = State { paths, config: Config {}, history: History {}, page: Page {}, plugins }
+        // Opening Done picker shows both tasks; Enter immediately completes #1 and refreshes.
+        let _ = open_plugin(mut s, s.plugins[1])
+        assert s.page.title == "Demo: Done"
+        assert s.page.plugin_action == "plugin:demo:done"
+        assert total(s.page) == 2
+        let e1 = handle(mut s, .Activate)
+        assert e1 is .Notify
+        assert total(s.page) == 1
+        assert chosen(s.page).title == "Second"
+        // Opening Delete picker shows remaining task; Enter confirms, second Enter deletes and refreshes.
+        let _ = open_plugin(mut s, s.plugins[2])
+        assert s.page.title == "Demo: Delete"
+        assert s.page.plugin_action == "plugin:demo:delete"
+        assert total(s.page) == 1
+        assert handle(mut s, .Activate) is .None
+        assert s.page.mode == .Confirm
+        let e2 = handle(mut s, .Activate)
+        assert e2 is .Notify
+        assert s.page.title == "Demo: Delete"
+        assert total(s.page) == 0
+    }
+}

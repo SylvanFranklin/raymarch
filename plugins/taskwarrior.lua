@@ -16,16 +16,16 @@ output = "notify"
 
 [commands.done]
 name = "Tasks: Done"
-description = "Mark a Taskwarrior task complete by ID or UUID"
-argument = "Task ID or UUID"
+description = "Mark a Taskwarrior task complete"
 output = "notify"
+picker = "list"
 
 [commands.delete]
 name = "Tasks: Delete"
-description = "Delete a Taskwarrior task by ID or UUID"
-argument = "Task ID or UUID"
+description = "Delete a Taskwarrior task"
 output = "notify"
 confirm = true
+picker = "list"
 ]]
 
 local function trim(s)
