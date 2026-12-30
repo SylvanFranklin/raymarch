@@ -5,6 +5,28 @@ import Testing
 
 @MainActor
 @Suite struct LauncherPerformanceTests {
+    @Test func wordGlowSpansTheRowAndClearsOnReuse() throws {
+        let style = RowStyle(Config.standard.appearance, font: .systemFont(ofSize: 14), titleHeight: 18)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let view = RowView(style: style)
+        window.contentView?.addSubview(view)
+        view.frame = NSRect(x: 0, y: 0, width: 300, height: style.rowHeight)
+        let layer = try #require(view.layer)
+        view.show(RowContent(title: "ere", tint: .systemOrange, glow: true))
+        let strong = layer.shadowOpacity
+        #expect(strong > 0)
+        #expect(layer.shadowPath?.boundingBox.width == 296)
+        #expect(layer.backgroundColor != nil)
+        view.show(RowContent(title: "oak", tint: .systemBlue))
+        #expect(layer.shadowOpacity > 0 && layer.shadowOpacity < strong)
+        #expect(layer.shadowColor == NSColor.systemBlue.cgColor)
+        view.show(RowContent(title: "Safari"))
+        #expect(layer.shadowPath == nil)
+        #expect(layer.shadowOpacity == 0)
+        #expect(layer.backgroundColor == nil)
+    }
+
     @Test func appPromptIdentifiesBloodAndRespectsCustomText() {
         let app = AppDelegate()
         app.allExtensions = []

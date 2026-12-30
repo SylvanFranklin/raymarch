@@ -114,7 +114,13 @@ final class DictionaryExtension: LauncherExtension {
         ], action: { [host] in host.setQuery(word) })
     }
 
-    private func tint(_ part: String?) -> NSColor? {
+    private func tint(_ part: String?, archaic: Bool = false) -> NSColor? {
+        let bg = host.appearance().background
+        let dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.5
+        if archaic {
+            return dark ? NSColor(srgbRed: 1, green: 0.83, blue: 0.42, alpha: 1)
+                        : NSColor(srgbRed: 0.48, green: 0.25, blue: 0.01, alpha: 1)
+        }
         let hue: CGFloat
         switch part {
         case "noun": hue = 0.58
@@ -127,8 +133,6 @@ final class DictionaryExtension: LauncherExtension {
         case nil: return nil
         default: hue = 0.65
         }
-        let bg = host.appearance().background
-        let dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.5
         return NSColor(hue: hue, saturation: dark ? 0.46 : 0.85, brightness: dark ? 1 : 0.54, alpha: 1)
     }
 
@@ -181,7 +185,7 @@ final class DictionaryExtension: LauncherExtension {
         let entry = dictionary.entry(word, definitions: definitions, thesaurus: thesaurus)
         func row(_ text: String, label: String, id: String, preview: String, kind: String,
                  partOfSpeech: String?, archaic: Bool = false) -> PanelItem {
-            let color = tint(partOfSpeech)
+            let color = tint(partOfSpeech, archaic: archaic)
             let heading = [word, kind == "Definition" ? nil : kind, partOfSpeech, archaic ? "archaic" : nil].compactMap { $0 }.joined(separator: "  ·  ")
             return PanelItem(title: text, kind: ItemKind(label: label, tint: color, glow: archaic),
                              detail: { PanelDetail(id: word + "\u{1}" + id, preview: .text(preview),

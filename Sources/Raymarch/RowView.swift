@@ -189,22 +189,23 @@ final class RowStyle {
     }
 
     private let kindFont: NSFont
-    private var tints: [NSColor: Int] = [:]
-    let glowColor: CGColor
+    private let wordFont: NSFont
+    private var tints: [NSColor: (title: Int, kind: Int)] = [:]
+    let wordRadius: CGFloat
 
-    func kindStyle(_ content: RowContent) -> Int {
-        guard let tint = content.tint else { return content.kindAccent ? kindAccent : kind }
+    func wordStyles(_ tint: NSColor) -> (title: Int, kind: Int) {
         if let cached = tints[tint] { return cached }
-        let style = lines.addStyle(font: kindFont, color: tint)
-        tints[tint] = style
-        return style
+        let styles = (lines.addStyle(font: wordFont, color: tint), lines.addStyle(font: kindFont, color: tint))
+        tints[tint] = styles
+        return styles
     }
 
     init(_ a: Config.Appearance, font: NSFont, titleHeight: CGFloat) {
         rowHeight = a.rowHeight
         pad = a.padding
         iconSize = a.rowHeight * 0.75
-        glowColor = NSColor.systemOrange.withAlphaComponent(0.95).cgColor
+        wordFont = font
+        wordRadius = min(8, a.cornerRadius)
         kindFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
         let keyFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
         title = lines.addStyle(font: font, color: NSColor(a.foreground))
@@ -358,7 +359,7 @@ final class RowView: NSView {
         l.rightX = width
         if !c.kind.isEmpty {
             l.kindX = width - pad - c.kindWidth
-            l.kind = style.lines.line(c.kind, style: style.kindStyle(c), fitting: c.kindWidth - 4).line
+            l.kind = style.lines.line(c.kind, style: c.tint.map { style.wordStyles($0).kind } ?? (c.kindAccent ? style.kindAccent : style.kind), fitting: c.kindWidth - 4).line
             capsRight = l.kindX - pad * 2
             titleRight = l.kindX - pad
             l.rightX = l.kindX
@@ -379,7 +380,8 @@ final class RowView: NSView {
         let room = max(0, titleRight - l.titleX - 4)
         let aliasRoom = c.aliases.isEmpty ? 0 : min(style.aliasesWidth(c.aliases), room * 2 / 3)
         // A label keeps 2pt clear on each side of its text.
-        let title = style.lines.line(c.title, style: c.finishedAgent ? style.finished : c.blockedAgent ? style.blocked : c.selfModify ? style.selfModify : c.working ? style.working : style.title, fitting: room - aliasRoom)
+        let normal = c.tint.map { style.wordStyles($0).title } ?? style.title
+        let title = style.lines.line(c.title, style: c.finishedAgent ? style.finished : c.blockedAgent ? style.blocked : c.selfModify ? style.selfModify : c.working ? style.working : normal, fitting: room - aliasRoom)
         l.title = title.line
         l.aliasX = l.titleX + 2 + title.width
         let leftEnd = l.titleX + title.width + aliasRoom
@@ -396,14 +398,7 @@ final class RowView: NSView {
         }
         if let title = l.title {
             ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
-            if content.glow {
-                ctx.saveGState()
-                ctx.setShadow(offset: .zero, blur: 5, color: style.glowColor)
-                CTLineDraw(title, ctx)
-                ctx.restoreGState()
-            } else {
-                CTLineDraw(title, ctx)
-            }
+            CTLineDraw(title, ctx)
         }
         drawAliases(l, in: ctx)
     }
@@ -506,6 +501,30 @@ final class RowView: NSView {
         }
     }
 
+    /// A path gives the shadow the outline of the whole row, independent of its text and icons.
+    private func updateWordBackground(_ layer: CALayer) {
+        guard content.tint != nil || layer.shadowPath != nil else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let tint = content.tint else {
+            layer.backgroundColor = nil
+            layer.cornerRadius = 0
+            layer.shadowOpacity = 0
+            layer.shadowPath = nil
+            return
+        }
+        let radius = style.wordRadius
+        layer.cornerRadius = radius
+        layer.backgroundColor = tint.withAlphaComponent(content.glow ? 0.12 : 0.05).cgColor
+        layer.shadowPath = CGPath(roundedRect: bounds.insetBy(dx: 2, dy: 2),
+                                  cornerWidth: radius, cornerHeight: radius, transform: nil)
+        layer.shadowColor = tint.cgColor
+        layer.shadowOffset = .zero
+        layer.shadowRadius = content.glow ? 7 : 4
+        layer.shadowOpacity = content.glow ? 0.17 : 0.065
+    }
+
     /// The row is drawn here into plain 8-bit pixels in the window's color space, which become the
     /// layers' contents. A view drawing itself the usual way gets a backing store shared with the window
     /// server, in a deep pixel format on a wide-color display: slower to draw into, and each update first
@@ -518,6 +537,7 @@ final class RowView: NSView {
         Self.draws += 1
         stale = false
         placeRing(l)
+        updateWordBackground(layer)
 
         // The left patch is the view's own layer's contents.
         let leftSize = CGSize(width: l.leftWidth, height: height)
