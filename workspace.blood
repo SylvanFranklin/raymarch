@@ -1,4 +1,4 @@
 Workspace {
     members: ["Sources/RayBlood", "Sources/Palette"]
-    toolchain: "0.0.25"
+    toolchain: "0.0.28"
 }
