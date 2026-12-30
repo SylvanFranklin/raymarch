@@ -138,6 +138,24 @@ priv fn push_confirm(mut s: State, cmd: PluginCmd, query: str) needs { std.sys.F
     push_page(mut s, move p)
 }
 
+priv fn reload_plugin_page(mut s: State, source_plugin: str)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if s.page.plugin_id.is_empty() { return }
+    let .Some(list_cmd) = find_plugin(s.plugins, s.page.plugin_id) else { return }
+    if list_cmd.output != .Items || list_cmd.plugin != source_plugin { return }
+    let raw = run_plugin(list_cmd, "", s.paths) catch {
+        Problem { .. } => return
+    }
+    let rows = decode_plugin_items(raw) catch {
+        Problem { .. } => return
+    }
+    let prev = s.page.selected
+    s.page.items = move rows
+    filter_page(mut s.page, s.config, s.paths.home)
+    let count = total(s.page)
+    select_row(mut s.page, if count > 0 { std.num.min(prev, count - 1) } else { 0 })
+}
+
 priv fn exec_plugin(mut s: State, cmd: PluginCmd, query: str) -> Effect
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let output = run_plugin(cmd, query, s.paths) catch {
@@ -146,6 +164,7 @@ priv fn exec_plugin(mut s: State, cmd: PluginCmd, query: str) -> Effect
     match cmd.output {
         .Copy => return .Copy { text: output.trim_end().clone(), id: cmd.id.clone() }
         .Notify => {
+            reload_plugin_page(mut s, cmd.plugin)
             let text = output.trim()
             return .Notify { title: cmd.name.clone(), text: if text.is_empty() { "Done" } else { text.clone() }, id: cmd.id.clone() }
         }
@@ -153,7 +172,7 @@ priv fn exec_plugin(mut s: State, cmd: PluginCmd, query: str) -> Effect
             let rows = decode_plugin_items(output) catch {
                 Problem { message } => { s.page.message = message.clone(); return .None }
             }
-            let p = Page { mode: .Menu, title: cmd.name.clone(), items: rows }
+            let p = Page { mode: .Menu, title: cmd.name.clone(), items: rows, plugin_id: cmd.id.clone() }
             remember(mut s, cmd.id)
             push_page(mut s, move p)
             .None

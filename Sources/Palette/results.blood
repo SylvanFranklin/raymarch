@@ -23,6 +23,7 @@ priv struct Page {
     selected: u64 = 0
     offset: u64 = 0
     message: str = ""
+    plugin_id: str = ""
 }
 
 priv const VISIBLE: u64 = 9

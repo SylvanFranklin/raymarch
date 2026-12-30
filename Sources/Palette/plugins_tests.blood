@@ -111,3 +111,62 @@ test "plugin prompt and confirm pages respect the navigation stack" {
         }
     }
 }
+
+test "notify plugin command refreshes active items page from same plugin" {
+    provide { std.sys.Host, Desktop } {
+        let .Ok(dir) = try std.r#test.TempDir.with_prefix("raymarch-plugin-refresh") else {
+            assert false; return
+        }
+        defer { let _ = try dir.close() }
+        let state_file = std.path.join(dir.path(), "state")
+        let plugin_file = std.path.join(dir.path(), "demo.lua")
+        let src = """
+--[[raymarch
+name = "Demo"
+
+[commands.list]
+name = "Demo: List"
+output = "items"
+
+[commands.done]
+name = "Demo: Done"
+output = "notify"
+]]
+return {
+    list = function()
+        local f = io.open("${state_file}", "r")
+        local done = f ~= nil
+        if f then f:close() end
+        if done then
+            return {{title = "Second"}}
+        end
+        return {{title = "First", actions = {{title = "Done", command = "plugin:demo:done", query = "1"}}}, {title = "Second"}}
+    end,
+    done = function()
+        local f = assert(io.open("${state_file}", "w"))
+        f:write("ok")
+        f:close()
+        return "Completed"
+    end,
+}
+"""
+        let _ = try std.sys.write_text(plugin_file, src)
+        let .Ok(plugins) = try parse_plugin_header(plugin_file, "demo", src) else {
+            assert false; return
+        }
+        let paths = Locations {
+            home: dir.path(),
+            config: std.path.join(dir.path(), "config.toml"),
+            data: dir.path(),
+            app_dirs: [],
+        }
+        let s = State { paths, config: Config {}, history: History {}, page: Page {}, plugins }
+        let _ = exec_plugin(mut s, s.plugins[0], "")
+        assert s.page.plugin_id == "plugin:demo:list"
+        assert total(s.page) == 2
+        let effect = exec_plugin(mut s, s.plugins[1], "1")
+        assert effect is .Notify
+        assert total(s.page) == 1
+        assert chosen(s.page).title == "Second"
+    }
+}
