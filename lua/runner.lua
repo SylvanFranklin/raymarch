@@ -1,13 +1,14 @@
 -- Out-of-process Lua API shared by standalone scripts and multi-command plugins.
-local path = os.getenv("RAYMARCH_LUA_FILE")
-local dir = path:match("^(.*)/")
+-- Mirrors upstream Raymarch lua/runner.lua with Linux open/clipboard helpers.
+local path = assert(os.getenv("RAYMARCH_LUA_FILE"), "missing RAYMARCH_LUA_FILE")
+local dir = path:match("^(.*)/") or "."
 package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
-local id = assert(os.getenv("RAYMARCH_COMMAND_ID"))
+local id = assert(os.getenv("RAYMARCH_COMMAND_ID"), "missing RAYMARCH_COMMAND_ID")
 local scope, plugin, command = id:match("^(%w+):([^:]+):([^:]+)$")
 if scope ~= "staging" and scope ~= "plugin" then plugin, command = nil, nil end
 raymarch = {
     id = id, plugin = plugin, command = command,
-    query = os.getenv("RAYMARCH_QUERY"), directory = dir
+    query = os.getenv("RAYMARCH_QUERY") or "", directory = dir
 }
 
 -- Quote each argument as one literal shell word, including embedded newlines.
@@ -15,6 +16,7 @@ local function word(s)
     assert(type(s) == "string" and not s:find("%z"), "expected a string without NUL")
     return "'" .. s:gsub("'", "'\\''") .. "'"
 end
+
 function raymarch.exec(argv)
     assert(type(argv) == "table" and #argv > 0, "expected a command and arguments")
     local words = {}
@@ -22,16 +24,31 @@ function raymarch.exec(argv)
     local stream = assert(io.popen(table.concat(words, " "), "r"))
     local text = stream:read("a")
     local ok, reason, code = stream:close()
-    if not ok then return nil, reason .. " " .. code, text end
+    if not ok then return nil, tostring(reason) .. " " .. tostring(code), text end
     return text
 end
+
 function raymarch.open(target)
-    return raymarch.exec({"/usr/bin/open", "--", target})
+    return raymarch.exec({"xdg-open", "--", target})
 end
+
+local function has_wayland()
+    local d = os.getenv("WAYLAND_DISPLAY")
+    return d ~= nil and d ~= ""
+end
+
 raymarch.clipboard = {
-    read = function() return raymarch.exec({"/usr/bin/pbpaste"}) end,
+    read = function()
+        if has_wayland() then
+            local text = raymarch.exec({"wl-paste", "--no-newline"})
+            if text ~= nil then return text end
+        end
+        return raymarch.exec({"xclip", "-selection", "clipboard", "-o"})
+    end,
     write = function(text)
-        local stream = assert(io.popen("/usr/bin/pbcopy", "w"))
+        assert(type(text) == "string", "expected a string")
+        local cmd = has_wayland() and "wl-copy" or "xclip -selection clipboard"
+        local stream = assert(io.popen(cmd, "w"))
         assert(stream:write(text))
         return stream:close()
     end

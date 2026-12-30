@@ -61,6 +61,7 @@ priv fn mark(row: Item) -> str {
         .Answer => "="
         .Help => "?"
         .Action => "→"
+        .PluginItem => "→"
         .Symbol => row.value.clone()
         .Command => match row.id {
             "raymarch:usage" => "▥"
@@ -85,6 +86,7 @@ priv fn subtitle(row: Item, mode: Mode) -> str {
         .Folder => "Folder"
         .Answer => "Copy result"
         .Link => if row.title == row.value { "Open link" } else { row.value.clone() }
+        .PluginItem => row.detail.clone()
         _ => row.detail.clone()
     }
 }
@@ -201,9 +203,12 @@ priv fn draw_panel(s: State, slots: Vec<GlyphSlot>, mut v: ui.View<Msg>) {
                 hint(mut v, "close", "Back", back, c, .Back)
             }
             if count != 0 {
-                let selection = if p.mode == .Alias { "Save" } else { "Select" }
+                let selection = if p.mode == .Alias { "Save" }
+                                else if p.mode == .Prompt { "Run" }
+                                else if p.mode == .Confirm { "Confirm" }
+                                else { "Select" }
                 hint(mut v, "enter", selection, keys.select, c, .Activate)
-                if p.mode != .Actions && p.mode != .Alias {
+                if p.mode != .Actions && p.mode != .Alias && p.mode != .Prompt && p.mode != .Confirm {
                     hint(mut v, "actions", "Actions", keys.actions, c, .Actions)
                 }
             }

@@ -1,0 +1,85 @@
+namespace palette
+
+priv const SAMPLE_PLUGIN: str = """
+--[[raymarch
+name = "Taskwarrior"
+description = "Manage tasks"
+symbol = "checklist"
+
+[commands.list]
+name = "Tasks: List"
+output = "items"
+
+[commands.delete]
+name = "Tasks: Delete"
+argument = "Task ID or UUID"
+output = "notify"
+confirm = true
+]]
+return {}
+"""
+
+test "parse_plugin_header inherits top-level fields and applies overrides" {
+    let .Ok(cmds) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+        assert false; return
+    }
+    assert cmds.len() == 2
+    assert cmds[0].id == "plugin:taskwarrior:list"
+    assert cmds[0].name == "Tasks: List"
+    assert cmds[0].output == .Items
+    assert cmds[0].description == "Manage tasks"
+    assert !cmds[0].confirm
+    assert cmds[1].id == "plugin:taskwarrior:delete"
+    assert cmds[1].argument == "Task ID or UUID"
+    assert cmds[1].output == .Notify
+    assert cmds[1].confirm
+    let .Ok(none) = try parse_plugin_header("plugins/plain.lua", "plain", "return {}") else {
+        assert false; return
+    }
+    assert none.is_empty()
+}
+
+test "decode_plugin_items preserves actions and falls back cleanly" {
+    let raw = """
+[{"label":"#1","title":"Pay rent","detail":"due 2026-12-31","actions":[{"title":"Copy ID","copy":"1"},{"title":"Open","url":"https://example.org"}]}]
+"""
+    let .Ok(rows) = try decode_plugin_items(raw) else { assert false; return }
+    assert rows.len() == 1
+    assert rows[0].kind == .PluginItem
+    assert rows[0].title == "#1  Pay rent"
+    assert rows[0].detail == "due 2026-12-31"
+    assert rows[0].value == "1"
+    assert rows[0].actions.len() == 2
+    assert rows[0].actions[1].url == "https://example.org"
+}
+
+test "plugin_lines splits output into copyable rows" {
+    let rows = plugin_lines("first\n\nsecond  \n")
+    assert rows.len() == 2
+    assert rows[0].kind == .Snippet && rows[0].value == "first"
+    assert rows[1].value == "second"
+}
+
+test "plugin prompt and confirm pages respect the navigation stack" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let .Ok(plugins) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+                assert false; return
+            }
+            let c = Config {}
+            let rows = builtins(c)
+            rows.append_move(plugin_rows(plugins))
+            let s = State { paths: fixtures(), config: c, history: History {}, page: Page { items: rows }, plugins }
+            let _ = handle(mut s, .Edit("tasks: delete"))
+            assert chosen(s.page).id == "plugin:taskwarrior:delete"
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Prompt
+            let _ = handle(mut s, .Edit("42"))
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Confirm
+            assert chosen(s.page).detail == "42"
+            assert handle(mut s, .Back) is .None
+            assert s.page.mode == .Root
+        }
+    }
+}

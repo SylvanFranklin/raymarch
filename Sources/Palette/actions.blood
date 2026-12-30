@@ -26,6 +26,7 @@ priv enum Effect {
     Quit
     Open { kind: Target, path: str, id: str }
     Copy { text: str, id: str }
+    Notify { title: str, text: str, id: str }
 }
 
 priv fn push_page(mut s: State, move page: Page) needs { std.sys.Fs } {
@@ -51,14 +52,14 @@ priv fn remember(mut s: State, id: str) needs { std.sys.Clock, std.sys.Fs } {
     if !save_history(s.paths, s.history) { s.page.message = "Could not save usage" }
 }
 
-priv fn refresh(mut s: State, query: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn refresh(mut s: State, query: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, Desktop } {
     let updated = load_state(s.paths, query) catch {
         Problem { message } => { s.page.message = message.clone(); return }
     }
     s = move updated
 }
 
-priv fn commit_choice(mut s: State, message: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn commit_choice(mut s: State, message: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, Desktop } {
     if !save_history(s.paths, s.history) {
         s.page.message = "Could not save changes"
         return
@@ -114,11 +115,75 @@ priv fn action_page(s: State, row: Item) -> Page {
         action(mut p, if row.pinned { "Unpin" } else { "Pin to top" }, "pin", row.title)
         if row.id != "raymarch:dredge" { action(mut p, "Bury", "bury", "Restore with raymarch:dredge") }
     }
+    if row.kind == .PluginItem && !row.actions.is_empty() {
+        for i in 0..row.actions.len() {
+            let a = row.actions[i]
+            let detail = if !a.copy.is_empty() { a.copy.clone() } else { a.url.clone() }
+            action(mut p, a.title, "plugin-action:$i", detail)
+        }
+        return p
+    }
     action(mut p, "Copy", "copy", if row.kind == .Snippet { "Snippet" } else { row.value.clone() })
     p
 }
 
-priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn push_confirm(mut s: State, cmd: PluginCmd, query: str) needs { std.sys.Fs } {
+    let p = Page { mode: .Confirm, title: "Confirm ${cmd.name}" }
+    p.items.push(indexed(Item {
+        kind: .Action, id: "plugin-confirm", title: "Run ${cmd.name}",
+        detail: query.clone(), value: cmd.id.clone()
+    }))
+    push_page(mut s, move p)
+}
+
+priv fn exec_plugin(mut s: State, cmd: PluginCmd, query: str) -> Effect
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let output = run_plugin(cmd, query, s.paths) catch {
+        Problem { message } => { s.page.message = message.clone(); return .None }
+    }
+    match cmd.output {
+        .Copy => return .Copy { text: output.trim_end().clone(), id: cmd.id.clone() }
+        .Notify => {
+            let text = output.trim()
+            return .Notify { title: cmd.name.clone(), text: if text.is_empty() { "Done" } else { text.clone() }, id: cmd.id.clone() }
+        }
+        .Items => {
+            let rows = decode_plugin_items(output) catch {
+                Problem { message } => { s.page.message = message.clone(); return .None }
+            }
+            let p = Page { mode: .Menu, title: cmd.name.clone(), items: rows }
+            remember(mut s, cmd.id)
+            push_page(mut s, move p)
+            .None
+        }
+        .Show => {
+            let p = Page { mode: .Menu, title: cmd.name.clone(), items: plugin_lines(output) }
+            remember(mut s, cmd.id)
+            push_page(mut s, move p)
+            .None
+        }
+    }
+}
+
+priv fn open_plugin(mut s: State, cmd: PluginCmd) -> Effect
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !cmd.argument.is_empty() {
+        let p = Page { mode: .Prompt, title: cmd.argument.clone() }
+        p.items.push(indexed(Item {
+            kind: .Action, id: "plugin-prompt", title: cmd.argument.clone(),
+            detail: cmd.name.clone(), value: cmd.id.clone()
+        }))
+        push_page(mut s, move p)
+        return .None
+    }
+    if cmd.confirm { push_confirm(mut s, cmd, ""); return .None }
+    exec_plugin(mut s, cmd, "")
+}
+
+priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
+    if row.id.starts_with("plugin:") {
+        if find_plugin(s.plugins, row.id) is .Some(cmd) { return open_plugin(mut s, cmd) }
+    }
     let p = Page { mode: .Menu, title: row.title.clone() }
     if is_fallback(s.page, s.page.selected) { p.query = s.page.query.trim().clone() }
     match row.id {
@@ -180,7 +245,7 @@ priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Cloc
     .None
 }
 
-priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if s.page.mode == .Usage {
         root(mut s)
         s.page.query = row.title.clone()
@@ -201,12 +266,30 @@ priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.
             .None
         }
         .Snippet | .Symbol | .Answer | .Help => .Copy { text: row.value.clone(), id: row.id.clone() }
+        .PluginItem => {
+            if !row.actions.is_empty() {
+                let a = row.actions[0]
+                if !a.copy.is_empty() { return .Copy { text: a.copy.clone(), id: "" } }
+                if !a.url.is_empty() { return .Open { kind: .Web, path: a.url.clone(), id: "" } }
+            }
+            .Copy { text: row.value.clone(), id: "" }
+        }
     }
 }
 
-priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if total(s.page) == 0 { return .None }
     let row = chosen(s.page)
+    if op.starts_with("plugin-action:") {
+        let parsed: Option<u64> = try std.num.parse_u64(op[14..op.len()])
+        let .Some(idx) = parsed else { return .None }
+        if idx < row.actions.len() {
+            let a = row.actions[idx]
+            if !a.copy.is_empty() { return .Copy { text: a.copy.clone(), id: "" } }
+            if !a.url.is_empty() { return .Open { kind: .Web, path: a.url.clone(), id: "" } }
+        }
+        return .None
+    }
     match op {
         "run" => return activate(mut s, row)
         "open" => return .Open { kind: .Path, path: row.value.clone(), id: "" }
@@ -239,7 +322,7 @@ priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clo
     .None
 }
 
-priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     let down = msg is .PageDown
     match move msg {
         .Focus => {}
@@ -268,7 +351,7 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
         .Quit => return .Quit
         .Reload => { refresh(mut s, ""); return .None }
         .Actions => {
-            if s.page.mode == .Alias { return .None }
+            if s.page.mode == .Alias || s.page.mode == .Prompt || s.page.mode == .Confirm { return .None }
             if s.page.mode == .Actions { return back(mut s) }
             if total(s.page) > 0 {
                 let actions = action_page(s, chosen(s.page))
@@ -287,9 +370,27 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
     .None
 }
 
-priv fn choose(mut s: State) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn choose(mut s: State) -> Effect needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if total(s.page) == 0 { return .None }
     if s.page.mode == .Alias { apply_alias(mut s); return .None }
+    if s.page.mode == .Prompt {
+        let id = chosen(s.page).value
+        let query = s.page.query.clone()
+        let _ = back(mut s)
+        if find_plugin(s.plugins, id) is .Some(cmd) {
+            if cmd.confirm { push_confirm(mut s, cmd, query); return .None }
+            return exec_plugin(mut s, cmd, query)
+        }
+        return .None
+    }
+    if s.page.mode == .Confirm {
+        let item = chosen(s.page)
+        let id = item.value.clone()
+        let query = item.detail.clone()
+        let _ = back(mut s)
+        if find_plugin(s.plugins, id) is .Some(cmd) { return exec_plugin(mut s, cmd, query) }
+        return .None
+    }
     if s.page.mode == .Actions {
         let op = chosen(s.page).id
         let _ = back(mut s)

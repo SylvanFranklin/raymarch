@@ -1,0 +1,294 @@
+namespace palette
+
+@derive(Copy, Eq)
+priv enum PluginOutput { Show, Items, Copy, Notify }
+
+priv struct PluginAction {
+    title: str
+    url: str = ""
+    copy: str = ""
+}
+
+priv struct PluginCmd {
+    id: str
+    plugin: str
+    command: str
+    file: str
+    name: str
+    description: str = ""
+    argument: str = ""
+    symbol: str = ""
+    output: PluginOutput = .Show
+    confirm: bool = false
+    timeout: u64 = 30
+    cwd: str = ""
+}
+
+priv fn valid_plugin_id(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+            || (b >= 48 && b <= 57) || b == 95 || b == 45
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn parse_output(s: str) -> PluginOutput fails { Problem } {
+    match s {
+        "show" => .Show
+        "items" => .Items
+        "copy" => .Copy
+        "notify" => .Notify
+        _ => fail Problem { message: "Unsupported plugin output: $s" }
+    }
+}
+
+priv fn extract_header(text: str) -> str {
+    let prefix = "--[[raymarch"
+    if !text.starts_with(prefix) { return "" }
+    let rest = text[prefix.len()..text.len()]
+    let start = if rest.starts_with("\r\n") { 2 } else if rest.starts_with("\n") { 1 } else { return "" }
+    let body = rest[start..rest.len()]
+    let .Ok(end) = try body.find("]]") else { return "" }
+    body[0..end].clone()
+}
+
+priv fn parse_plugin_header(file: str, stem: str, text: str) -> Vec<PluginCmd> fails { Problem } {
+    if !valid_plugin_id(stem) { return [] }
+    let header = extract_header(text)
+    if header.is_empty() { return [] }
+    let .Ok(root) = try toml.parse(header) else {
+        fail Problem { message: "Invalid TOML header in $file" }
+    }
+    let commands = table(root, "commands")?
+    let .Table(entries) = commands else { return [] }
+    let top_desc = setting(root, "description", "")?
+    let top_arg = setting(root, "argument", "")?
+    let top_sym = setting(root, "symbol", "")?
+    let top_out = parse_output(setting(root, "output", "show")?)?
+    let top_confirm = flag(root, "confirm", false)?
+    let top_timeout = number(root, "timeout", 30, 300)?
+    let top_cwd = setting(root, "cwd", "")?
+    let out: Vec<PluginCmd> = []
+    for entry in entries {
+        let cmd_name = entry.key
+        if !valid_plugin_id(cmd_name) || !(entry.value is .Table) { continue }
+        let id = "plugin:$stem:$cmd_name"
+        let display = setting(entry.value, "name", id)?
+        let output = match entry.value.get("output") {
+            .Some(_) => parse_output(setting(entry.value, "output", "show")?)?
+            .None => top_out
+        }
+        out.push(PluginCmd {
+            id: id.clone(),
+            plugin: stem.clone(),
+            command: cmd_name.clone(),
+            file: file.clone(),
+            name: display,
+            description: setting(entry.value, "description", top_desc)?,
+            argument: setting(entry.value, "argument", top_arg)?,
+            symbol: setting(entry.value, "symbol", top_sym)?,
+            output,
+            confirm: flag(entry.value, "confirm", top_confirm)?,
+            timeout: number(entry.value, "timeout", top_timeout, 300)?,
+            cwd: setting(entry.value, "cwd", top_cwd)?,
+        })
+    }
+    out
+}
+
+priv fn plugin_dirs(paths: Locations) -> Vec<str> needs { std.sys.Env } {
+    let dirs: Vec<str> = []
+    let override_dir = std.sys.Env.var("RAYMARCH_PLUGINS_DIR") ?? ""
+    if !override_dir.is_empty() { dirs.push(override_dir) }
+    if (try std.path.parent(paths.config)) is .Ok(cfg) { dirs.push(std.path.join(cfg, "plugins")) }
+    dirs.push(std.path.join(paths.data, "plugins"))
+    dirs.push("plugins")
+    dirs
+}
+
+priv fn runner_path(paths: Locations) -> str needs { std.sys.Env, std.sys.Fs } {
+    let candidates: Vec<str> = []
+    let override_dir = std.sys.Env.var("RAYMARCH_PLUGINS_DIR") ?? ""
+    if !override_dir.is_empty() {
+        let base = std.path.parent(override_dir) ?? "."
+        candidates.push(std.path.join(base, "lua/runner.lua"))
+    }
+    if (try std.path.parent(paths.config)) is .Ok(cfg) {
+        candidates.push(std.path.join(cfg, "lua/runner.lua"))
+    }
+    candidates.push(std.path.join(paths.data, "lua/runner.lua"))
+    candidates.push("lua/runner.lua")
+    for p in candidates {
+        if std.sys.Fs.exists(p) ?? false { return p.clone() }
+    }
+    ""
+}
+
+priv fn discover_plugins(paths: Locations) -> Vec<PluginCmd> needs { std.sys.Env, std.sys.Fs } {
+    let cmds: Vec<PluginCmd> = []
+    let seen: Set<str> = Set.new()
+    for dir in plugin_dirs(paths) {
+        let .Ok(entries) = try std.sys.Fs.list(dir) else { continue }
+        let names: Vec<str> = []
+        for entry in entries {
+            if entry.kind == .File || entry.kind == .Symlink { names.push(entry.name.clone()) }
+        }
+        names.sort_by { a, b => a.cmp(b) }
+        for name in names {
+            if !name.ends_with(".lua") { continue }
+            let stem = name[0..name.len() - 4].clone()
+            if !valid_plugin_id(stem) || seen.contains(stem) { continue }
+            let path = std.path.join(dir, name)
+            let .Ok(text) = try read_optional(path) else { continue }
+            let .Ok(parsed) = try parse_plugin_header(path, stem, text) else { continue }
+            if parsed.is_empty() { continue }
+            let _ = seen.insert(stem)
+            cmds.append_move(move parsed)
+        }
+    }
+    cmds
+}
+
+priv fn plugin_rows(plugins: Vec<PluginCmd>) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for p in plugins {
+        let row = indexed(Item {
+            kind: .Command, id: p.id.clone(), title: p.name.clone(),
+            detail: p.description.clone(), value: p.id.clone()
+        })
+        if p.name != p.id { row.search = "${std.text.lower(p.name)} ${std.text.lower(p.id)}" }
+        rows.push(move row)
+    }
+    rows
+}
+
+priv fn find_plugin(plugins: Vec<PluginCmd>, id: str) -> Option<PluginCmd> {
+    for p in plugins {
+        if p.id == id { return .Some(p.clone()) }
+    }
+    .None
+}
+
+priv fn lua_binary() -> str needs { std.sys.Fs } {
+    if std.sys.Fs.exists("/usr/bin/lua5.4") ?? false { return "/usr/bin/lua5.4" }
+    if std.sys.Fs.exists("/usr/bin/lua") ?? false { return "/usr/bin/lua" }
+    "lua5.4"
+}
+
+priv fn run_plugin(p: PluginCmd, query: str, paths: Locations) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Problem } {
+    let runner = runner_path(paths)
+    if runner.is_empty() { fail Problem { message: "lua/runner.lua not found" } }
+    let snapshot = read_optional(p.file)?
+    let env: Vec<str> = [
+        "RAYMARCH_LUA_FILE=${p.file}",
+        "RAYMARCH_COMMAND_ID=${p.id}",
+        "RAYMARCH_QUERY=$query",
+        "RAYMARCH_ITEMS=${if p.output == .Items { "1" } else { "0" }}",
+    ]
+    for key in ["PATH", "HOME", "USER", "TASKRC", "TASKDATA", "WAYLAND_DISPLAY", "DISPLAY",
+                "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "LC_ALL", "LANG"] {
+        if std.sys.Env.var(key) is .Some(val) { env.push("$key=$val") }
+    }
+    let timeout = if p.timeout == 0 { 30u64 } else { p.timeout }
+    let cmd = std.sys.Command {
+        program: lua_binary(), args: [runner], cwd: p.cwd.clone(), env: .Some(env),
+        stdout: .Capture, stderr: .Capture, timeout_ns: timeout * 1_000_000_000
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture,
+        own_group: true, reset_sigpipe: true
+    }
+    let child = std.sys.spawn_io(cmd, opts) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { fail Problem { message: "lua5.4 not found" } }
+            fail Problem { message: "Cannot run ${p.name}" }
+        }
+    }
+    let wrote = true
+    let src_bytes = std.bytes.of_str(snapshot)
+    child.write_all(src_bytes.view_of()) catch { std.sys.IoError { .. } => { wrote = false } }
+    if !wrote {
+        child.abort()
+        fail Problem { message: "Cannot send source to ${p.name}" }
+    }
+    let out = child.close() catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .TimedOut { fail Problem { message: "${p.name} timed out" } }
+            fail Problem { message: "Cannot finish ${p.name}" }
+        }
+    }
+    if out.timed_out { fail Problem { message: "${p.name} timed out" } }
+    if out.status != (std.sys.Exit.Code { code: 0 }) {
+        let err = out.stderr.trim()
+        fail Problem { message: if err.is_empty() { "${p.name} failed" } else { err.clone() } }
+    }
+    out.stdout
+}
+
+@derive(std.Json)
+priv struct RawPluginAction {
+    title: str = ""
+    url: str = ""
+    copy: str = ""
+}
+
+@derive(std.Json)
+priv struct RawPluginItem {
+    title: str = ""
+    label: str = ""
+    detail: str = ""
+    url: str = ""
+    symbol: str = ""
+    actions: Vec<RawPluginAction> = []
+}
+
+priv fn decode_plugin_items(text: str) -> Vec<Item> fails { Problem } {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return [] }
+    let .Ok(entries) = try std.json.decode<Vec<RawPluginItem>>(trimmed) else {
+        fail Problem { message: "Invalid JSON items from plugin" }
+    }
+    let rows: Vec<Item> = []
+    for entry in entries {
+        let actions: Vec<PluginAction> = []
+        for a in entry.actions {
+            if !a.title.is_empty() && (!a.url.is_empty() || !a.copy.is_empty()) {
+                actions.push(PluginAction { title: a.title.clone(), url: a.url.clone(), copy: a.copy.clone() })
+            }
+        }
+        let display = if entry.label.is_empty() { entry.title.clone() } else { "${entry.label}  ${entry.title}" }
+        let value = if !actions.is_empty() {
+            if !actions[0].copy.is_empty() { actions[0].copy.clone() } else { actions[0].url.clone() }
+        } else if !entry.url.is_empty() { entry.url.clone() } else { entry.title.clone() }
+        let sub = if entry.detail.is_empty() { entry.url.clone() } else { entry.detail.clone() }
+        rows.push(indexed(Item {
+            kind: .PluginItem, title: display, detail: sub, value, actions
+        }))
+    }
+    rows
+}
+
+priv fn plugin_lines(text: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for raw in text.split("\n") {
+        let line = raw.trim_end()
+        if line.is_empty() { continue }
+        rows.push(indexed(Item { kind: .Snippet, title: line.clone(), detail: "Copy line", value: line.clone() }))
+    }
+    rows
+}
+
+priv fn send_notification(title: str, body: str) needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "notify-send", args: ["--", title.clone(), body.clone()], cwd: "",
+        stdout: .Capture, stderr: .Capture, timeout_ns: 5_000_000_000
+    }
+    let _ = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { .. } => return
+        std.sys.Nonzero { .. } => return
+    }
+}
