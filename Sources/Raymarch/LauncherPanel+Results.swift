@@ -63,6 +63,8 @@ extension LauncherPanel {
             }
             if let kind = item.kind {
                 content.kind = kind.label
+                content.tint = kind.tint
+                content.glow = kind.glow
                 content.kindAccent = item.quit != nil && item.isRunning()
                 let width = min(style.kindWidth(kind.label), ownKindLimit)
                 if kind.standalone { content.kindWidth = width }

@@ -63,6 +63,8 @@ struct RowContent: Equatable {
     var kind = ""
     /// Running apps show their kind in the accent color.
     var kindAccent = false
+    var tint: NSColor?
+    var glow = false
     /// The kind's width: the column shared by the rows showing, or its own for a one-off status.
     var kindWidth: CGFloat = 0
     /// A shortcut that opens the item elsewhere, left of the kind.
@@ -86,6 +88,7 @@ struct RowContent: Equatable {
 
     static func == (a: RowContent, b: RowContent) -> Bool {
         a.image === b.image && a.working == b.working && a.selfModify == b.selfModify && a.finishedAgent == b.finishedAgent && a.blockedAgent == b.blockedAgent && a.badge === b.badge && a.kindWidth == b.kindWidth && a.kindAccent == b.kindAccent && a.busy == b.busy
+            && a.tint == b.tint && a.glow == b.glow
             && a.catalogItem == b.catalogItem && a.title == b.title && a.kind == b.kind && a.keys == b.keys && a.aliases == b.aliases
     }
 }
@@ -185,11 +188,24 @@ final class RowStyle {
         return rightImages.image(key, icon: c.badge, draw: draw)
     }
 
+    private let kindFont: NSFont
+    private var tints: [NSColor: Int] = [:]
+    let glowColor: CGColor
+
+    func kindStyle(_ content: RowContent) -> Int {
+        guard let tint = content.tint else { return content.kindAccent ? kindAccent : kind }
+        if let cached = tints[tint] { return cached }
+        let style = lines.addStyle(font: kindFont, color: tint)
+        tints[tint] = style
+        return style
+    }
+
     init(_ a: Config.Appearance, font: NSFont, titleHeight: CGFloat) {
         rowHeight = a.rowHeight
         pad = a.padding
         iconSize = a.rowHeight * 0.75
-        let kindFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
+        glowColor = NSColor.systemOrange.withAlphaComponent(0.95).cgColor
+        kindFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.8) ?? font
         let keyFont = NSFont(descriptor: font.fontDescriptor, size: a.fontSize * 0.7) ?? font
         title = lines.addStyle(font: font, color: NSColor(a.foreground))
         kind = lines.addStyle(font: kindFont, color: NSColor(a.dimmed))
@@ -342,7 +358,7 @@ final class RowView: NSView {
         l.rightX = width
         if !c.kind.isEmpty {
             l.kindX = width - pad - c.kindWidth
-            l.kind = style.lines.line(c.kind, style: c.kindAccent ? style.kindAccent : style.kind, fitting: c.kindWidth - 4).line
+            l.kind = style.lines.line(c.kind, style: style.kindStyle(c), fitting: c.kindWidth - 4).line
             capsRight = l.kindX - pad * 2
             titleRight = l.kindX - pad
             l.rightX = l.kindX
@@ -380,7 +396,14 @@ final class RowView: NSView {
         }
         if let title = l.title {
             ctx.textPosition = CGPoint(x: l.titleX + 2, y: style.titleBaseline)
-            CTLineDraw(title, ctx)
+            if content.glow {
+                ctx.saveGState()
+                ctx.setShadow(offset: .zero, blur: 5, color: style.glowColor)
+                CTLineDraw(title, ctx)
+                ctx.restoreGState()
+            } else {
+                CTLineDraw(title, ctx)
+            }
         }
         drawAliases(l, in: ctx)
     }

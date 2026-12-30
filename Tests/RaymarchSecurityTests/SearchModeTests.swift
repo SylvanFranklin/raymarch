@@ -30,6 +30,38 @@ private final class SearchHost {
 }
 
 @Suite @MainActor struct SearchModeTests {
+    @Test func dictionaryKeepsBothPanesUseful() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = SearchHost()
+        let ext = DictionaryExtension(host: h.host, defaults: defaults) { true }
+        let mode = ext.searchMode
+        #expect(mode.search("").first?.detail?() != nil)
+        let miss = try #require(mode.search("zzzzz----zzzzz").first)
+        #expect(miss.keepsOpen && miss.detail?() != nil)
+        mode.onLeave?()
+        #expect(defaults.stringArray(forKey: "dictionaryRecent") == nil)
+
+        // Exercise the installed dictionary when its English entries are available.
+        if Raymarch.Dictionary.text("hither", in: nil)?.contains("adverb archaic") == true {
+            let row = try #require(mode.search("hither").first)
+            #expect(row.kind?.glow == true)
+            #expect(row.kind?.tint != nil)
+            mode.onLeave?()
+            #expect(mode.search("").first?.title == "hither")
+        }
+        defaults.set(["elm", "oak"], forKey: "dictionaryRecent")
+        let reopened = DictionaryExtension(host: h.host, defaults: defaults) { true }
+        let first = try #require(reopened.searchMode.search("").first)
+        #expect(first.title == "elm")
+        first.extraActions.first?.run()
+        #expect(reopened.searchMode.search("").first?.title == "oak")
+        first.extraActions.last?.run()
+        #expect(defaults.stringArray(forKey: "dictionaryRecent") == [])
+    }
+
+
     @Test func menusKeepCurrentActionsAndCorrectTieRules() {
         let search = ModeSearch()
         let actions = ["Copy Username", "Copy", "Copy Password"]

@@ -256,6 +256,21 @@ import Testing
 }
 
 @Suite struct DictionaryTextTests {
+    @Test func markedUsage() {
+        let senses = DictionaryText.definitions("test | t | verb 1 [transitive] archaic, or literary depart. 2 stay: an archaic example. • [archaic] leave.")
+        #expect(senses.map(\.isArchaic) == [true, false, true])
+        let entry = DictionaryText.definitions("ere | er | literary, or archaic conjunction before. preposition before a time.")
+        #expect(entry.map(\.partOfSpeech) == ["conjunction", "preposition"])
+        #expect(entry.map(\.isArchaic) == [true, true])
+    }
+
+    @Test func recentLookups() {
+        #expect(DictionaryText.recording("Oak", in: ["elm", "oak"]) == ["Oak", "elm"])
+        let words = (0..<30).map(String.init)
+        #expect(DictionaryText.recording("new", in: words) == ["new"] + words.dropLast())
+    }
+
+
     @Test func spellingSuggestions() {
         let words = DictionaryText.suggestions(for: "dictionray", guesses: ["dictionary", "diction ray", "DICTIONRAY"],
                                                completions: ["Dictionary", "dictionaries", "dictionary's", ""])

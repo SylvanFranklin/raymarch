@@ -6,15 +6,21 @@ public struct Sense: Equatable {
     public let text: String
     /// The sentences a dictionary gives after a definition to show the word in use.
     public let examples: [String]
-    public init(partOfSpeech: String?, text: String, examples: [String] = []) {
+    public let isArchaic: Bool
+    public init(partOfSpeech: String?, text: String, examples: [String] = [], isArchaic: Bool = false) {
         self.partOfSpeech = partOfSpeech
         self.text = text
         self.examples = examples
+        self.isArchaic = isArchaic
     }
 }
 
 /// Turns the plain text macOS dictionaries return into short, one-line senses.
 public enum DictionaryText {
+    public static func recording(_ word: String, in history: [String]) -> [String] {
+        [word] + history.filter { $0.caseInsensitiveCompare(word) != .orderedSame }.prefix(29)
+    }
+
     /// Keep the spell checker's ranking, reserving room for completions on partial words.
     /// Bound the number of dictionary lookups a miss can trigger while typing.
     public static func suggestions(for word: String, guesses: [String], completions: [String]) -> [String] {
@@ -31,12 +37,25 @@ public enum DictionaryText {
 
     /// Definitions: the gloss of each numbered sense and sub-sense, with its examples apart.
     public static func definitions(_ text: String) -> [Sense] {
-        blocks(body(text)).flatMap { pos, block in
+        // Some dictionaries put the register before the first part of speech,
+        // applying it to the entire entry ("| archaic preposition …").
+        var source = body(text)
+        let register = #"(?i)\|\s+(?:(?:literary|poetic),? (?:or )?)?archaic,? (?:or (?:literary|poetic) )?(?=("#
+            + partsOfSpeech.joined(separator: "|") + #")\b)"#
+        let header = source.range(of: register, options: .regularExpression)
+        if let header { source.replaceSubrange(header, with: "| ") }
+        return blocks(source).flatMap { pos, block in
             numbered(block).flatMap { sense in
                 sense.components(separatedBy: " • ").compactMap { part -> Sense? in
                     let pieces = part.split(separator: ":", maxSplits: 1)
                     let gloss = clean(String(pieces.first ?? ""))
-                    return gloss.isEmpty ? nil : Sense(partOfSpeech: pos, text: gloss, examples: pieces.count > 1 ? examples(String(pieces[1])) : [])
+                    guard !gloss.isEmpty else { return nil }
+                    let marked = String(pieces.first ?? "").range(
+                        of: #"(?i)^\s*(?:\[[^\]]+\]\s*)*(?:(?:literary|poetic),? (?:or )?)?\[?archaic\b"#,
+                        options: .regularExpression) != nil
+                    return Sense(partOfSpeech: pos, text: gloss,
+                                 examples: pieces.count > 1 ? examples(String(pieces[1])) : [],
+                                 isArchaic: header != nil || marked)
                 }
             }
         }

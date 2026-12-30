@@ -12,7 +12,7 @@
 | Send to Phone | `[extensions.taildrop]` | Select a file or PDF and press `⌘D` to send it to your phone with Taildrop. |
 | Devices | `bluetooth:devices`, `wifi:join` | Connect a paired device or join a network. |
 | App removal | `[extensions.uninstall]` | Select an app and press `⌘X`. Review its files before removal. For a Homebrew cask, Raymarch also runs `brew uninstall --zap --force`. |
-| Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. |
+| Words | `words:dictionary`, `words:synonym_search` | Look up definitions or synonyms in the macOS dictionaries. Press Enter to copy a result. In Dictionary, ⌘C copies the word. Clear the field to revisit up to 30 recent lookups stored locally. Use ⌘K on a recent word to remove it or clear history. Colors distinguish parts of speech and a warm glow marks archaic senses. |
 | Semantic search | `[extensions.semantic]` | Find an app or command by meaning with a local embeddings server. |
 
 ## Plugins

@@ -4,6 +4,7 @@ import RaymarchCore
 
 /// The selected item's preview above a table of information, beside the list. Coordinates are flipped.
 final class DetailView: FlippedView {
+    private let headline = NSTextField(labelWithString: "")
     private let divider = NSView()
     private let text = NSTextField(wrappingLabelWithString: "")
     private let terminal = NSTextField(labelWithString: "")
@@ -42,11 +43,12 @@ final class DetailView: FlippedView {
         terminal.lineBreakMode = .byClipping
         terminal.cell?.wraps = false
         terminal.maximumNumberOfLines = 0
-        [divider, text, terminal, image, heading].forEach(addSubview)
+        [divider, headline, text, terminal, image, heading].forEach(addSubview)
     }
 
     func clearSensitiveState() {
         shown = nil
+        headline.stringValue = ""
         text.stringValue = ""
         terminal.stringValue = ""
         termLines = []
@@ -111,8 +113,19 @@ final class DetailView: FlippedView {
         }
 
         // The preview fills what is left above.
-        let area = NSRect(x: pad * 2, y: pad, width: width - pad * 3,
+        var area = NSRect(x: pad * 2, y: pad, width: width - pad * 3,
                           height: max(0, (info.isEmpty ? bounds.height : heading.frame.minY - pad) - pad * 2))
+        headline.isHidden = detail.headline == nil
+        if let title = detail.headline {
+            headline.font = NSFont.systemFont(ofSize: a.fontSize, weight: .semibold)
+            headline.textColor = detail.headlineColor ?? NSColor(a.foreground)
+            headline.lineBreakMode = .byTruncatingTail
+            headline.stringValue = title
+            let height = ceil(headline.intrinsicContentSize.height)
+            headline.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: height)
+            area.origin.y += height + pad
+            area.size.height = max(0, area.height - height - pad)
+        }
         switch detail.preview {
         case .terminal(let s):
             image.isHidden = true

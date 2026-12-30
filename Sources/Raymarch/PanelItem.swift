@@ -7,6 +7,8 @@ struct ItemKind: Hashable {
     let label: String
     /// A one-off message such as a brew status: sized on its own rather than widening the shared kind column.
     var standalone = false
+    var tint: NSColor? = nil
+    var glow = false
 
     static let application = ItemKind(label: "Application")
     static let command = ItemKind(label: "Command")
@@ -117,6 +119,8 @@ struct PanelDetail {
     /// Says when the pane shows something else, so moving to another row with the same detail does nothing.
     let id: String
     let preview: Preview
+    var headline: String? = nil
+    var headlineColor: NSColor? = nil
     /// Details of one group (an agent's terminal as it changes) keep the terminal preview's scroll.
     var group: String? = nil
     /// A text preview breaks its lines between words, as prose reads; false breaks them anywhere, so
