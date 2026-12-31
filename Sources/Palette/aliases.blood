@@ -41,7 +41,7 @@ priv fn set_aliases(mut h: History, rows: Vec<Item>, target: str, names: Vec<str
     h.aliases.insert(target.clone(), names.clone())
 }
 
-priv fn apply_alias(mut s: State) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn apply_alias(mut s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, Desktop } {
     if s.stack.is_empty() { return }
     let value = s.page.query.trim()
     if value.len() > 512 { s.page.message = "Alias too long"; return }

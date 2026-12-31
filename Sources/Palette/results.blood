@@ -1,7 +1,7 @@
 namespace palette
 
 @derive(Copy, Eq)
-priv enum Mode { Root, Menu, Folder, Files, Usage, Actions, Symbols, Alias }
+priv enum Mode { Root, Menu, Folder, Files, Usage, Actions, Symbols, Alias, Prompt, Confirm }
 
 @derive(Copy)
 priv struct Hit {
@@ -23,6 +23,8 @@ priv struct Page {
     selected: u64 = 0
     offset: u64 = 0
     message: str = ""
+    plugin_id: str = ""
+    plugin_action: str = ""
 }
 
 priv const VISIBLE: u64 = 9
@@ -114,7 +116,7 @@ priv fn filter_page(mut p: Page, c: Config, home: str) needs { std.sys.Fs } {
     p.message = ""
     p.selected = 0
     p.offset = 0
-    if p.mode == .Alias {
+    if p.mode == .Alias || p.mode == .Prompt || p.mode == .Confirm {
         p.hits.push(Hit { index: 0, score: 0, len: 0 })
         return
     }
@@ -180,9 +182,10 @@ priv fn saved_rows(h: History, aliases: bool) -> Vec<Item> {
     out
 }
 
-priv fn root_page(c: Config, paths: Locations, h: History, now: i64, query: str) -> Page
+priv fn root_page(c: Config, paths: Locations, h: History, plugins: Vec<PluginCmd>, now: i64, query: str) -> Page
     needs { std.sys.Fs, Desktop } {
     let rows = builtins(c)
+    rows.append_move(plugin_rows(plugins))
     rows.append_move(applications(c, paths))
     prepare(mut rows, c, h, now)
     rows.append_move(saved_rows(h, c.link_aliases))

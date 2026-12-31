@@ -1,0 +1,268 @@
+namespace palette
+
+priv const SAMPLE_PLUGIN: str = """
+--[[raymarch
+name = "Taskwarrior"
+description = "Manage tasks"
+symbol = "checklist"
+
+[commands.list]
+name = "Tasks: List"
+output = "items"
+
+[commands.delete]
+name = "Tasks: Delete"
+argument = "Task ID or UUID"
+output = "notify"
+confirm = true
+]]
+return {}
+"""
+
+test "parse_plugin_header inherits top-level fields and applies overrides" {
+    let .Ok(cmds) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+        assert false; return
+    }
+    assert cmds.len() == 2
+    assert cmds[0].id == "plugin:taskwarrior:list"
+    assert cmds[0].name == "Tasks: List"
+    assert cmds[0].output == .Items
+    assert cmds[0].description == "Manage tasks"
+    assert !cmds[0].confirm
+    assert cmds[1].id == "plugin:taskwarrior:delete"
+    assert cmds[1].argument == "Task ID or UUID"
+    assert cmds[1].output == .Notify
+    assert cmds[1].confirm
+    let .Ok(none) = try parse_plugin_header("plugins/plain.lua", "plain", "return {}") else {
+        assert false; return
+    }
+    assert none.is_empty()
+}
+
+test "decode_plugin_items preserves actions and falls back cleanly" {
+    let raw = """
+[{"label":"#1","title":"Pay rent","detail":"due 2026-12-31","actions":[{"title":"Done","command":"plugin:taskwarrior:done","query":"42"},{"title":"Copy ID","copy":"1"},{"title":"Open","url":"https://example.org"}]}]
+"""
+    let .Ok(rows) = try decode_plugin_items(raw) else { assert false; return }
+    assert rows.len() == 1
+    assert rows[0].kind == .PluginItem
+    assert rows[0].title == "#1  Pay rent"
+    assert rows[0].detail == "due 2026-12-31"
+    assert rows[0].value == "Pay rent"
+    assert rows[0].actions.len() == 3
+    assert rows[0].actions[0].command == "plugin:taskwarrior:done"
+    assert rows[0].actions[0].query == "42"
+    assert rows[0].actions[2].url == "https://example.org"
+}
+
+test "plugin item action page omits run and confirms delete action" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let .Ok(plugins) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+                assert false; return
+            }
+            let raw = """
+[{"label":"#1","title":"Pay rent","actions":[{"title":"Delete","command":"plugin:taskwarrior:delete","query":"42"},{"title":"Copy ID","copy":"1"}]}]
+"""
+            let .Ok(rows) = try decode_plugin_items(raw) else { assert false; return }
+            let s = State { paths: fixtures(), config: Config {}, history: History {}, page: Page { mode: .Menu, title: "Tasks: List", items: rows }, plugins }
+            filter_page(mut s.page, s.config, s.paths.home)
+            let _ = handle(mut s, .Actions)
+            assert s.page.mode == .Actions
+            assert total(s.page) == 2
+            assert s.page.items[0].title == "Delete"
+            assert s.page.items[0].id == "plugin-action:0"
+            assert s.page.items[0].detail == "42"
+            assert s.page.items[1].title == "Copy ID"
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Confirm
+            assert chosen(s.page).detail == "42"
+        }
+    }
+}
+
+test "plugin_lines splits output into copyable rows" {
+    let rows = plugin_lines("first\n\nsecond  \n")
+    assert rows.len() == 2
+    assert rows[0].kind == .Snippet && rows[0].value == "first"
+    assert rows[1].value == "second"
+}
+
+test "plugin prompt and confirm pages respect the navigation stack" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs } {
+            let .Ok(plugins) = try parse_plugin_header("plugins/taskwarrior.lua", "taskwarrior", SAMPLE_PLUGIN) else {
+                assert false; return
+            }
+            let c = Config {}
+            let rows = builtins(c)
+            rows.append_move(plugin_rows(plugins))
+            let s = State { paths: fixtures(), config: c, history: History {}, page: Page { items: rows }, plugins }
+            let _ = handle(mut s, .Edit("tasks: delete"))
+            assert chosen(s.page).id == "plugin:taskwarrior:delete"
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Prompt
+            let _ = handle(mut s, .Edit("42"))
+            let _ = handle(mut s, .Activate)
+            assert s.page.mode == .Confirm
+            assert chosen(s.page).detail == "42"
+            assert handle(mut s, .Back) is .None
+            assert s.page.mode == .Root
+        }
+    }
+}
+
+test "notify plugin command refreshes active items page from same plugin" {
+    provide { std.sys.Host, Desktop } {
+        let .Ok(dir) = try std.r#test.TempDir.with_prefix("raymarch-plugin-refresh") else {
+            assert false; return
+        }
+        defer { let _ = try dir.close() }
+        let state_file = std.path.join(dir.path(), "state")
+        let plugin_file = std.path.join(dir.path(), "demo.lua")
+        let src = """
+--[[raymarch
+name = "Demo"
+
+[commands.list]
+name = "Demo: List"
+output = "items"
+
+[commands.done]
+name = "Demo: Done"
+output = "notify"
+]]
+return {
+    list = function()
+        local f = io.open("${state_file}", "r")
+        local done = f ~= nil
+        if f then f:close() end
+        if done then
+            return {{title = "Second"}}
+        end
+        return {{title = "First", actions = {{title = "Done", command = "plugin:demo:done", query = "1"}}}, {title = "Second"}}
+    end,
+    done = function()
+        local f = assert(io.open("${state_file}", "w"))
+        f:write("ok")
+        f:close()
+        return "Completed"
+    end,
+}
+"""
+        let _ = try std.sys.write_text(plugin_file, src)
+        let .Ok(plugins) = try parse_plugin_header(plugin_file, "demo", src) else {
+            assert false; return
+        }
+        let paths = Locations {
+            home: dir.path(),
+            config: std.path.join(dir.path(), "config.toml"),
+            data: dir.path(),
+            app_dirs: [],
+        }
+        let s = State { paths, config: Config {}, history: History {}, page: Page {}, plugins }
+        let _ = exec_plugin(mut s, s.plugins[0], "")
+        assert s.page.plugin_id == "plugin:demo:list"
+        assert total(s.page) == 2
+        let effect = exec_plugin(mut s, s.plugins[1], "1")
+        assert effect is .Notify
+        assert total(s.page) == 1
+        assert chosen(s.page).title == "Second"
+    }
+}
+
+test "picker commands open task list and run done or delete with refresh" {
+    provide { std.sys.Host, Desktop } {
+        let .Ok(dir) = try std.r#test.TempDir.with_prefix("raymarch-plugin-picker") else {
+            assert false; return
+        }
+        defer { let _ = try dir.close() }
+        let state_file = std.path.join(dir.path(), "state")
+        let plugin_file = std.path.join(dir.path(), "demo.lua")
+        let src = """
+--[[raymarch
+name = "Demo"
+
+[commands.list]
+name = "Demo: List"
+output = "items"
+
+[commands.done]
+name = "Demo: Done"
+output = "notify"
+picker = "list"
+
+[commands.delete]
+name = "Demo: Delete"
+output = "notify"
+confirm = true
+picker = "list"
+]]
+local function read_state()
+    local f = io.open("${state_file}", "r")
+    local s = f and f:read("a") or ""
+    if f then f:close() end
+    return s
+end
+local function mark(tag)
+    local f = assert(io.open("${state_file}", "a"))
+    f:write(tag .. "\\n")
+    f:close()
+end
+return {
+    list = function()
+        local s = read_state()
+        local rows = {}
+        if not s:find("1", 1, true) then
+            rows[#rows + 1] = {title = "First", actions = {
+                {title = "Done", command = "plugin:demo:done", query = "1"},
+                {title = "Delete", command = "plugin:demo:delete", query = "1"},
+            }}
+        end
+        if not s:find("2", 1, true) then
+            rows[#rows + 1] = {title = "Second", actions = {
+                {title = "Done", command = "plugin:demo:done", query = "2"},
+                {title = "Delete", command = "plugin:demo:delete", query = "2"},
+            }}
+        end
+        return rows
+    end,
+    done = function(q) mark(q); return "Done " .. q end,
+    delete = function(q) mark(q); return "Deleted " .. q end,
+}
+"""
+        let _ = try std.sys.write_text(plugin_file, src)
+        let .Ok(plugins) = try parse_plugin_header(plugin_file, "demo", src) else {
+            assert false; return
+        }
+        assert plugins[1].picker == "plugin:demo:list"
+        assert plugins[2].picker == "plugin:demo:list"
+        let paths = Locations {
+            home: dir.path(),
+            config: std.path.join(dir.path(), "config.toml"),
+            data: dir.path(),
+            app_dirs: [],
+        }
+        let s = State { paths, config: Config {}, history: History {}, page: Page {}, plugins }
+        // Opening Done picker shows both tasks; Enter immediately completes #1 and refreshes.
+        let _ = open_plugin(mut s, s.plugins[1])
+        assert s.page.title == "Demo: Done"
+        assert s.page.plugin_action == "plugin:demo:done"
+        assert total(s.page) == 2
+        let e1 = handle(mut s, .Activate)
+        assert e1 is .Notify
+        assert total(s.page) == 1
+        assert chosen(s.page).title == "Second"
+        // Opening Delete picker shows remaining task; Enter confirms, second Enter deletes and refreshes.
+        let _ = open_plugin(mut s, s.plugins[2])
+        assert s.page.title == "Demo: Delete"
+        assert s.page.plugin_action == "plugin:demo:delete"
+        assert total(s.page) == 1
+        assert handle(mut s, .Activate) is .None
+        assert s.page.mode == .Confirm
+        let e2 = handle(mut s, .Activate)
+        assert e2 is .Notify
+        assert s.page.title == "Demo: Delete"
+        assert total(s.page) == 0
+    }
+}
