@@ -72,6 +72,7 @@ priv struct Config {
     link_aliases: bool = true
     placeholder: str = "Search apps and commands"
     top_offset: u64 = 137
+    center: bool = false
     eye: bool = true
     show_icons: bool = true
     colors: Colors = Colors {}
@@ -217,6 +218,7 @@ priv fn parse_config(text: str, paths: Locations) -> Config fails { Problem } {
     let appearance = table(root, "appearance")?
     c.placeholder = setting(appearance, "placeholder", c.placeholder)?
     c.top_offset = number(appearance, "top_offset", 137, 16384)?
+    c.center = flag(appearance, "center", false)?
     c.eye = flag(appearance, "eye", true)?
     c.show_icons = flag(appearance, "show_icons", true)?
     c.colors = Colors {

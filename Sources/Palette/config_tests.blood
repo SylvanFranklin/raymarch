@@ -59,5 +59,8 @@ test "a shared Mac config keeps Linux desktop discovery and accepts per-platform
     if std.os.linux() { assert overrides.app_dirs[0] == "/linux" }
     else { assert overrides.app_dirs[0] == "/mac" }
     let .Ok(empty) = try parse_config("search.paths=[]", paths) else { assert false; return }
-    assert empty.app_dirs.is_empty()
+    assert empty.app_dirs.is_empty() && !empty.center
+    let .Ok(centered) = try parse_config("appearance.center=true", paths) else { assert false; return }
+    assert centered.center
+    assert (try parse_config("appearance.center='yes'", paths)).is_err()
 }
