@@ -80,7 +80,7 @@ priv fn execute(mut s: State, sh: ui.Window, move effect: Effect) -> Effect
 }
 
 priv fn dispatch_messages(mut panel: Panel, sh: ui.Window) -> Effect
-    needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Desktop } {
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     let messages = std.mem.replace(mut panel.messages, [])
     for msg in messages {
         let result = handle(mut panel.state, msg.clone())
@@ -91,7 +91,7 @@ priv fn dispatch_messages(mut panel: Panel, sh: ui.Window) -> Effect
 }
 
 priv fn show(mut panel: Panel, mut scene: ui.Scene<Msg>, mut sh: ui.Window, query: str)
-    needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, Desktop, GlyphHost } {
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop, GlyphHost } {
     root(mut panel.state)
     let next = if query.is_empty() && panel.state.config.keep_query {
         panel.state.page.query.clone()
@@ -107,7 +107,7 @@ priv fn show(mut panel: Panel, mut scene: ui.Scene<Msg>, mut sh: ui.Window, quer
 }
 
 priv fn window(move state: State, listener: std.os.Fd, hidden: bool) -> u8 needs {
-    ui.WindowHost, ui.WaylandHost, GlyphHost, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.os.Libc, Desktop
+    ui.WindowHost, ui.WaylandHost, GlyphHost, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc, Desktop
 } {
     let sh = ui.Window.open_layer(WIDTH, HEIGHT, "Raymarch", .Dark,
         .FloatingPanel { focus: .Activating, start_hidden: hidden },

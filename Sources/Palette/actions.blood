@@ -16,6 +16,7 @@ priv enum Msg {
     SetAlias
     Copy
     Save
+    Delete
     Reload
     Quit
 }
@@ -51,14 +52,52 @@ priv fn remember(mut s: State, id: str) needs { std.sys.Clock, std.sys.Fs } {
     if !save_history(s.paths, s.history) { s.page.message = "Could not save usage" }
 }
 
-priv fn refresh(mut s: State, query: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn sync_tasks(mut s: State, filter: str) needs { std.sys.Fs, std.sys.Process } {
+    let err = ""
+    if !s.tasks_loaded {
+        s.tasks_loaded = true
+        let loaded = list_tasks(s.config, s.paths) catch {
+            Problem { message } => {
+                err = message.clone()
+                []
+            }
+        }
+        s.tasks = move loaded
+    }
+    show_tasks(mut s.page, s.tasks, filter, s.config.any_order)
+    if !err.is_empty() { s.page.message = err }
+}
+
+priv fn reload_tasks_view(mut s: State, filter: str, status: str) needs { std.sys.Fs, std.sys.Process } {
+    s.tasks_loaded = false
+    sync_tasks(mut s, filter)
+    if s.page.message.is_empty() { s.page.message = status.clone() }
+}
+
+priv fn create_task(mut s: State, text: str) needs { std.sys.Fs, std.sys.Process } {
+    add_task(s.config, s.paths, text) catch {
+        Problem { message } => { s.page.message = message.clone(); return }
+    }
+    s.page.query = "${s.config.tasks_prefix} "
+    reload_tasks_view(mut s, "", "Task added")
+}
+
+priv fn complete_task(mut s: State, uuid: str, remove: bool) needs { std.sys.Fs, std.sys.Process } {
+    finish_task(s.config, s.paths, uuid, remove) catch {
+        Problem { message } => { s.page.message = message.clone(); return }
+    }
+    let filter = task_query(s.page.query, s.config.tasks_prefix) ?? ""
+    reload_tasks_view(mut s, filter, if remove { "Task deleted" } else { "Task done" })
+}
+
+priv fn refresh(mut s: State, query: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     let updated = load_state(s.paths, query) catch {
         Problem { message } => { s.page.message = message.clone(); return }
     }
     s = move updated
 }
 
-priv fn commit_choice(mut s: State, message: str) needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn commit_choice(mut s: State, message: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if !save_history(s.paths, s.history) {
         s.page.message = "Could not save changes"
         return
@@ -93,6 +132,12 @@ priv fn action(mut p: Page, title: str, id: str, detail: str) {
 
 priv fn action_page(s: State, row: Item) -> Page {
     let p = Page { mode: .Actions, title: row.title.clone() }
+    if row.kind == .Task {
+        action(mut p, "Done", "task-done", row.title)
+        action(mut p, "Delete", "task-delete", row.title)
+        action(mut p, "Copy", "copy", row.title)
+        return p
+    }
     action(mut p, "Run selection", "run", row.title)
     if row.kind == .Folder {
         action(mut p, "Open in file manager", "open", row.value)
@@ -118,7 +163,7 @@ priv fn action_page(s: State, row: Item) -> Page {
     p
 }
 
-priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     let p = Page { mode: .Menu, title: row.title.clone() }
     if is_fallback(s.page, s.page.selected) { p.query = s.page.query.trim().clone() }
     match row.id {
@@ -180,7 +225,7 @@ priv fn menu(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Cloc
     .None
 }
 
-priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if s.page.mode == .Usage {
         root(mut s)
         s.page.query = row.title.clone()
@@ -200,18 +245,22 @@ priv fn activate(mut s: State, row: Item) -> Effect needs { std.sys.Fs, std.sys.
             }
             .None
         }
+        .Task => { complete_task(mut s, row.value, false); .None }
+        .TaskAdd => { create_task(mut s, row.value); .None }
         .Snippet | .Symbol | .Answer | .Help => .Copy { text: row.value.clone(), id: row.id.clone() }
     }
 }
 
-priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if total(s.page) == 0 { return .None }
     let row = chosen(s.page)
     match op {
         "run" => return activate(mut s, row)
+        "task-done" => if row.kind == .Task { complete_task(mut s, row.value, false) }
+        "task-delete" => if row.kind == .Task { complete_task(mut s, row.value, true) }
         "open" => return .Open { kind: .Path, path: row.value.clone(), id: "" }
         "parent" => return .Open { kind: .Path, path: std.path.parent(row.value) ?? "/", id: "" }
-        "copy" => return .Copy { text: row.value.clone(), id: "" }
+        "copy" => return .Copy { text: if row.kind == .Task { row.title.clone() } else { row.value.clone() }, id: "" }
         "alias" => edit_alias(mut s, row)
         "reset-alias" => {
             let _ = s.history.aliases.remove(row.id)
@@ -239,12 +288,18 @@ priv fn perform(mut s: State, op: str) -> Effect needs { std.sys.Fs, std.sys.Clo
     .None
 }
 
-priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     let down = msg is .PageDown
     match move msg {
         .Focus => {}
         .Edit(q) => {
             s.page.query = move q
+            if s.config.tasks && s.page.mode == .Root {
+                if task_query(s.page.query, s.config.tasks_prefix) is .Some(filter) {
+                    sync_tasks(mut s, filter)
+                    return .None
+                }
+            }
             filter_page(mut s.page, s.config, s.paths.home)
         }
         .Next => navigate(mut s.page, true)
@@ -276,6 +331,7 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
             }
         }
         .Save => return perform(mut s, "save")
+        .Delete => return perform(mut s, "task-delete")
         .Copy => return perform(mut s, "copy")
         .Click(i) => {
             if i >= total(s.page) { return .None }
@@ -287,7 +343,7 @@ priv fn handle(mut s: State, move msg: Msg) -> Effect needs { std.sys.Fs, std.sy
     .None
 }
 
-priv fn choose(mut s: State) -> Effect needs { std.sys.Fs, std.sys.Clock, Desktop } {
+priv fn choose(mut s: State) -> Effect needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Desktop } {
     if total(s.page) == 0 { return .None }
     if s.page.mode == .Alias { apply_alias(mut s); return .None }
     if s.page.mode == .Actions {

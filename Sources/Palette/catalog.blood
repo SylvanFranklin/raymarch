@@ -2,7 +2,7 @@ namespace palette
 
 @derive(Copy, Eq)
 priv enum Kind {
-    App, Command, Group, Link, File, Folder, Snippet, Symbol, Answer, Action, Help
+    App, Command, Group, Link, File, Folder, Snippet, Symbol, Answer, Action, Help, Task, TaskAdd
 }
 
 priv struct Item {

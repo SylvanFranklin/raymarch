@@ -10,6 +10,7 @@ priv struct Locations {
     config: str
     data: str
     app_dirs: Vec<str>
+    taskrc: str = ""
 }
 
 priv fn env_path(key: str, fallback: str) -> str needs { std.sys.Env } {
@@ -33,7 +34,8 @@ priv fn locations() -> Locations needs { std.sys.Env } {
         dirs = ["/Applications", "/System/Applications", "$home/Applications",
                 "/System/Library/CoreServices/Finder.app"]
     }
-    Locations { home, config: "$config/raymarch/config.toml", data: "$data/raymarch", app_dirs: dirs }
+    let taskrc = env_path("TASKRC", if home.is_empty() { "" } else { "$home/.taskrc" })
+    Locations { home, config: "$config/raymarch/config.toml", data: "$data/raymarch", app_dirs: dirs, taskrc }
 }
 
 priv fn expand(home: str, path: str) -> str {
@@ -75,6 +77,9 @@ priv struct Config {
     center: bool = false
     eye: bool = true
     show_icons: bool = true
+    tasks: bool = false
+    tasks_dir: str = ""
+    tasks_prefix: str = "task"
     colors: Colors = Colors {}
     groups: Vec<Group> = []
     snippets: Vec<Snippet> = []
@@ -238,6 +243,13 @@ priv fn parse_config(text: str, paths: Locations) -> Config fails { Problem } {
     c.exclude = strings(files, "exclude", ["Library", "node_modules", "target"])?
     c.min_length = number(files, "min_length", 2, 100)?
     c.file_limit = number(files, "max_results", 8, 1000)?
+    let tasks = table(root, "tasks")?
+    c.tasks = flag(tasks, "enabled", false)?
+    let tasks_dir = setting(tasks, "data_dir", "")?.trim()
+    if !tasks_dir.is_empty() { c.tasks_dir = expand(paths.home, tasks_dir) }
+    let tasks_prefix = setting(tasks, "prefix", "task")?.trim()
+    if tasks_prefix.is_empty() { fail Problem { message: "Expected non-empty tasks.prefix" } }
+    c.tasks_prefix = std.text.lower(tasks_prefix)
     let buried = table(root, "buried")?
     c.hidden_apps = strings(buried, "apps", [])?
     c.disabled = strings(table(root, "commands")?, "disabled", [])?

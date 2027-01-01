@@ -42,3 +42,23 @@ test "activating a fallback passes the typed query into the menu" {
         }
     }
 }
+
+test "task rows expose Done, Delete, and Copy title in Actions" {
+    provide { std.sys.Host, Desktop } {
+        provide { std.sys.MemFs, std.sys.Process.Test } {
+            let c = Config { tasks: true, tasks_dir: "/tmp/rt" }
+            let t = Item { kind: .Task, id: "u-1", title: "Buy milk", detail: "#1", value: "u-1", search: "buy milk #1" }
+            let s = State { paths: fixtures(), config: c, history: History {}, page: Page {}, tasks: [t], tasks_loaded: true }
+            let _ = handle(mut s, .Edit("task "))
+            assert total(s.page) == 1 && chosen(s.page).title == "Buy milk"
+            let _ = handle(mut s, .Actions)
+            assert s.page.mode == .Actions && total(s.page) == 3
+            assert result_at(s.page, 0).id == "task-done"
+            assert result_at(s.page, 1).id == "task-delete"
+            select_row(mut s.page, 2)
+            let .Copy { text, .. } = handle(mut s, .Activate) else { assert false; return }
+            assert text == "Buy milk"
+            assert handle(mut s, .Delete) is .None
+        }
+    }
+}
